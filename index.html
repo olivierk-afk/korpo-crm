@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>CRM Korpo</title>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="large">
+  <form class="carte connexion" id="connexion" hidden>
+    <h1>CRM Korpo</h1>
+    <label>Courriel<input id="c-courriel" type="email" autocomplete="username" required></label>
+    <label>Mot de passe<input id="c-mdp" type="password" autocomplete="current-password" required></label>
+    <button class="or" type="submit">Me connecter</button>
+  </form>
+
+  <div id="app" hidden>
+    <div class="barre"><span id="b-nom"></span><button type="button" id="sortir">Déconnexion</button></div>
+    <div class="tete"><h1 id="titre">Soumissions</h1>
+      <div class="onglets" id="onglets"><button type="button" data-vue="liste">Liste</button><button type="button" data-vue="editeur">Préparer</button><button type="button" data-vue="apercu">Vue du client</button></div>
+    </div>
+
+    <div class="carte" id="liste">
+      <button type="button" class="or" id="nouvelle">+ Nouvelle soumission</button>
+      <div id="soumissions" style="margin-top:12px"></div>
+    </div>
+
+    <div id="editeur" class="grille" hidden>
+      <div>
+        <div class="carte">
+          <h2>Client</h2>
+          <div class="deux">
+            <label>Nom<input id="nom"></label>
+            <label>Courriel<input id="courriel" type="email"></label>
+            <label>Adresse des travaux<input id="adresse"></label>
+            <label>Téléphone<input id="telephone"></label>
+          </div>
+        </div>
+        <div class="carte">
+          <h2>Travaux</h2>
+          <div id="lignes"></div>
+          <div class="ajouts"><button type="button" id="vierge">+ Nouvel article</button></div>
+        </div>
+        <div class="carte">
+          <h2>Vos articles enregistrés</h2>
+          <input id="chercher" type="search" placeholder="Chercher un article" aria-label="Chercher un article">
+          <div id="articles"></div>
+        </div>
+        <div class="carte">
+          <h2>Conditions</h2>
+          <div class="deux">
+            <label>Rabais ($)<input id="rabais" type="number" min="0" step="any"></label>
+            <label>Dépôt demandé (%)<input id="depot" type="number" min="0" max="100" step="any"></label>
+            <label>Valide jusqu’au<input id="valide" type="date"></label>
+            <label>Début prévu des travaux<input id="debut" type="date"></label>
+          </div>
+          <label style="margin-top:10px">Note au client<textarea id="note" rows="3"></textarea></label>
+        </div>
+      </div>
+      <div class="carte total">
+        <h2>Total</h2>
+        <div id="totaux"></div>
+        <button type="button" class="or" id="enregistrer">Enregistrer le brouillon</button>
+        <button type="button" id="voir">Voir comme le client</button>
+        <p style="font-size:13px;color:var(--doux);margin-top:10px">L’envoi au client arrive à la prochaine étape.</p>
+      </div>
+    </div>
+
+    <div id="apercu" hidden><div id="document"></div><button type="button" id="imprimer">Imprimer ou enregistrer en PDF</button></div>
+  </div>
+  <p id="message" role="status" hidden></p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
+<script type="module" src="app.js?v=1"></script>
+</body>
+</html>

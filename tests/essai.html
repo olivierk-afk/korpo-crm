@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Essai du CRM (fausse base)</title>
+<pre id="resume">Essai en cours…</pre>
+<iframe id="cadre" style="width:100%;height:80vh;border:0"></iframe>
+<script>
+// Fausse base en mémoire : aucune donnée réelle, aucun envoi.
+let connecte = false, n = 0;
+const articles = [{ id: 'a1', nom: 'Solins et drains', description: 'Remplacement <b>complet</b>.', quantite: 1, prix: 850 }], soumissions = [];
+const copie = (x) => structuredClone(x);
+window.CRM_ESSAI = {
+  session: async () => (connecte ? {} : null),
+  connecter: async (c, m) => { if (m !== 'essai') throw new Error('refus'); connecte = true; },
+  deconnecter: async () => { connecte = false; },
+  compagnie: async () => ({ id: 'c1', nom: 'Toitures Essai', couleur: '#3a4e2d', accent: '#d29a46', adresse: '1, rue Fictive', rbq: '0000-0000-00' }),
+  articles: async () => copie(articles),
+  enregistrerArticle: async (a) => { const i = articles.findIndex((x) => x.nom === a.nom); if (i < 0) articles.push({ ...a, id: 'a' + (articles.length + 1) }); else Object.assign(articles[i], a); },
+  supprimerArticle: async (id) => { articles.splice(articles.findIndex((x) => x.id === id), 1); },
+  soumissions: async () => copie(soumissions),
+  enregistrerSoumission: async (s) => { if (!s.id) { s = { ...s, id: 's' + (++n) }; soumissions.unshift(copie(s)); } else soumissions[soumissions.findIndex((x) => x.id === s.id)] = copie(s); return copie(s); },
+};
+const attendre = () => new Promise((r) => setTimeout(r, 150));
+const resultats = [];
+const verifier = (vrai, quoi) => resultats.push((vrai ? '✓ ' : '✗ ') + quoi);
+cadre.onload = async () => {
+  try {
+    const d = cadre.contentDocument, $ = (i) => d.getElementById(i);
+    const taper = (el, v) => { el.value = v; el.dispatchEvent(new cadre.contentWindow.Event('input', { bubbles: true })); };
+    await attendre();
+    verifier(!$('connexion').hidden && $('app').hidden, 'sans connexion, rien n’est affiché');
+    taper($('c-courriel'), 'a@exemple.test'); taper($('c-mdp'), 'faux'); $('connexion').requestSubmit(); await attendre();
+    verifier($('app').hidden, 'mauvais mot de passe refusé');
+    taper($('c-mdp'), 'essai'); $('connexion').requestSubmit(); await attendre();
+    verifier(!$('app').hidden && $('b-nom').textContent === 'Toitures Essai', 'connexion : l’entreprise est affichée');
+    $('nouvelle').click();
+    $('articles').querySelector('.plus').click();
+    $('vierge').click();
+    const l = $('lignes').lastElementChild;
+    taper(l.querySelector('[data-c=nom]'), 'Puits de lumière'); taper(l.querySelector('[data-c=prix]'), '900');
+    l.querySelector('[data-c=optionnel]').click();
+    l.querySelector('.garde').click(); await attendre();
+    verifier(articles.length === 2, 'article enregistré');
+    verifier($('totaux').textContent.includes('977,29'), 'total sans l’option : 977,29 $');
+    $('enregistrer').click(); await attendre();
+    verifier(soumissions.length === 0, 'pas d’enregistrement sans nom de client');
+    taper($('nom'), 'Julie Essai'); $('enregistrer').click(); await attendre();
+    verifier(soumissions.length === 1 && soumissions[0].numero === 1001 && soumissions[0].lignes.length === 2, 'brouillon enregistré');
+    $('enregistrer').click(); await attendre();
+    verifier(soumissions.length === 1, 'un second clic ne crée pas de copie');
+    $('voir').click();
+    const total = () => d.querySelector('#document .d-total').textContent;
+    const avant = total();
+    d.querySelector('#document .d-choix input').click();
+    verifier(avant.includes('977') && total().replace(/\s/g, ' ').includes('2 012,06'), 'l’option cochée s’ajoute au total');
+    verifier(!d.querySelector('#document .d-prix p b') && d.querySelector('#document .d-prix p').textContent.includes('<b>'), 'le texte saisi n’est pas exécuté');
+    verifier(d.documentElement.scrollWidth <= cadre.contentWindow.innerWidth, 'pas de débordement horizontal');
+  } catch (e) { resultats.push('✗ erreur : ' + e.message); }
+  resume.textContent = (resultats.every((r) => r[0] === '✓') ? '✓ Tout passe\n' : '✗ Des essais échouent\n') + resultats.join('\n');
+};
+cadre.src = '../index.html';
+</script>
