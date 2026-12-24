@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' https://fdxqmmudhhofvtuxntqu.supabase.co https://geoegl.msp.gouv.qc.ca; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#f1f0ea">
+<title>Votre document</title>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="doc/papier.css?v=6">
+<link rel="stylesheet" href="public.css?v=6">
+</head>
+<body>
+<header class="cl-tete no-print"><span id="cl-marque"></span><button type="button" class="cl-btn petit" data-action="imprimer" hidden>Imprimer</button></header>
+<main id="cl-page"><p class="cl-attente" role="status">Ouverture du document…</p></main>
+<p id="cl-avis" class="no-print" role="status" hidden></p>
+<div id="cl-barre" class="cl-barre no-print" hidden></div>
+
+<dialog id="cl-signer" class="cl-dialogue" aria-labelledby="cl-signer-titre"><form>
+  <button type="button" class="cl-fermer" data-action="fermer" aria-label="Fermer">×</button>
+  <h2 id="cl-signer-titre">Accepter et signer</h2>
+  <div id="cl-resume"></div>
+  <label>Votre nom complet<input name="nom" autocomplete="name" maxlength="120" required minlength="3"></label>
+  <div class="cl-cadre"><canvas id="cl-toile" width="720" height="240" role="img" aria-label="Cadre de signature"></canvas><span aria-hidden="true">Signez ici, avec le doigt ou la souris</span></div>
+  <p class="cl-rang"><button type="button" class="cl-btn petit creux" data-action="effacer">Effacer</button><button type="button" class="cl-btn petit creux" data-action="ecrire-nom">Écrire mon nom à la place</button></p>
+  <label class="cl-coche"><input type="checkbox" name="accord" required><span id="cl-accord"></span></label>
+  <p class="cl-erreur" role="alert"></p>
+  <button class="cl-btn large">Signer et accepter</button>
+  <small>Votre nom, la date, votre adresse IP et votre appareil sont gardés comme preuve de votre accord.</small>
+</form></dialog>
+
+<dialog id="cl-refuser" class="cl-dialogue" aria-labelledby="cl-refuser-titre"><form>
+  <button type="button" class="cl-fermer" data-action="fermer" aria-label="Fermer">×</button>
+  <h2 id="cl-refuser-titre">Refuser ce document ?</h2>
+  <label>Qu’est-ce qui ne convient pas ? (facultatif)<textarea name="raison" rows="4" maxlength="1000" placeholder="Le prix, les dates, un détail à changer…"></textarea></label>
+  <p class="cl-erreur" role="alert"></p>
+  <p class="cl-rang"><button class="cl-btn fonce">Refuser</button><button type="button" class="cl-btn creux" data-action="fermer">Revenir au document</button></p>
+</form></dialog>
+<script type="module" src="client.js?v=6"></script>
+</body>
+</html>

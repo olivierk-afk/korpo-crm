@@ -1,0 +1,139 @@
+// Factures : dépôt, avancement, solde, retenue ; paiements ; comptes à recevoir ; impression.
+import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture } from './calcul.js';
+import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi, barre } from './outils.js';
+import { S, garder, retirer, creerNumerote, chantierDe, soumissionDe, factureDe, nomChantier, bilan, argentDe, dans } from './donnees.js';
+import { factureHtml, dateEcrite } from './doc/documents.js';
+import { ouvrirComptable } from './comptable.js';
+import { blocSuivi, envoyer, lien, resumeSuivi } from './envois.js';
+import { blocQb, suivreQb } from './quickbooks.js';
+
+export const tables = ['factures', 'paiements', 'chantiers', 'budgets', 'extras', 'depenses', 'heures', 'taux', 'employes', 'soumissions', 'suivis', 'quickbooks'];
+const zone = $('p-factures');
+let outils = {}, ouverte = null, filtre = 'toutes', recherche = '';
+export const etatDe = (f) => etatFacture(f, dans('paiements', 'facture_id', f.id));
+const TEINTE = { payee: 'bon', retard: 'grave', partielle: 'attention', envoyee: 'attention' };
+const pastille = (t) => `<span class="etat ${TEINTE[t.etat] || ''}">${ETATS_FACTURE[t.etat]}${t.retard ? ` de ${t.retard} j` : ''}</span>`;
+const MOYENS = ['Virement', 'Chèque', 'Comptant', 'Carte', 'Autre'];
+const FILTRES = [['toutes', 'Toutes', () => true], ['brouillon', 'À envoyer', (t) => t.etat === 'brouillon'], ['recevoir', 'À recevoir', (t) => ['envoyee', 'partielle', 'retard'].includes(t.etat)], ['retard', 'En retard', (t) => t.etat === 'retard'], ['payee', 'Payées', (t) => t.etat === 'payee']];
+export const ligneFacture = (f) => { const t = etatDe(f); return `<button type="button" class="doc-lien rangee" data-facture="${e(f.id)}"><span><b>${TYPES_FACTURE[f.type] || 'Facture'} · n° ${e(f.numero)}</b><small>${dateCourte(f.le)} ${pastille(t)}</small></span><strong>${argentCents(t.total)}</strong></button>`; };
+
+// ---------- Ce qui est dû, et ce qui est fait mais pas encore facturé ----------
+export function comptes() {
+  const dues = S.factures.map((f) => ({ f, ...etatDe(f) })).filter((x) => ['envoyee', 'partielle', 'retard'].includes(x.etat)), mois = ymd().slice(0, 7);
+  const tranche = (de, a) => cent(somme(dues.filter((x) => x.retard >= de && x.retard <= a), 'solde'));
+  const aFacturer = S.chantiers.filter((c) => !['annule', 'a_planifier', 'planifie'].includes(c.statut)).map((c) => { const b = bilan(c), a = argentDe(c, b); return { c, montant: cent(b.revenu * b.avance / 100 - a.facture), retenue: c.statut === 'termine' ? a.retenue : 0 }; }).filter((x) => x.montant >= 1).sort((a, b) => b.montant - a.montant);
+  return { dues, recevoir: cent(somme(dues, 'solde')), retard: cent(somme(dues.filter((x) => x.retard), 'solde')), nbRetard: dues.filter((x) => x.retard).length, encaisse: cent(somme(S.paiements.filter((p) => p.le.slice(0, 7) === mois), 'montant')), aFacturer,
+    tranches: [['À jour', tranche(0, 0)], ['1 à 30 jours', tranche(1, 30)], ['31 à 60 jours', tranche(31, 60)], ['61 à 90 jours', tranche(61, 90)], ['Plus de 90 jours', tranche(91, 1e9)]] };
+}
+
+export function dessiner() {
+  const f = ouverte && factureDe(ouverte);
+  if (f) return peindre(zone, page(f));
+  ouverte = null;
+  const a = comptes(), q = recherche.toLowerCase(), toutes = S.factures.map((x) => [x, etatDe(x)]), garde = FILTRES.find(([c]) => c === filtre)[2], foyer = document.activeElement?.id === 'facture-recherche';
+  const vues = toutes.filter(([x, t]) => garde(t) && (!q || `${x.numero} ${x.client?.nom} ${nomChantier(chantierDe(x.chantier_id))}`.toLowerCase().includes(q))).sort((x, y) => y[0].numero - x[0].numero), max = Math.max(1, ...a.tranches.map(([, m]) => m));
+  peindre(zone, `<div class="tete"><div><h1>Factures</h1><p>${argentCents(a.recevoir)} à recevoir, taxes comprises</p></div><button type="button" class="ui-btn ui-btn-outline" data-comptable>Pour mon comptable</button><button type="button" class="ui-btn ui-btn-primary" data-nouvelle>+ Nouvelle facture</button></div>
+    <div class="kx-kpis">${kpi('À recevoir', argent(a.recevoir), `${a.dues.length} facture${a.dues.length > 1 ? 's' : ''}`, 'nuit')}${kpi('En retard', `<span class="${a.retard ? 'mal' : ''}">${argent(a.retard)}</span>`, a.nbRetard ? `${a.nbRetard} à relancer` : 'Rien en retard')}${kpi('Encaissé ce mois-ci', argent(a.encaisse), 'taxes comprises')}${kpi('Fait, pas encore facturé', argent(somme(a.aFacturer, 'montant')), 'avant taxes')}</div>
+    <div class="deux-colonnes"><section class="ui-card"><div class="filtres"><div class="pastilles">${FILTRES.map(([c, n, g]) => `<button type="button" data-filtre="${c}" aria-pressed="${c === filtre}">${n} (${toutes.filter(([, t]) => g(t)).length})</button>`).join('')}</div><input id="facture-recherche" type="search" class="ui-input" placeholder="Client ou numéro" aria-label="Chercher une facture" value="${e(recherche)}"></div>
+      ${vues.length ? `<div class="table-tour"><table class="ui-table"><thead><tr><th>Client et chantier</th><th>N°</th><th>Échéance</th><th>Total</th><th>Solde</th><th>État</th></tr></thead><tbody>${vues.map(([x, t]) => `<tr data-ouvrir="${e(x.id)}" tabindex="0"><td><b>${e(x.client?.nom || 'Sans nom')}</b><small class="sous">${TYPES_FACTURE[x.type] || ''} · ${e(nomChantier(chantierDe(x.chantier_id)))}</small></td><td>${e(x.numero)}</td><td>${dateCourte(x.echeance)}</td><td>${argentCents(t.total)}</td><td>${['brouillon', 'annulee'].includes(t.etat) ? '—' : argentCents(t.solde)}</td><td>${pastille(t)}</td></tr>`).join('')}</tbody></table></div>` : vide(S.factures.length ? 'Aucune facture ne correspond.' : 'Aucune facture. Un dépôt, une facture à l’avancement ou un solde se crée en quelques secondes depuis un chantier.')}</section>
+    <aside class="pile"><section class="ui-card"><h2 class="ui-title">Âge des comptes</h2>${a.tranches.map(([n, m]) => `<div class="ligne-barre"><span>${n}</span><b>${argent(m)}</b>${barre((m / max) * 100, `${n} : ${argent(m)}`, m > 0 && n !== 'À jour')}</div>`).join('')}</section>
+      <section class="ui-card"><h2 class="ui-title">À facturer maintenant</h2><p class="aide">Travaux exécutés selon l’avancement, moins ce qui est déjà facturé.</p>${a.aFacturer.slice(0, 8).map((x) => `<button type="button" class="doc-lien rangee" data-facturer="${e(x.c.id)}"><span><b>${e(nomChantier(x.c))}</b><small>${x.c.statut === 'termine' ? 'terminé' : `avancement ${Number(x.c.avancement) || 0} %`}</small></span><strong>${argent(x.montant)}</strong></button>`).join('') || '<p class="aide">Tout est facturé.</p>'}</section></aside></div>`);
+  if (foyer) { const r = $('facture-recherche'); r.focus(); r.setSelectionRange(r.value.length, r.value.length); }
+}
+export function ouvrir(id) { ouverte = id; }
+
+// ---------- Une facture ----------
+
+function page(f) {
+  const t = etatDe(f), paiements = [...dans('paiements', 'facture_id', f.id)].sort((a, b) => b.le.localeCompare(a.le)), active = ['envoyee', 'partielle', 'retard'].includes(t.etat), c = chantierDe(f.chantier_id), manque = !S.reglages.no_tps || !S.reglages.no_tvq;
+  return `<div class="kx-pipe-entete no-print"><button type="button" data-retour>← Factures</button><div><h2>Facture n° ${e(f.numero)}</h2><p>${e(f.client?.nom || '')} · ${TYPES_FACTURE[f.type]}</p></div>${pastille(t)}<button type="button" class="ui-btn ui-btn-outline" data-action="imprimer">Imprimer ou PDF</button>${t.etat === 'brouillon' ? '<button type="button" class="ui-btn ui-btn-outline" data-action="modifier">Modifier</button><button type="button" class="ui-btn ui-btn-primary" data-action="envoyer">Envoyer au client</button>' : active ? '<button type="button" class="ui-btn ui-btn-primary" data-action="payer">Inscrire un paiement</button>' : ''}</div>
+    <div class="deux-colonnes"><div>${factureHtml(f, t, S.compagnie, { reglages: S.reglages, chantier: c && { nom: nomChantier(c), adresse: c.adresse } })}</div><aside class="pile no-print">
+      <section class="ui-card nuit"><div class="rang gros"><span>Solde</span><b>${argentCents(t.etat === 'brouillon' ? t.total : t.solde)}</b></div><div class="rang"><span>Total avec taxes</span><b>${argentCents(t.total)}</b></div><div class="rang"><span>Déjà payé</span><b>${argentCents(t.paye)}</b></div>${t.retard ? `<p>En retard de ${t.retard} jour${t.retard > 1 ? 's' : ''}</p>` : ''}</section>
+      ${t.etat === 'brouillon' && manque ? '<section class="ui-card"><p class="aide">Vos numéros de TPS et de TVQ manquent. Ajoutez-les dans « Réglages » : ils s’impriment sur la facture.</p></section>' : ''}
+      ${blocSuivi('facture', f)}
+      <section class="ui-card"><h2 class="ui-title">Paiements</h2>${paiements.map((p) => `<button type="button" class="doc-lien rangee" data-paiement="${e(p.id)}"><span><b>${e(p.moyen)}</b><small>${dateEcrite(p.le)}${p.note ? ` · ${e(p.note)}` : ''}</small></span><strong>${argentCents(p.montant)}</strong></button>`).join('') || '<p class="aide">Aucun paiement inscrit.</p>'}</section>
+      ${blocQb(f)}
+      <div class="actions-soum">${active ? '<button type="button" class="ui-btn ui-btn-outline" data-action="relancer">Relancer par courriel</button><button type="button" class="ui-btn ui-btn-outline" data-action="lien">Copier le lien du client</button>' : ''}${t.etat === 'brouillon' ? '<button type="button" class="ui-btn ui-btn-outline" data-action="lien">Obtenir un lien</button><button type="button" class="ui-btn ui-btn-outline" data-action="remise">Marquer comme envoyée</button>' : ''}${c ? '<button type="button" class="ui-btn ui-btn-outline" data-action="chantier">Ouvrir le chantier</button>' : ''}${t.etat === 'brouillon' ? '<button type="button" class="ui-btn ui-btn-ghost" data-action="supprimer">Supprimer ce brouillon</button>' : t.etat !== 'annulee' && !t.paye ? '<button type="button" class="ui-btn ui-btn-ghost" data-action="annuler">Annuler la facture</button>' : ''}</div></aside></div>`;
+}
+
+// ---------- Préparer : le montant se propose tout seul ----------
+export function proposer(c, type) {
+  const b = bilan(c), a = argentDe(c, b), depot = nombre(soumissionDe(c.soumission_id)?.depot_pct ?? S.reglages.depot ?? 15), retenue = nombre(dans('budgets', 'chantier_id', c.id)[0]?.retenue);
+  return { depot: { nom: `Dépôt de ${depot.toLocaleString('fr-CA')} % à la signature`, montant: Math.min(a.reste, cent(b.revenu * depot / 100)), retenue: 0 }, progressive: { nom: `Travaux exécutés à ${b.avance} %, moins les montants déjà facturés`, montant: Math.max(0, cent(b.revenu * b.avance / 100 - a.facture)), retenue },
+    finale: { nom: 'Solde du contrat et des extras acceptés', montant: a.reste, retenue }, retenue: { nom: 'Libération de la retenue', montant: a.retenue, retenue: 0 } }[type];
+}
+const typeProbable = (c) => { const a = argentDe(c); return !a.facture ? 'depot' : c.statut === 'termine' ? (a.reste > 0 ? 'finale' : a.retenue > 0 ? 'retenue' : 'finale') : 'progressive'; };
+export function nouvelleFacture(chantier = null) {
+  const choix = S.chantiers.filter((c) => c.statut !== 'annule').sort((a, b) => b.numero - a.numero);
+  if (!choix.length) return dire('Créez d’abord un chantier : la facture en part.', 'error');
+  const c0 = chantierDe(chantier) || choix[0], type = typeProbable(c0), p = proposer(c0, type);
+  let form;
+  const remplir = (choisirType) => {
+    const c = chantierDe(form.elements.chantier_id.value);
+    if (choisirType) form.querySelector(`[name=type][value=${typeProbable(c)}]`).checked = true;
+    const s = proposer(c, form.elements.type.value), a = argentDe(c);
+    // La retenue ne se propose que s'il y en a une à libérer
+    form.querySelector('[name=type][value=retenue]').closest('label').hidden = !(a.retenue > 0 || form.elements.type.value === 'retenue');
+    form.elements.nom.value = s.nom; form.elements.montant.value = s.montant; form.elements.retenue_pct.value = s.retenue || '';
+    form.querySelector('.resume').textContent = `Contrat et extras : ${argent(bilan(c).revenu)} · déjà facturé : ${argent(a.facture)} · reste : ${argent(a.reste)}${a.retenue ? ` · retenue à libérer : ${argent(a.retenue)}` : ''}`;
+  };
+  formulaire({ titre: 'Nouvelle facture', bouton: 'Créer la facture',
+    champs: [{ type: 'liste', nom: 'chantier_id', titre: 'Chantier', options: choix.map((c) => [c.id, `${nomChantier(c)} · n° ${c.numero}`]), valeur: c0.id }, { html: '<p class="resume"></p>' }, { type: 'pastilles', nom: 'type', titre: 'Quoi facturer', options: Object.entries({ ...TYPES_FACTURE, progressive: 'Travaux en cours', finale: 'Solde final' }), valeur: type }, { nom: 'nom', titre: 'Description', valeur: p.nom, requis: true },
+      [{ type: 'nombre', nom: 'montant', titre: 'Montant avant taxes ($)', valeur: p.montant, requis: true }, { type: 'nombre', nom: 'retenue_pct', titre: 'Retenue (%)', max: 100, valeur: p.retenue || '' }], [{ type: 'date', nom: 'le', titre: 'Date', valeur: ymd() }, { type: 'date', nom: 'echeance', titre: 'Échéance', valeur: plusJours(ymd(), nombre(S.reglages.delai_paiement ?? 30)) }], { type: 'texte', nom: 'note', titre: 'Note', lignes: 2 }],
+    pret: (f) => { form = f; remplir(false); replier(f, ['retenue_pct', 'le', 'note'], nombre(p.retenue) > 0); f.addEventListener('change', (ev) => { if (ev.target.name === 'chantier_id') remplir(true); if (ev.target.name === 'type') remplir(false); }); },
+    envoyer: async (v) => {
+      const c = chantierDe(v.chantier_id), a = argentDe(c), disponible = v.type === 'retenue' ? a.retenue : a.reste;
+      if (!nombre(v.montant)) { dire('Le montant doit être plus grand que zéro.', 'error'); return false; }
+      if (v.montant > disponible + 0.01 && !(await confirmer('Plus que ce qui reste ?', `Il reste ${argentCents(disponible)} ${v.type === 'retenue' ? 'de retenue' : 'à facturer'} sur ce chantier. Pour des travaux ajoutés, inscrivez plutôt un extra accepté.`, 'Facturer quand même'))) return false;
+      const f = await creerNumerote('factures', { chantier_id: c.id, type: v.type, client: { ...c.client, adresse: c.adresse }, lignes: [{ nom: v.nom, montant: cent(v.montant) }], retenue_pct: nombre(v.retenue_pct), le: v.le, echeance: v.echeance, note: v.note, statut: 'brouillon' }, 3000);
+      dire('Facture créée. Vérifiez-la avant de l’envoyer.');
+      outils.ouvrir('facture', f.id);
+    } });
+}
+const rangLigne = (l = {}) => `<div class="ligne-f"><input aria-label="Description" maxlength="200" value="${e(l.nom || '')}"><input type="number" step="any" inputmode="decimal" aria-label="Montant" value="${e(l.montant ?? '')}"><button type="button" aria-label="Retirer la ligne">✕</button></div>`;
+function modifier(f) {
+  let form;
+  formulaire({ titre: `Facture n° ${f.numero}`, champs: [[{ nom: 'client', titre: 'Client', valeur: f.client?.nom, requis: true }, { nom: 'courriel', titre: 'Courriel', type: 'email', valeur: f.client?.courriel }], { nom: 'adresse_client', titre: 'Adresse', valeur: f.client?.adresse }, { html: `<fieldset class="lignes-f"><legend>Lignes, avant taxes</legend>${(f.lignes || []).map(rangLigne).join('')}<button type="button" data-plus>+ Ligne</button></fieldset>` }, { type: 'nombre', nom: 'retenue_pct', titre: 'Retenue (%)', max: 100, valeur: f.retenue_pct || '' }, [{ type: 'date', nom: 'le', titre: 'Date', valeur: f.le }, { type: 'date', nom: 'echeance', titre: 'Échéance', valeur: f.echeance }], { type: 'texte', nom: 'note', titre: 'Note', lignes: 2, valeur: f.note }],
+    pret: (x) => { form = x; x.querySelector('.lignes-f').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (!b) return; if ('plus' in b.dataset) b.insertAdjacentHTML('beforebegin', rangLigne()); else b.closest('.ligne-f').remove(); }); },
+    envoyer: async (v) => {
+      const lignes = [...form.querySelectorAll('.ligne-f')].map((l) => { const [nom, montant] = l.querySelectorAll('input'); return { nom: nom.value.trim(), montant: cent(Number(montant.value) || 0) }; }).filter((l) => l.nom || l.montant);
+      if (!lignes.length || somme(lignes, 'montant') <= 0) { dire('Le total doit être plus grand que zéro.', 'error'); return false; }
+      await garder('factures', { id: f.id, client: { ...f.client, nom: v.client, courriel: v.courriel, adresse: v.adresse_client }, lignes, retenue_pct: nombre(v.retenue_pct), le: v.le, echeance: v.echeance, note: v.note });
+      dessiner(); dire('Facture modifiée.');
+    } });
+}
+const actions = {
+  imprimer: () => print(), modifier,
+  envoyer: (f) => envoyer('facture', f.id), relancer: (f) => envoyer('facture', f.id, 'relance'), lien: (f) => essayer(() => lien('facture', f.id)),
+  remise: async (f) => { if (await confirmer('Marquer comme envoyée ?', 'Pour une facture remise en main propre ou envoyée autrement. Aucun courriel ne part, et elle ne se modifie plus.', 'Marquer comme envoyée')) essayer(async () => { await garder('factures', { id: f.id, statut: 'envoyee', envoyee_le: new Date().toISOString() }); dessiner(); dire('Facture envoyée : elle compte dans vos comptes à recevoir.'); suivreQb(f.id); }); },
+  payer: (f, p = null) => { const t = etatDe(f); formulaire({ titre: 'Paiement reçu', champs: [{ type: 'nombre', nom: 'montant', titre: 'Montant ($)', valeur: p ? p.montant : t.solde, requis: true }, { type: 'date', nom: 'le', titre: 'Reçu le', valeur: p?.le || ymd() }, { type: 'pastilles', nom: 'moyen', titre: 'Moyen', options: MOYENS.map((m) => [m, m]), valeur: p?.moyen || 'Virement' }, { nom: 'note', titre: 'Note', valeur: p?.note, exemple: 'Numéro du chèque ou de confirmation' }],
+    envoyer: async (v) => {
+      const max = cent(t.solde + nombre(p?.montant));
+      if (!nombre(v.montant) || v.montant > max + 0.005) { dire(`Le paiement doit être entre 0,01 $ et ${argentCents(max)}.`, 'error'); return false; }
+      await garder('paiements', { ...(p ? { id: p.id } : { facture_id: f.id }), montant: cent(v.montant), le: v.le, moyen: v.moyen, note: v.note });
+      dessiner(); dire(etatDe(factureDe(f.id)).etat === 'payee' ? 'Facture payée au complet.' : 'Paiement inscrit.');
+      suivreQb(f.id);
+    },
+    retirer: p && (async () => { await retirer('paiements', p.id); dessiner(); dire('Paiement retiré.'); suivreQb(f.id); }) }); },
+  chantier: (f) => outils.ouvrirChantier(f.chantier_id),
+  supprimer: async (f) => { if (await confirmer('Supprimer ce brouillon ?', `La facture n° ${f.numero} n’a pas été envoyée. Elle sera supprimée pour de bon.`)) essayer(async () => { await retirer('factures', f.id); outils.aller('p-factures'); }, 'Rien n’a été supprimé.'); },
+  annuler: async (f) => { if (await confirmer('Annuler cette facture ?', `La facture n° ${f.numero} reste dans la liste, mais ne compte plus. Prévenez votre client si elle a été envoyée.`, 'Annuler la facture')) essayer(async () => { await garder('factures', { id: f.id, statut: 'annulee' }); dessiner(); suivreQb(f.id); }); }
+};
+export function demarrer(fournis) {
+  outils = fournis;
+  zone.addEventListener('input', (ev) => { if (ev.target.id === 'facture-recherche') { recherche = ev.target.value; dessiner(); } });
+  zone.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('tr[data-ouvrir]')) ev.target.click(); });
+  zone.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button, [data-ouvrir]'), f = ouverte && factureDe(ouverte);
+    if (!b) return;
+    const d = b.dataset;
+    if ('nouvelle' in d) return nouvelleFacture();
+    if ('comptable' in d) return ouvrirComptable();
+    if ('retour' in d) return outils.aller('p-factures');
+    if (d.filtre) { filtre = d.filtre; return dessiner(); }
+    if (d.ouvrir) return outils.ouvrir('facture', d.ouvrir);
+    if (d.facturer) return nouvelleFacture(d.facturer);
+    if (d.paiement) return actions.payer(f, S.paiements.find((p) => p.id === d.paiement));
+    if (d.action) return actions[d.action](f);
+  });
+}

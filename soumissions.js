@@ -1,0 +1,323 @@
+// Soumissions : liste, préparation avec le coûtant interne, envoi au client, suivi, vente.
+import { cent, nombre, argent, argentCents, STATUTS, EN_ATTENTE, totauxSoumission, coutantSoumission, coutantPrevu, parSt, HEURES_JOUR, prixPourMarge, margeDe, pourcent, heuresTexte, somme, ymd, plusJours, dateCourte } from './calcul.js';
+import { soumissionHtml, lignesVues, decidee } from './doc/documents.js';
+import { $, e, dire, essayer, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide } from './outils.js';
+import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, avecProduction, leadDe, soumissionDe, equipesMaison, sousTraitants } from './donnees.js';
+import { sousTraitant } from './equipe.js';
+import { aRelancer, blocSuivi, envoyer, lien, questionOuverte, resumeSuivi } from './envois.js';
+
+export const tables = ['soumissions', 'suivis', 'articles', 'leads', 'equipes', 'employes', 'taux', 'chantiers'];
+// s : la copie en cours ; lue : la version de la base dont elle vient ; cochees : options essayées dans l'aperçu
+let outils = {}, s = null, lue = '', cochees = [], modifie = false, vue = 'editeur', depart = {}, filtre = 'toutes', recherche = '';
+const zone = $('p-soumissions');
+const attend = (x) => EN_ATTENTE.includes(x.statut), perdue = (x) => ['annulee', 'refusee'].includes(x.statut);
+const FILTRES = [['toutes', 'Toutes', () => true], ['brouillon', 'À envoyer', (x) => x.statut === 'brouillon'], ['attente', 'Chez le client', attend], ['relancer', 'À relancer', aRelancer], ['vendue', 'Vendues', decidee], ['perdue', 'Perdues', perdue]];
+const TEINTE = { acceptee: 'bon', vendue: 'bon', refusee: 'grave', annulee: 'grave', envoyee: 'attention', ouverte: 'attention', lue: 'attention' };
+const pastille = (x) => `<span class="etat ${TEINTE[x.statut] || ''}">${STATUTS[x.statut] || e(x.statut)}</span>`;
+const fige = () => s.statut !== 'brouillon', chantierLie = () => S.chantiers.find((c) => c.soumission_id === s.id);
+const incluses = () => lignesVues(s, cochees), totaux = () => totauxSoumission(s, incluses());
+const change = () => { modifie = true; dessinerEnregistrer(); };
+export const quitter = async () => !modifie || ((await confirmer('Quitter sans enregistrer ?', 'Les changements faits à cette soumission seront perdus.', 'Quitter')) && !(modifie = false));
+
+const GABARIT = `<div id="soum-liste">
+    <div class="tete"><div><h1>Soumissions</h1><p id="soum-resume"></p></div><button type="button" class="ui-btn ui-btn-primary" id="nouvelle">+ Nouvelle soumission</button></div>
+    <div class="kx-kpis" id="soum-kpis"></div>
+    <div class="filtres"><div id="soum-filtres" class="pastilles"></div><input id="soum-chercher" type="search" class="ui-input" placeholder="Chercher un client ou un numéro" aria-label="Chercher une soumission"></div><div id="soumissions" class="ui-card"></div></div>
+  <div id="soum-fiche" hidden>
+    <div class="kx-pipe-entete no-print" id="soum-tete"></div>
+    <div class="deux-colonnes">
+      <div class="pile">
+        <div class="kx-segments no-print" id="soum-vues" role="tablist"><button type="button" role="tab" data-vue="editeur"></button><button type="button" role="tab" data-vue="apercu">Vue du client</button></div>
+        <div id="editeur" class="pile">
+          <details class="ui-card pli" id="soum-client"><summary><h2 class="ui-title">Client</h2><span id="soum-client-nom"></span></summary><div class="champs"><div class="rang-champs"><label>Nom<input id="nom" maxlength="160"></label><label>Courriel<input id="courriel" type="email" maxlength="160"></label><label>Téléphone<input id="telephone" type="tel" maxlength="40"></label></div><div id="soum-adresse"></div></div></details>
+          <section class="ui-card champs"><div class="titre-ligne"><h2 class="ui-title">Travaux</h2><button type="button" class="ui-btn ui-btn-outline" id="vierge">+ Ligne</button></div><div id="lignes"></div></section>
+          <section class="ui-card champs" id="soum-equipe" hidden></section>
+          <section class="ui-card champs"><h2 class="ui-title">Conditions</h2><div class="rang-champs"><label>Dépôt à la signature (%)<input id="depot" type="number" min="0" max="100" step="any" inputmode="decimal"></label><label>Rabais ($)<input id="rabais" type="number" min="0" step="any" inputmode="decimal"></label></div><div class="rang-champs" id="soum-dates"></div><details class="plus-loin" id="soum-textes"><summary>Note et conditions générales</summary><label>Note au client<textarea id="note" rows="3" maxlength="2000"></textarea></label><label>Conditions générales<textarea id="conditions" rows="5" maxlength="6000" placeholder="Garantie, accès au terrain, imprévus, annulation…"></textarea></label></details></section>
+        </div>
+        <div id="document"></div>
+      </div>
+      <aside class="pile colle no-print">
+        <section class="ui-card nuit" id="totaux"></section>
+        <div id="soum-suivi"></div>
+        <section class="ui-card champs" id="coutant" hidden></section>
+        <section class="ui-card champs" id="soum-articles"><h2 class="ui-title">Mes articles</h2><input id="chercher" type="search" class="ui-input" placeholder="Chercher un article" aria-label="Chercher un article"><div id="articles"></div></section>
+        <div class="actions-soum" id="soum-actions"></div>
+      </aside>
+    </div>
+  </div>`;
+
+// ---------- La liste ----------
+function dessinerListe() {
+  const net = (l) => somme(l, (x) => totauxSoumission(x).net), chez = S.soumissions.filter(attend), relances = S.soumissions.filter(aRelancer), depuis = plusJours(ymd(), -90);
+  const recentes = S.soumissions.filter((x) => x.cree_le && ymd(new Date(x.cree_le)) >= depuis), gagnees = recentes.filter(decidee), reglees = gagnees.length + recentes.filter(perdue).length;
+  $('soum-resume').textContent = 'De la préparation à la signature, avec le suivi de chaque client.';
+  $('soum-kpis').innerHTML = kpi('Chez le client', argent(net(chez)), `${chez.length} soumission${chez.length > 1 ? 's' : ''}, avant taxes`, 'nuit') + kpi('À relancer', relances.length, relances.length ? `${argent(net(relances))} sans nouvelles depuis 3 jours` : 'Tout est suivi')
+    + kpi('Vendues, 90 jours', argent(net(gagnees)), `${gagnees.length} soumission${gagnees.length > 1 ? 's' : ''}`) + kpi('Taux d’acceptation', reglees ? pourcent((gagnees.length / reglees) * 100) : '—', reglees ? `${gagnees.length} sur ${reglees} avec réponse, 90 jours` : 'Aucune réponse en 90 jours');
+  $('soum-filtres').innerHTML = FILTRES.map(([c, n, f]) => `<button type="button" data-filtre="${c}" aria-pressed="${c === filtre}">${n} (${S.soumissions.filter(f).length})</button>`).join('');
+  const q = recherche.toLowerCase(), garde = FILTRES.find(([c]) => c === filtre)[2];
+  const vues = S.soumissions.filter((x) => garde(x) && (!q || `${x.numero} ${x.client?.nom} ${x.client?.adresse}`.toLowerCase().includes(q))).sort((a, b) => b.numero - a.numero);
+  $('soumissions').innerHTML = vues.length ? `<div class="table-tour"><table class="ui-table"><thead><tr><th>Client</th><th>N°</th><th>Avant taxes</th><th>État</th><th>Dernière nouvelle</th></tr></thead><tbody>${vues.map((x) => `<tr data-ouvrir="${e(x.id)}" tabindex="0"><td><b>${e(x.client?.nom || 'Sans nom')}</b>${x.client?.adresse ? `<small class="sous">${e(x.client.adresse)}</small>` : ''}</td><td>${e(x.numero)}<small class="sous">${x.cree_le ? dateCourte(ymd(new Date(x.cree_le))) : ''}</small></td><td>${argent(totauxSoumission(x).net)}</td><td>${pastille(x)}</td><td>${questionOuverte('soumission', x.id) ? '<b>À répondre</b>' : ''}<small class="sous">${e(resumeSuivi('soumission', x)) || 'Pas encore envoyée'}</small></td></tr>`).join('')}</tbody></table></div>`
+    : vide(S.soumissions.length ? 'Aucune soumission ne correspond.' : 'Aucune soumission pour le moment. Préparez la première : vos articles et vos prix resteront pour les suivantes.');
+  legender($('soumissions'));
+}
+
+// ---------- Une soumission ----------
+const CHAMPS = { nom: 'nom', courriel: 'courriel', telephone: 'telephone' }, CONDITIONS = { rabais: 'rabais', depot: 'depot_pct', note: 'note', conditions: 'conditions' };
+function charger(x, garderVue = false) {
+  s = structuredClone(x); lue = JSON.stringify(x);
+  s.lignes ||= []; s.client ||= {}; s.rabais = Number(s.rabais) || 0; s.depot_pct = Number(s.depot_pct) || 0;
+  cochees = []; modifie = false;
+  if (!garderVue) vue = fige() ? 'apercu' : 'editeur';
+  for (const [id, k] of Object.entries(CHAMPS)) $(id).value = s.client[k] || '';
+  for (const [id, k] of Object.entries(CONDITIONS)) $(id).value = s[k] ?? '';
+  $('soum-adresse').innerHTML = champAdresse(s.client);
+  $('soum-dates').innerHTML = choix('date', 'valide_jusqua', 'Valide jusqu’au', s.valide_jusqua, true) + choix('date', 'debut_prevu', 'Début prévu', s.debut_prevu, true);
+  $('soum-client').open = !s.client.nom; $('soum-client-nom').textContent = s.client.nom || ''; $('soum-textes').open = fige();
+  dessinerEquipe(); dessinerLignes(); dessinerArticles();
+  $('editeur').querySelectorAll('input, textarea, select, #vierge, .kx-periode-btn').forEach((el) => { el.disabled = fige(); });
+}
+function dessinerFiche() {
+  const editeur = vue === 'editeur';
+  $('soum-fiche').classList.toggle('fige', fige());
+  $('editeur').hidden = !editeur; $('document').hidden = editeur; $('soum-articles').hidden = !editeur || fige();
+  zone.querySelectorAll('[data-vue]').forEach((b) => b.setAttribute('aria-selected', b.dataset.vue === vue));
+  zone.querySelector('[data-vue="editeur"]').textContent = fige() ? 'Détails' : 'Préparer';
+  $('soum-suivi').innerHTML = s.id ? blocSuivi('soumission', s) : '';
+  $('soum-suivi').hidden = !$('soum-suivi').innerHTML;
+  dessinerTete(); calculer();
+  if (!editeur) dessinerDocument();
+}
+export function dessiner() {
+  const frais = s?.id && soumissionDe(s.id);
+  // Le client ou un collègue a changé la soumission : on montre la nouvelle version, sauf si une saisie est en cours
+  if (s?.id && !frais) { s = null; modifie = false; } else if (frais && !modifie && JSON.stringify(frais) !== lue) charger(frais, frais.statut === s.statut);
+  $('soum-liste').hidden = Boolean(s); $('soum-fiche').hidden = !s;
+  if (s) dessinerFiche(); else dessinerListe();
+}
+export async function ouvrir(id) {
+  if (!id) { s = null; modifie = false; return; }
+  if (id === 'nouvelle') {
+    charger({ numero: null, client: {}, lignes: [], rabais: 0, depot_pct: Number(S.reglages.depot ?? 15), valide_jusqua: plusJours(ymd(), 30), debut_prevu: null, note: '', conditions: S.reglages.conditions || '', statut: 'brouillon', ...depart });
+    if (depart.lignes) change();
+    depart = {};
+    return;
+  }
+  if (!soumissionDe(id)) await relire('soumissions');
+  if (soumissionDe(id)) charger(soumissionDe(id)); else { s = null; dire('Cette soumission n’existe plus.', 'error'); }
+}
+const nouvelle = (plus = {}) => { depart = plus; return outils.aller('p-soumissions', 'nouvelle'); };
+const modeles = () => (S.reglages.modeles || []).filter((m) => m.nom && m.lignes?.length);
+// Une soumission part d'un modèle ou d'une page vide : la question ne se pose que s'il y a des modèles
+function commencer(plus = {}, services = []) {
+  const l = [...modeles()].sort((a, b) => services.includes(b.service) - services.includes(a.service));
+  if (!l.length) return nouvelle(plus);
+  const f = fenetre(`<div class="kx-pipe-fiche choix-modele">${enTete('Nouvelle soumission')}<p>Partez d’un modèle : les étapes sont déjà écrites, il reste à mettre vos prix.</p>${l.map((m, k) => `<button type="button" class="doc-lien" data-modele="${k}"><b>${e(m.nom)}</b><small>${e(m.lignes.slice(0, 4).map((x) => x.nom).join(', '))}${m.lignes.length > 4 ? '…' : ''}</small></button>`).join('')}<button type="button" class="autre" data-modele="">Partir d’une page vide</button></div>`);
+  f.addEventListener('click', (ev) => { const b = ev.target.closest('[data-modele]'); if (!b) return; f.close(); nouvelle(b.dataset.modele === '' ? plus : { ...plus, lignes: structuredClone(l[b.dataset.modele].lignes) }); });
+}
+export const preparerSoumission = (l) => commencer(l ? { lead_id: l.id, client: { nom: l.entreprise, courriel: l.courriel, telephone: l.telephone, adresse: l.adresse || '', lat: l.lat ?? null, lng: l.lng ?? null } } : {}, l?.services || []);
+
+// Une ligne montre l'article, la quantité et le prix ; le reste s'ouvre au besoin et reste ouvert tant qu'on y travaille
+const depliees = new WeakSet();
+const resumeLigne = (l) => [parSt(l) ? sousTraitants().find((q) => q.id === l.st_id)?.nom || 'sous-traitant' : '', nombre(l.cout) && !parSt(l) ? `matériaux ${argent(l.cout * nombre(l.quantite))}` : '', nombre(l.heures) && !parSt(l) ? heuresTexte(l.heures * nombre(l.quantite)) : '', l.optionnel ? 'optionnel' : ''].filter(Boolean).join(' · ');
+function dessinerLignes() {
+  const bloque = fige() ? ' disabled' : '', interne = avecProduction();
+  $('lignes').innerHTML = s.lignes.map((l, k) => `<div class="ligne-soum" data-k="${k}">
+    <div class="haut"><label>Article<input data-c="nom" maxlength="160" value="${e(l.nom)}"${bloque}></label><label>Quantité<input data-c="quantite" type="number" min="0" step="any" inputmode="decimal" value="${e(l.quantite)}"${bloque}></label><label>Prix unitaire<input data-c="prix" type="number" min="0" step="any" inputmode="decimal" value="${e(l.prix)}"${bloque}></label><b></b></div>
+    <details class="plus-loin"${depliees.has(l) ? ' open' : ''}><summary>${interne ? 'Description, coûts et options' : 'Description et options'} <small>${e(resumeLigne(l))}</small></summary><label>Description visible par le client<textarea data-c="description" rows="2" maxlength="2000"${bloque}>${e(l.description)}</textarea></label>
+    ${interne ? interneHtml(l, k, bloque) : ''}
+    <div class="bas"><label class="case"><input type="checkbox" data-c="optionnel"${l.optionnel ? ' checked' : ''}${bloque}> Optionnel : le client coche s’il le veut</label>${fige() ? '' : `<button type="button" class="garde">${ico('etoile')} Enregistrer cet article</button><button type="button" class="x">Retirer</button>`}</div></details></div>`).join('') || '<p class="aide">Ajoutez une ligne, ou choisissez un article enregistré.</p>';
+}
+// Ce que la ligne vous coûte : votre équipe (matériaux et heures) ou un sous-traitant (son prix et votre majoration)
+function interneHtml(l, k, bloque) {
+  const n = (c, titre, v) => `<label><span data-titre="${titre}">${titre}</span><input data-c="${c}" type="number" min="0" step="any" inputmode="decimal" value="${e(v || '')}"${bloque}></label>`;
+  return `<div class="interne"><div class="qui-fait" role="radiogroup" aria-label="Qui fait ce travail">${[['', 'Mon équipe'], ['st', 'Sous-traitant']].map(([v, t]) => `<label><input type="radio" name="qui-${k}" data-c="qui" value="${v}"${(l.qui || '') === v ? ' checked' : ''}${bloque}><span>${t}</span></label>`).join('')}</div>
+      ${parSt(l) ? `<label class="large">Lequel<select data-c="st_id"${bloque}><option value="">À choisir plus tard</option>${sousTraitants().map((q) => `<option value="${e(q.id)}"${q.id === l.st_id ? ' selected' : ''}>${e(q.nom)}</option>`).join('')}<option value="+">+ Ajouter un sous-traitant…</option></select></label>${n('cout_st', 'Son prix', l.cout_st)}${n('majoration', 'Ma majoration (%)', l.majoration)}` : `${n('cout', 'Matériaux', l.cout)}${n('heures', 'Heures de travail', l.heures)}`}<em></em><p class="aide par-unite" hidden></p></div>`;
+}
+// Qui fait le travail, et combien de jours : la main-d'œuvre se calcule avec les vrais taux des employés choisis
+function dessinerEquipe() {
+  const l = equipesMaison(), boite = $('soum-equipe');
+  boite.hidden = !avecProduction();
+  if (boite.hidden) return;
+  boite.innerHTML = `<h2 class="ui-title">Votre équipe sur ce chantier</h2>${l.length || s.equipe_id ? `<div class="rang-champs"><label>Équipe<select id="soum-qui"><option value="">À choisir plus tard</option>${S.equipes.filter((q) => l.includes(q) || q.id === s.equipe_id).map((q) => `<option value="${e(q.id)}"${q.id === s.equipe_id ? ' selected' : ''}>${e(q.nom)}</option>`).join('')}</select></label><label>Jours de travail<input id="soum-jours" type="number" min="0" max="260" step="0.5" inputmode="decimal" value="${e(nombre(s.jours) || '')}"></label></div><p class="cout-reel" id="soum-main" aria-live="polite"></p>` : '<p class="aide">Créez une équipe dans la page « Équipe » : le coût de la main-d’œuvre se calculera ici tout seul.</p>'}<p class="aide">Votre client ne voit jamais cette partie.</p>`;
+}
+const prevu = (lignes = incluses()) => coutantPrevu(s, lignes, S.employes, S.taux);
+function phraseEquipe(c) {
+  const h = (n) => heuresTexte(n), nb = (n, mot) => `${n.toLocaleString('fr-CA')} ${mot}${n >= 2 ? 's' : ''}`;
+  if (c.vides.length) return '<span class="mal">Cette équipe n’a aucun membre : ajoutez-les dans la page « Équipe ».</span>';
+  const manque = c.manque.length ? `<br><span class="mal">Sans taux horaire : ${e(c.manque.join(', '))}. Inscrivez-le dans la page « Équipe » pour un calcul juste.</span>` : '';
+  if (c.compte) return `${nb(c.compte.gens, 'employé')} × ${nb(c.compte.jours, 'jour')} × ${HEURES_JOUR} h = ${h(c.heures)}, à ${argentCents(c.taux)} l’heure en moyenne : <b>${argent(c.main_oeuvre)}</b>${c.lignes && Math.abs(c.lignes - c.heures) >= 1 ? `<br>Vos lignes prévoient ${h(c.lignes)}.` : ''}${manque}`;
+  if (c.lignes) return `${h(c.lignes)} dans vos lignes, à ${argentCents(c.taux)} l’heure${c.moyenne ? ' (moyenne du personnel)' : ''} : <b>${argent(c.main_oeuvre)}</b>${manque}`;
+  return `Choisissez une équipe et un nombre de jours : le coût se calcule avec le salaire de chacun.${manque}`;
+}
+function calculer() {
+  const p = prevu(), horaire = p.taux;
+  if ($('soum-main')) $('soum-main').innerHTML = phraseEquipe(p);
+  [...$('lignes').querySelectorAll('.ligne-soum')].forEach((el, k) => {
+    const l = s.lignes[k], prix = cent(l.quantite * l.prix), c = coutantSoumission([l], horaire), m = el.querySelector('.interne em');
+    el.querySelector('.haut b').textContent = argentCents(prix);
+    el.querySelector('summary small').textContent = resumeLigne(l);
+    // Une quantité de 2 200 pi² multiplie les coûts : on le dit dans le titre du champ et on montre le total
+    const plusieurs = nombre(l.quantite) !== 1, aide = el.querySelector('.par-unite');
+    el.querySelectorAll('[data-titre]').forEach((t) => { const h = t.dataset.titre === 'Heures de travail'; t.textContent = `${t.dataset.titre}${plusieurs ? ' par unité' : ''}${h ? '' : ' ($)'}`; });
+    if (aide) {
+      const q = nombre(l.quantite), x = parSt(l) ? [nombre(l.cout_st) && `sous-traitant ${argent(q * l.cout_st)}`] : [nombre(l.cout) && `matériaux ${argent(q * l.cout)}`, nombre(l.heures) && heuresTexte(q * l.heures)];
+      aide.hidden = !(plusieurs && x.some(Boolean)); aide.textContent = `Pour ${q.toLocaleString('fr-CA')} unités : ${x.filter(Boolean).join(' et ')}.`;
+    }
+    // Avec une équipe et des jours, une ligne sans heures n'a pas sa part de main-d'œuvre : pas de marge trompeuse
+    if (m) m.textContent = c.total && prix && !(p.compte && !parSt(l) && !nombre(l.heures)) ? `Marge ${pourcent(margeDe(prix, c.total))}` : '';
+  });
+  const t = totaux(), rang = (a, b, c = '') => `<div class="rang ${c}"><span>${a}</span><b>${b}</b></div>`;
+  $('totaux').innerHTML = `${!decidee(s) && s.lignes.some((l) => l.optionnel) ? `<p>${cochees.length ? 'Avec les options cochées dans l’aperçu' : 'Sans les options'}</p>` : ''}${rang('Sous-total', argentCents(t.sous))}${t.rabais ? rang('Rabais', '− ' + argentCents(t.rabais)) : ''}${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'gros')}${rang('Dépôt à la signature', argentCents(t.depot))}`;
+  dessinerCoutant(t, p, rang);
+}
+// La marge avant de vendre : c'est ici qu'elle se décide
+function dessinerCoutant(t, c, rang) {
+  const boite = $('coutant'), horaire = c.taux;
+  boite.hidden = !avecProduction();
+  if (boite.hidden) return;
+  if (!c.total) { boite.innerHTML = '<h2 class="ui-title">Rentabilité prévue</h2><p class="aide">Choisissez votre équipe et inscrivez vos matériaux pour voir votre marge avant de vendre. Votre client ne voit jamais ces chiffres.</p>'; return; }
+  const cible = nombre(S.reglages.marge_cible), marge = margeDe(t.net, c.total), sous = cible && marge !== null && marge < cible;
+  boite.innerHTML = `<h2 class="ui-title">Rentabilité prévue</h2>${c.materiaux ? rang('Matériaux', argent(c.materiaux)) : ''}${c.sous_traitance ? rang('Sous-traitants', argent(c.sous_traitance)) : ''}${rang(`Main-d’œuvre (${c.heures.toLocaleString('fr-CA', { maximumFractionDigits: 1 })} h × ${horaire ? argentCents(horaire) : '?'})`, argent(c.main_oeuvre))}${rang('Marge brute', `${argent(t.net - c.total)} · <span class="${sous ? 'mal' : 'bien'}">${pourcent(marge)}</span>`, 'fort')}
+    ${!horaire && c.heures ? '<p class="aide mal">Aucun taux horaire dans « Équipe » : la main-d’œuvre n’est pas comptée.</p>' : ''}${sous ? `<p class="aide">Pour votre cible de ${pourcent(cible)}, il faudrait ${argent(prixPourMarge(c.total, cible))} avant taxes.</p>` : ''}<p class="aide">Visible par vous seulement.</p>`;
+}
+const bouton = (id, texte, classe = 'ui-btn-outline') => `<button type="button" class="ui-btn ${classe}" data-action="${id}">${texte}</button>`;
+function dessinerTete() {
+  const lie = chantierLie(), or = 'ui-btn-primary';
+  const principal = !fige() ? '<button type="button" class="ui-btn ui-btn-outline" id="enregistrer" data-action="enregistrer"></button>' + bouton('envoyer', 'Envoyer au client', or)
+    : attend(s) ? (questionOuverte('soumission', s.id) ? bouton('repondre', 'Répondre', or) : bouton('relancer', 'Relancer', or))
+      : s.statut === 'refusee' ? bouton('brouillon', 'Modifier et renvoyer', or) : decidee(s) && avecProduction() ? (lie ? bouton('chantier', 'Ouvrir le chantier', or) : bouton('creer-chantier', 'Planifier le chantier', or)) : '';
+  $('soum-tete').innerHTML = `<button type="button" data-retour>← Soumissions</button><div><h2>${s.numero ? `Soumission n° ${e(s.numero)}` : 'Nouvelle soumission'}</h2><p>${e(s.client.nom || 'Client à inscrire')}</p></div>${pastille(s)}${principal}`;
+  dessinerEnregistrer();
+  $('soum-actions').innerHTML = [s.lead_id && leadDe(s.lead_id) && ['lead', 'Fiche du client'], ['imprimer', 'Imprimer ou PDF'], ...(!s.id ? [] : [
+    !fige() && ['lien', 'Obtenir un lien'], attend(s) && ['lien', 'Copier le lien du client'], !fige() && ['remise', 'Déjà remise au client'], (!fige() || attend(s)) && ['vendre', 'Le client a dit oui'],
+    (attend(s) || (s.statut === 'vendue' && !lie)) && ['brouillon', 'Remettre en préparation'], ['dupliquer', 'Dupliquer'], ['modele', 'Enregistrer comme modèle'], attend(s) && ['annuler', 'Annuler la soumission', 'ui-btn-ghost'], !fige() && ['retirer', 'Supprimer', 'ui-btn-ghost']])].filter(Boolean).map((b) => bouton(...b)).join('');
+}
+function dessinerEnregistrer() { const b = $('enregistrer'), neuf = modifie || !s.id; if (b) { b.disabled = !neuf; b.textContent = neuf ? 'Enregistrer' : 'Enregistré'; } }
+function dessinerArticles() {
+  const q = $('chercher').value.trim().toLowerCase();
+  $('articles').innerHTML = S.articles.filter((a) => !q || `${a.nom} ${a.description}`.toLowerCase().includes(q)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+    .map((a) => `<div class="article" data-id="${e(a.id)}"><div><b>${e(a.nom)}</b><small>${e(a.description)}</small><em>${argentCents(a.prix)}</em></div><button type="button" class="plus" aria-label="Ajouter ${e(a.nom)}">+</button><button type="button" class="x" aria-label="Supprimer l’article ${e(a.nom)}">✕</button></div>`).join('')
+    || '<p class="aide">Aucun article. Remplissez une ligne, puis « Enregistrer cet article ».</p>';
+}
+// Le document exact que le client reçoit ; la preuve de signature en plus, pour l'entreprise seulement
+const dessinerDocument = () => { $('document').innerHTML = soumissionHtml(s, S.compagnie, { cochees, preuve: true }); };
+
+// ---------- Enregistrer, vendre, changer d'état ----------
+async function enregistrer() {
+  if (!String(s.client.nom || '').trim()) { vue = 'editeur'; dessinerFiche(); dire('Inscrivez le nom du client.', 'error'); $('soum-client').open = true; $('nom').focus(); return false; }
+  const b = $('enregistrer');
+  if (b.disabled) return !modifie;
+  b.disabled = true;
+  const { client, lignes, rabais, depot_pct, valide_jusqua, debut_prevu, note, conditions } = s, contenu = { client, lignes, rabais, depot_pct, valide_jusqua, debut_prevu, note, conditions, ...(avecProduction() ? { equipe_id: s.equipe_id || null, jours: nombre(s.jours) } : {}) };
+  let recu = null;
+  await essayer(async () => {
+    if (!s.id) recu = await creerNumerote('soumissions', { ...contenu, statut: 'brouillon', lead_id: s.lead_id || null }, 1000);
+    else if (!(recu = await garderSi('soumissions', s.id, contenu, s.maj_le))) {
+      // Un collègue a écrit entre-temps : rien n'est écrasé sans le dire
+      const autre = soumissionDe(s.id);
+      if (autre?.statut !== 'brouillon') dire('Cette soumission vient d’être envoyée ou retirée par quelqu’un d’autre. Vos changements ne peuvent plus être enregistrés.', 'error');
+      else if (await confirmer('Quelqu’un d’autre a modifié cette soumission', 'Enregistrer votre version remplacera la sienne.', 'Enregistrer ma version')) recu = await garderSi('soumissions', s.id, contenu, autre.maj_le);
+    }
+  });
+  if (!recu) { dessinerEnregistrer(); return false; }
+  const neuve = !s.id;
+  charger(recu, true); dessiner();
+  if (neuve) outils.adresse('p-soumissions', s.id);
+  dire('Soumission enregistrée.');
+  return true;
+}
+// Un changement d'état ne passe que si le client n'a pas répondu entre-temps
+async function passer(champs, fait) {
+  return essayer(async () => {
+    const recu = await garderSi('soumissions', s.id, champs, s.maj_le);
+    modifie = false;
+    if (!recu) { dessiner(); return dire('Cette soumission vient de changer. Vérifiez la version à jour, puis recommencez.', 'error'); }
+    charger(recu); dessiner(); dire(fait);
+  });
+}
+// Appelée quand son lead est gagné : la vente se confirme, puis le chantier se planifie
+export async function vendreSoumission(id, sans) { await outils.aller('p-soumissions', id); if (s?.id === id) vendre(sans); }
+function vendre(sans) {
+  const options = s.lignes.map((l, k) => [k, l]).filter(([, l]) => l.optionnel);
+  formulaire({
+    titre: 'Le client a dit oui', bouton: 'Confirmer la vente', autre: sans && ['Planifier sans cette soumission', sans], aide: 'Pour un accord obtenu hors ligne : signature papier, courriel ou poignée de main. La soumission ne se modifie plus ensuite.',
+    champs: options.length ? [{ type: 'pastilles', nom: 'options', titre: 'Options prises par le client', plusieurs: true, valeur: [], options: options.map(([k, l]) => [String(k), `${l.nom} (+ ${argent(l.quantite * l.prix)})`]) }] : [],
+    envoyer: async (v) => {
+      const recu = await garderSi('soumissions', s.id, { statut: 'vendue', options_choisies: (v.options || []).map(Number), vendue_le: new Date().toISOString() }, s.maj_le);
+      if (!recu) { dessiner(); dire('Cette soumission vient de changer. Vérifiez la version à jour, puis recommencez.', 'error'); return; }
+      const net = totauxSoumission(recu).net;
+      if (leadDe(recu.lead_id)) await outils.noterVente(recu.lead_id, net, `Soumission n° ${recu.numero} vendue : ${argent(net)} avant taxes`);
+      charger(recu); dessiner(); dire('Vente enregistrée.');
+      if (avecProduction()) setTimeout(() => essayer(() => outils.creerChantier(recu)));
+    }
+  });
+}
+const pret = async () => (!modifie && s.id) || enregistrer();
+const ACTIONS = {
+  enregistrer,
+  envoyer: async () => { if (totaux().net <= 0) return dire('Ajoutez au moins un article avec un prix.', 'error'); const sans = incluses().filter((l) => !cent(l.quantite * l.prix)); if (sans.length && !(await confirmer('Des lignes sont à 0 $', `Votre client verra 0 $ pour : ${sans.map((l) => l.nom || 'ligne sans nom').join(', ')}.`, 'Envoyer quand même'))) return; if (await pret()) envoyer('soumission', s.id); },
+  relancer: () => envoyer('soumission', s.id, 'relance'), repondre: () => envoyer('soumission', s.id, 'reponse'),
+  lien: async () => { if (fige() || ((await pret()) && (await confirmer('Obtenir un lien ?', 'La soumission sera marquée comme envoyée : elle ne se modifie plus, à moins de la remettre en préparation.', 'Obtenir le lien')))) await essayer(() => lien('soumission', s.id)); },
+  remise: async () => { if ((await pret()) && (await confirmer('Marquer comme envoyée ?', 'Pour une soumission remise en main propre ou envoyée autrement. Aucun courriel ne part.', 'Déjà remise au client')) && (await passer({ statut: 'envoyee', envoyee_le: new Date().toISOString() }, 'Soumission marquée comme envoyée.')) && s.lead_id) await outils.noterEnvoi(s.lead_id); },
+  vendre: async () => { if (await pret()) vendre(); },
+  chantier: () => outils.ouvrirChantier(chantierLie().id), 'creer-chantier': () => essayer(() => outils.creerChantier(s)), lead: () => outils.ouvrir('lead', s.lead_id),
+  brouillon: async () => { if (!attend(s) || (await confirmer('Remettre en préparation ?', 'Le client ne pourra plus l’accepter tant que vous ne l’aurez pas renvoyée.', 'Remettre en préparation'))) await passer({ statut: 'brouillon', options_choisies: null, vendue_le: null }, 'Soumission remise en préparation.'); },
+  annuler: async () => { if (await confirmer('Annuler cette soumission ?', 'Le lien du client cessera de fonctionner.', 'Annuler la soumission')) await passer({ statut: 'annulee' }, 'Soumission annulée.'); },
+  modele: () => formulaire({ titre: 'Enregistrer comme modèle', bouton: 'Enregistrer le modèle', aide: 'Vos prochaines soumissions de ce genre partiront de ces lignes, avec les mêmes prix.', champs: [{ nom: 'nom', titre: 'Nom du modèle', requis: true, max: 60, valeur: '', exemple: 'Salle de bain complète' }],
+    envoyer: async (v) => { const l = modeles().filter((m) => m.nom.toLowerCase() !== v.nom.toLowerCase()); await garderReglages({ modeles: [...l, { cle: `m_${Date.now().toString(36)}`, nom: v.nom, service: leadDe(s.lead_id)?.services?.[0] || '', lignes: s.lignes.map(({ st_id, ...x }) => x) }] }); dire('Modèle enregistré.'); } }),
+  dupliquer: async () => { const { client, lignes, rabais, depot_pct, note, conditions, lead_id, equipe_id, jours } = s; await nouvelle({ client, lignes, rabais, depot_pct, note, conditions, lead_id, equipe_id, jours }); dire('Copie prête : vérifiez, puis enregistrez.'); },
+  retirer: async () => { if (await confirmer('Supprimer cette soumission ?', `La soumission n° ${s.numero} sera supprimée pour de bon.`)) await essayer(async () => { await retirer('soumissions', s.id); s = null; modifie = false; await outils.aller('p-soumissions'); dire('Soumission supprimée.'); }, 'Rien n’a été supprimé.'); },
+  imprimer: () => { vue = 'apercu'; dessinerFiche(); setTimeout(() => print(), 50); }
+};
+
+export function demarrer(fournis) {
+  outils = fournis;
+  zone.innerHTML = GABARIT;
+  for (const [id, k] of Object.entries(CHAMPS)) $(id).addEventListener('input', () => { s.client[k] = $(id).value; change(); });
+  for (const [id, k] of Object.entries(CONDITIONS)) $(id).addEventListener('input', () => { s[k] = ['note', 'conditions'].includes(id) ? $(id).value : nombre($(id).value); change(); calculer(); });
+  const adresse = () => { const b = $('soum-adresse'), n = (c) => b.querySelector(`[name=${c}]`).value; Object.assign(s.client, { adresse: n('adresse'), lat: n('lat') ? Number(n('lat')) : null, lng: n('lng') ? Number(n('lng')) : null }); change(); };
+  $('soum-adresse').addEventListener('input', adresse);
+  $('soum-adresse').addEventListener('click', (ev) => { if (ev.target.closest('.suggestions button')) setTimeout(adresse); });
+  $('soum-dates').addEventListener('change', (ev) => { s[ev.target.name] = ev.target.value || null; change(); });
+  $('chercher').addEventListener('input', dessinerArticles);
+  $('soum-chercher').addEventListener('input', () => { recherche = $('soum-chercher').value.trim(); dessinerListe(); });
+  $('lignes').addEventListener('toggle', (ev) => { const l = s?.lignes[ev.target.closest('.ligne-soum')?.dataset.k]; if (l) depliees[ev.target.open ? 'add' : 'delete'](l); }, true);
+  $('lignes').addEventListener('input', (ev) => {
+    const boite = ev.target.closest('.ligne-soum'), l = s.lignes[boite.dataset.k], c = ev.target.dataset.c;
+    if (c === 'st_id' && ev.target.value === '+') { ev.target.value = l.st_id || ''; return sousTraitant(null, (q) => { l.st_id = q.id; change(); dessinerLignes(); calculer(); }); }
+    l[c] = c === 'optionnel' ? ev.target.checked : ['quantite', 'prix', 'cout', 'heures', 'cout_st', 'majoration'].includes(c) ? nombre(ev.target.value) : ev.target.value;
+    if (c === 'optionnel') cochees = [];
+    // Le prix au client suit le prix du sous-traitant et la majoration ; il reste modifiable à la main
+    if (['cout_st', 'majoration'].includes(c) && nombre(l.cout_st)) { l.prix = cent(l.cout_st * (1 + nombre(l.majoration) / 100)); boite.querySelector('[data-c=prix]').value = l.prix; }
+    change(); if (c === 'qui') dessinerLignes(); calculer();
+  });
+  $('soum-equipe').addEventListener('input', (ev) => { if (ev.target.id === 'soum-qui') s.equipe_id = ev.target.value || null; else s.jours = nombre(ev.target.value); change(); calculer(); });
+  $('document').addEventListener('change', (ev) => { const k = Number(ev.target.value), haut = scrollY; cochees = ev.target.checked ? [...cochees, k].sort((a, b) => a - b) : cochees.filter((x) => x !== k); calculer(); dessinerDocument(); scrollTo(0, haut); });
+  zone.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('[data-ouvrir]')) ev.target.click(); });
+  zone.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button, [data-ouvrir]');
+    if (!b) return;
+    if ('retour' in b.dataset) return outils.aller('p-soumissions');
+    if (b.dataset.vue) { vue = b.dataset.vue; return dessinerFiche(); }
+    if (b.dataset.filtre) { filtre = b.dataset.filtre; return dessinerListe(); }
+    if (b.dataset.ouvrir) return outils.aller('p-soumissions', b.dataset.ouvrir);
+    if (b.dataset.action) return ACTIONS[b.dataset.action]();
+    if (b.id === 'nouvelle') return commencer();
+    if (b.id === 'vierge') { s.lignes.push({ nom: '', description: '', quantite: 1, prix: 0, optionnel: false }); change(); dessinerLignes(); calculer(); return $('lignes').lastElementChild.querySelector('input').focus(); }
+    const ligne = b.closest('.ligne-soum'), article = b.closest('.article');
+    if (ligne && b.matches('.x')) { s.lignes.splice(ligne.dataset.k, 1); cochees = []; change(); dessinerLignes(); return calculer(); }
+    if (ligne && b.matches('.garde')) {
+      const l = s.lignes[ligne.dataset.k];
+      if (!l.nom.trim()) return dire('Donnez d’abord un nom à l’article.', 'error');
+      return essayer(async () => { await outils.base.enregistrerArticle({ compagnie_id: S.compagnie.id, nom: l.nom.trim(), description: l.description, quantite: l.quantite, prix: l.prix, ...(avecProduction() ? { cout: parSt(l) ? 0 : nombre(l.cout), heures: parSt(l) ? 0 : nombre(l.heures) } : {}) }); await relire('articles'); dessinerArticles(); b.innerHTML = `${ico('etoile')} Enregistré`; });
+    }
+    if (!article) return;
+    const a = S.articles.find((x) => x.id === article.dataset.id);
+    if (b.matches('.plus')) {
+      s.lignes.push({ nom: a.nom, description: a.description, quantite: Number(a.quantite), prix: Number(a.prix), optionnel: false, ...(avecProduction() ? { cout: Number(a.cout) || 0, heures: Number(a.heures) || 0 } : {}) });
+      change(); dessinerLignes(); calculer(); return dire(`Ajouté : ${a.nom}`);
+    }
+    if (await confirmer('Supprimer cet article ?', `« ${a.nom} » ne sera plus proposé. Les soumissions déjà faites ne changent pas.`)) essayer(async () => { await retirer('articles', a.id); dessinerArticles(); }, 'Rien n’a été supprimé.');
+  });
+  addEventListener('beforeunload', (ev) => { if (modifie) ev.preventDefault(); });
+}

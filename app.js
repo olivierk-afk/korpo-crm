@@ -1,202 +1,328 @@
-import { documentHtml, STYLE_DOC } from './doc/texte.js';
+// Coque du CRM : connexion, navigation, recherche, alertes. Chaque page a son module.
 import { baseSupabase } from './base.js';
+import { encre, contraste, argent, totauxSoumission, STATUTS } from './calcul.js';
+import { $, e, ico, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
+import { S, ouvrirDonnees, relire, toutRelire, estEquipe, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
+import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, noterEnvoi } from './pipeline.js';
+import { styleDocument, marque } from './doc/documents.js';
+import { demarrerEnvois } from './envois.js';
+import * as soumissions from './soumissions.js';
+import * as tableau from './tableau.js';
+import * as chantiers from './chantiers.js';
+import * as calendrier from './calendrier.js';
+import * as carte from './carte.js';
+import * as heures from './heures.js';
+import * as rentabilite from './rentabilite.js';
+import * as factures from './factures.js';
+import * as equipe from './equipe.js';
+import * as reglages from './reglages.js';
+import { alertes } from './alertes.js';
+import { demarrerQb, qbBranche, suivreQb } from './quickbooks.js';
 
-// La page d'essai (tests/essai.html) fournit une fausse base : rien n'est envoyé.
-const base = (window.parent !== window && window.parent.CRM_ESSAI) || baseSupabase();
-const $ = (id) => document.getElementById(id);
-const sur = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const cent = (x) => Math.round(x * 100) / 100;
-const argent = (x) => x.toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
-const nombre = (v) => Math.max(0, Number(v) || 0);
-const image = (u) => (/^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/.test(u || '') ? u : '');
+// Les pages d'essai (dossier tests) fournissent une fausse base : rien n'est envoyé.
+const base = (() => { try { return window.parent !== window && window.parent.CRM_ESSAI; } catch { return null; } })() || baseSupabase();
 const couleur = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
-const dansJours = (j) => new Date(Date.now() + j * 864e5).toISOString().slice(0, 10);
-const STATUTS = { brouillon: 'Brouillon', envoyee: 'Envoyée', ouverte: 'Ouverte', lue: 'Lue', acceptee: 'Acceptée', annulee: 'Annulée' };
 
-let compagnie, articles = [], liste = [], s = null, cochees = new Set(), modifie = false;
+// ---------- Pages : pour qui, et avec quoi ----------
+const PAGES = {
+  'p-tableau': { nom: 'Tableau de bord', court: 'Tableau', icone: 'barres', module: tableau },
+  'p-journee': { nom: 'Ma journée', court: 'Journée', icone: 'maison', module: heures.journee, equipe: 'seule', production: true },
+  'tab-pipeline': { nom: 'Clients', icone: 'pipeline', module: { rendre: () => renderPipeline(), ouvrir: (id) => { if (!id) fermerLead(); else return ouvrirLead(id); } } },
+  'p-soumissions': { nom: 'Soumissions', icone: 'fichier', module: soumissions },
+  'p-chantiers': { nom: 'Chantiers', icone: 'casque', module: chantiers, production: true, equipe: true },
+  'p-calendrier': { nom: 'Calendrier', icone: 'calendrier', module: calendrier, production: true, equipe: 'aussi' },
+  'p-carte': { nom: 'Carte des équipes', court: 'Carte', icone: 'epingle', module: carte, production: true, equipe: 'aussi' },
+  'p-heures': { nom: 'Heures', icone: 'horloge', module: heures, production: true, equipe: 'aussi' },
+  'p-rentabilite': { nom: 'Rentabilité', icone: 'courbe', module: rentabilite, production: true },
+  'p-factures': { nom: 'Factures', icone: 'dollar', module: factures, production: true },
+  'p-equipe': { nom: 'Équipe', icone: 'personnes', module: equipe, production: true },
+  'p-reglages': { nom: 'Réglages', icone: 'reglages', module: reglages }
+};
+const SANS_RESEAU = ['p-journee', 'p-heures', 'p-calendrier'];
+const permise = (p) => PAGES[p] && (!S.horsLigne || SANS_RESEAU.includes(p)) && (!PAGES[p].production || avecProduction()) && (estEquipe() ? Boolean(PAGES[p].equipe) : PAGES[p].equipe !== 'seule');
+const accueil = () => (estEquipe() ? 'p-journee' : S.horsLigne ? 'p-heures' : 'p-tableau');
+let page = null;
+history.scrollRestoration = 'manual';
 
-let minuterie;
-function dire(texte) {
-  $('message').textContent = texte;
-  $('message').hidden = false;
-  clearTimeout(minuterie);
-  minuterie = setTimeout(() => { $('message').hidden = true; }, 5000);
+async function rendre(id) {
+  const m = PAGES[page].module, ici = page;
+  if (id !== undefined) await m.ouvrir?.(id);
+  if (m.dessiner) {
+    m.dessiner(); // tout de suite, avec ce qui est en mémoire
+    if (S.horsLigne || navigator.onLine === false) return;
+    await relire(...m.tables);
+    if (ici === page && !enSaisie()) m.dessiner();
+  } else await m.rendre();
 }
-const essayer = async (quoi) => { try { await quoi(); } catch (e) { console.error(e); dire('Impossible pour le moment. Vérifiez votre connexion et réessayez.'); } };
+async function montrer(vers, id = null) {
+  const cible = permise(vers) ? vers : accueil();
+  page = cible;
+  for (const s of $('pages').children) s.hidden = s.id !== cible;
+  document.querySelectorAll('[data-page]').forEach((b) => { const ici = b.dataset.page === cible; b.classList.toggle('on', ici); if (ici) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  // Une page absente de la barre du téléphone se trouve dans « Menu »
+  $('barre-bas').querySelector('[data-menu]')?.classList.toggle('on', !$('barre-bas').querySelector('[data-page].on'));
+  placerGlisse();
+  scrollTo(0, 0);
+  await essayer(() => rendre(id), 'Cette page n’a pas pu être relue. Vérifiez votre connexion.');
+  dessinerAlertes();
+}
+// Après un enregistrement : la page ouverte se redessine sans bouger
+function rafraichir() { const m = PAGES[page].module; if (m.dessiner) m.dessiner(); else m.rendre(); dessinerAlertes(); }
+// Le bouton « Précédent » du navigateur et du téléphone revient à la page d'avant
+const enAdresse = (vers, id) => `#/${vers.replace(/^(p|tab)-/, '')}${id ? `/${id}` : ''}`;
+let ici = null; // l'adresse affichée : elle revient si la personne choisit de ne pas quitter une saisie
+const peutQuitter = async () => (await PAGES[page]?.module.quitter?.()) !== false;
+async function aller(vers, id = null) {
+  if (!(await peutQuitter())) return;
+  if (location.hash !== enAdresse(vers, id)) history.pushState({ vers, id }, '', enAdresse(vers, id));
+  ici = [vers, id];
+  return montrer(vers, id);
+}
+// Même page, nouvelle adresse : une soumission qui vient de recevoir son numéro
+function adresse(vers, id) { ici = [vers, id]; history.replaceState({ vers, id }, '', enAdresse(vers, id)); }
+addEventListener('popstate', async (ev) => {
+  if (!S.compagnie) return;
+  if (!(await peutQuitter())) { if (ici) history.pushState({ vers: ici[0], id: ici[1] }, '', enAdresse(...ici)); return; }
+  ici = ev.state ? [ev.state.vers, ev.state.id] : lireAdresse();
+  montrer(...ici);
+});
+// « #/carte » : avec la barre, le navigateur ne cherche pas un élément du même nom pour y défiler
+function lireAdresse() {
+  const [nom, id = null] = location.hash.replace(/^#\/?/, '').split('/');
+  return [['p-', 'tab-'].map((x) => x + nom).find((p) => PAGES[p]) || accueil(), id];
+}
+brancherNavigation(aller);
 
-const incluses = () => s.lignes.filter((l) => !l.optionnel || cochees.has(l));
-const avecTaxes = (x) => cent(x + cent(x * 0.05) + cent(x * 0.09975));
-function totaux() {
-  const sous = cent(incluses().reduce((t, l) => t + l.quantite * l.prix, 0));
-  const rabais = Math.min(sous, nombre(s.rabais)), net = cent(sous - rabais);
-  const tps = cent(net * 0.05), tvq = cent(net * 0.09975), total = cent(net + tps + tvq);
-  return { sous, rabais, tps, tvq, total, depot: cent(total * Math.min(100, nombre(s.depot_pct)) / 100) };
+// ---------- Menus ----------
+const GROUPES = [['', ['p-tableau', 'p-journee']], ['Ventes', ['tab-pipeline', 'p-soumissions']], ['Chantiers', ['p-chantiers', 'p-calendrier', 'p-carte', 'p-heures', 'p-equipe']], ['Argent', ['p-factures', 'p-rentabilite']], [' ', ['p-reglages']]];
+const listePages = () => GROUPES.map(([nom, l]) => [nom, l.filter(permise)]).filter(([, l]) => l.length).map(([nom, l]) => `${nom && !estEquipe() ? `<h2 class="kx-groupe"><span>${nom}</span></h2>` : ''}${l.map((p) => `<button type="button" class="kx-rb" data-page="${p}" aria-label="${PAGES[p].nom}">${ico(PAGES[p].icone, 'kx-rail-ico')}<span>${PAGES[p].nom}</span></button>`).join('')}`).join('');
+function dessinerMenus() {
+  $('desktop-sidebar-nav').innerHTML = `<div class="kx-liste"><b class="kx-glisse" hidden></b>${listePages()}</div>`;
+  const bas = estEquipe() ? ['p-journee', 'p-calendrier', '+', 'p-carte'] : ['p-tableau', 'tab-pipeline', '+', avecProduction() ? 'p-chantiers' : 'p-soumissions'];
+  $('barre-bas').innerHTML = bas.map((p) => (p === '+' ? `<button type="button" class="kx-plus" data-creer aria-label="${estEquipe() ? 'Pointer' : 'Créer'}">${ico(estEquipe() ? 'horloge' : 'plus')}</button>` : `<button type="button" data-page="${p}">${ico(PAGES[p].icone)}${PAGES[p].court || PAGES[p].nom}</button>`)).join('') + `<button type="button" data-menu>${ico('menu')}Menu</button>`;
+  $('b-chercher').innerHTML = `${ico('loupe')}<span>Rechercher</span><kbd>Ctrl K</kbd>`;
+  $('b-relire').innerHTML = ico('tourner');
+  $('b-creer').hidden = $('b-chercher').hidden = $('b-alertes').hidden = estEquipe();
+}
+function placerGlisse() {
+  const glisse = document.querySelector('.kx-glisse'), actif = document.querySelector('#desktop-sidebar-nav .on');
+  if (!glisse) return;
+  glisse.hidden = !actif;
+  if (actif) glisse.style.transform = `translateY(${actif.offsetTop}px)`;
+}
+addEventListener('resize', placerGlisse);
+function feuille(titre, choix) {
+  const f = fenetre(`<div class="kx-pipe-fiche">${enTete(titre)}</div><div class="feuille">${choix.map(([, nom, icone], k) => `<button type="button" data-k="${k}">${ico(icone)}${nom}</button>`).join('')}</div>`);
+  f.addEventListener('click', (ev) => { const b = ev.target.closest('[data-k]'); if (b) { f.close(); choix[b.dataset.k][0](); } });
+}
+const creer = () => (estEquipe() ? heures.ouvrirPointage() : feuille('Que voulez-vous ajouter ?', [
+  [() => nouveauLead(), 'Un client', 'personne'], [() => preparerSoumission(), 'Une soumission', 'fichier'],
+  ...(avecProduction() ? [[() => chantiers.nouveauChantier(), 'Un chantier', 'casque'], [() => factures.nouvelleFacture(), 'Une facture', 'dollar'], [() => chantiers.nouvelleDepense(), 'Une dépense', 'carte'], [() => heures.ouvrirPointage(), 'Des heures de travail', 'horloge']] : [])
+]));
+// Téléphone : le même menu, qui glisse de la gauche
+function menuComplet() {
+  const f = fenetre(`<header><b>${e(S.compagnie.nom)}</b><button type="button" data-fermer aria-label="Fermer">✕</button></header><nav class="kx-liste" aria-label="Pages">${listePages()}</nav><button type="button" class="kx-rb" data-moi>${ico('personne', 'kx-rail-ico')}<span>Mon compte</span></button>`, 'tiroir');
+  f.querySelector(`[data-page="${page}"]`)?.classList.add('on');
+  f.addEventListener('click', (ev) => { if (ev.target === f || ev.target.closest('[data-page], [data-moi]')) f.close(); if (ev.target.closest('[data-moi]')) $('menu-compte').showPopover(); });
 }
 
-function voir(vue) {
-  if (vue !== 'liste' && !s) { dire('Ouvrez ou créez d’abord une soumission.'); return; }
-  for (const id of ['liste', 'editeur', 'apercu']) $(id).hidden = id !== vue;
-  document.querySelectorAll('[data-vue]').forEach((b) => b.classList.toggle('ici', b.dataset.vue === vue));
-  $('titre').textContent = vue === 'liste' ? 'Soumissions' : `Soumission n° ${s.numero}`;
-  if (vue === 'apercu') dessinerDocument();
+function dessinerCompte() {
+  document.querySelectorAll('[data-initiales]').forEach((x) => { x.textContent = initiales(S.profil.nom); });
+  document.querySelectorAll('[data-nom]').forEach((x) => { x.textContent = S.profil.nom; });
+  document.querySelectorAll('[data-courriel]').forEach((x) => { x.textContent = S.profil.courriel; });
+  $('menu-compte').innerHTML = `<header><b>${e(S.profil.nom)}</b><small>${e(S.profil.courriel)}<br>${e(S.compagnie.nom)}</small></header><hr>
+    ${compagnies.length > 1 ? compagnies.filter((c) => c.id !== S.compagnie.id).map((c) => `<button type="button" data-compagnie="${e(c.id)}">${ico('immeuble')}Ouvrir ${e(c.nom)}</button>`).join('') + '<hr>' : ''}
+    <button type="button" data-theme-bouton>${ico(document.documentElement.classList.contains('dark') ? 'soleil' : 'lune')}${document.documentElement.classList.contains('dark') ? 'Mode clair' : 'Mode sombre'}</button>
+    <button type="button" data-compte="mdp">${ico('bouclier')}Changer mon mot de passe</button>
+    <button type="button" data-compte="sortir">${ico('sortie')}Se déconnecter</button>`;
 }
+$('menu-compte').addEventListener('click', async (ev) => {
+  const b = ev.target.closest('button');
+  if (!b) return;
+  $('menu-compte').hidePopover();
+  if (b.dataset.compagnie) { localStorage.setItem('crm_compagnie', b.dataset.compagnie); location.hash = ''; return location.reload(); }
+  if (b.dataset.compte === 'mdp') return nouveauMotDePasse();
+  if (b.dataset.compte === 'sortir' && (await quitterSoumission())) {
+    if (enAttente().length) { await envoyerFile(); if (enAttente().length) return dire('Des pointages attendent le réseau. Déconnectez-vous une fois qu’ils sont envoyés.', 'error'); }
+    effacerInstantane();
+    await base.deconnecter(); location.hash = ''; location.reload(); }
+});
 
-function dessinerListe() {
-  $('soumissions').innerHTML = liste.map((x) => `<div class="rangee"><div><b>N° ${x.numero} · ${sur(x.client.nom || 'Sans nom')}</b><small>${STATUTS[x.statut] || sur(x.statut)}</small></div><button type="button" data-ouvrir="${sur(x.id)}">${x.statut === 'brouillon' ? 'Modifier' : 'Voir'}</button></div>`).join('') || '<p>Aucune soumission pour le moment.</p>';
+function dessinerAlertes() {
+  if (!S.compagnie || estEquipe()) return;
+  const liste = alertes();
+  $('b-alertes').innerHTML = `${ico('cloche')}${liste.length ? `<span class="pastille">${liste.length > 99 ? '99+' : liste.length}</span>` : ''}`;
+  $('menu-alertes').innerHTML = `<header><b>À faire et alertes</b><small>${liste.length ? `${liste.length} à regarder` : 'Rien ne presse.'}</small></header><hr><ul>${liste.map((a, k) => `<li><button type="button" data-k="${k}">${ico(a.icone, `kx-ico ${a.niveau === 'grave' ? 'mal' : ''}`)}<span>${e(a.titre)}<small>${e(a.detail)}</small></span></button></li>`).join('')}</ul>`;
+  $('menu-alertes').onclick = (ev) => { const b = ev.target.closest('[data-k]'); if (b) { $('menu-alertes').hidePopover(); ouvrir(...liste[b.dataset.k].vers); } };
 }
+export const ouvrir = (genre, id) => (genre === 'nouveau-client' ? nouveauLead() : genre === 'nouvelle-soumission' ? preparerSoumission() : genre === 'nouvelle-facture' ? factures.nouvelleFacture() : genre === 'lead' ? aller('tab-pipeline', id) : genre === 'soumission' ? aller('p-soumissions', id) : genre === 'chantier' ? aller('p-chantiers', id) : genre === 'facture' ? aller('p-factures', id) : genre === 'vente' ? essayer(() => chantiers.chantierDepuisSoumission(S.soumissions.find((x) => x.id === id))) : genre === 'gagne' ? essayer(() => chantiers.planifierLead(id)) : aller(genre, id));
 
-const CHAMPS = { nom: 'nom', courriel: 'courriel', adresse: 'adresse', telephone: 'telephone' };
-const CONDITIONS = { rabais: 'rabais', depot: 'depot_pct', valide: 'valide_jusqua', debut: 'debut_prevu', note: 'note' };
-function ouvrir(soumission) {
-  s = structuredClone(soumission);
-  cochees = new Set(); modifie = false;
-  for (const [id, k] of Object.entries(CHAMPS)) $(id).value = s.client[k] || '';
-  for (const [id, k] of Object.entries(CONDITIONS)) $(id).value = s[k] ?? '';
-  const fige = s.statut !== 'brouillon';
-  $('enregistrer').hidden = fige;
-  document.querySelectorAll('#editeur input:not(#chercher), #editeur textarea, #vierge').forEach((el) => { el.disabled = fige; });
-  dessinerLignes(); dessinerArticles();
-  voir(fige ? 'apercu' : 'editeur');
+// ---------- Recherche partout (Ctrl K) ----------
+function chercher() {
+  if (estEquipe() || document.querySelector('dialog[open]')) return;
+  const f = fenetre(`<div class="ck-head">${ico('loupe')}<input type="search" placeholder="Client, chantier, soumission, facture…" aria-label="Rechercher partout"><button type="button" data-fermer aria-label="Fermer">✕</button></div><div class="ck-list"></div>`, 'chercheur');
+  const champ = f.querySelector('input'), liste = f.querySelector('.ck-list');
+  const plat = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const dessiner = () => {
+    const q = plat(champ.value.trim()), a = (...t) => !q || plat(t.join(' ')).includes(q);
+    const groupes = [
+      ['Pages', Object.keys(PAGES).filter(permise).filter((p) => q && a(PAGES[p].nom)).map((p) => [PAGES[p].nom, '', p])],
+      ['Clients', S.leads.filter((l) => a(l.entreprise, l.contact, l.telephone, l.courriel, l.adresse)).map((l) => [l.entreprise, l.telephone, 'lead', l.id])],
+      ['Chantiers', S.chantiers.filter((c) => a(c.numero, nomChantier(c), c.adresse, c.client?.nom, c.client?.telephone)).map((c) => [nomChantier(c), nomStatut(c.statut), 'chantier', c.id])],
+      ['Soumissions', S.soumissions.filter((x) => a(x.numero, x.client?.nom, x.client?.adresse)).map((x) => [`N° ${x.numero} · ${x.client?.nom || 'Sans nom'}`, `${argent(totauxSoumission(x).net)} · ${STATUTS[x.statut] || ''}`, 'soumission', x.id])],
+      ['Factures', S.factures.filter((x) => a(x.numero, x.client?.nom)).map((x) => [`Facture n° ${x.numero} · ${x.client?.nom || ''}`, '', 'facture', x.id])],
+      ['Personnel', S.employes.filter((x) => q && a(x.nom, x.telephone, x.metier)).map((x) => [x.nom, equipeDe(x.equipe_id)?.nom || '', 'p-equipe'])]
+    ].filter(([, l]) => l.length);
+    liste.innerHTML = groupes.map(([n, l]) => `<p class="ck-group">${n}</p>${l.slice(0, 6).map(([t, d, genre, id]) => `<button type="button" class="ck-item" data-genre="${genre}" data-id="${e(id || '')}">${e(t)}<small>${e(d)}</small></button>`).join('')}`).join('') || '<p class="vide">Rien ne correspond.</p>';
+    liste.querySelector('.ck-item')?.classList.add('is-sel');
+  };
+  champ.oninput = dessiner;
+  champ.onkeydown = (ev) => {
+    const tous = [...liste.querySelectorAll('.ck-item')], i = tous.findIndex((x) => x.matches('.is-sel'));
+    if (ev.key === 'Enter') { ev.preventDefault(); tous[i]?.click(); }
+    if (!['ArrowDown', 'ArrowUp'].includes(ev.key) || !tous.length) return;
+    ev.preventDefault();
+    tous[i]?.classList.remove('is-sel');
+    const n = tous[(i + (ev.key === 'ArrowDown' ? 1 : -1) + tous.length) % tous.length];
+    n.classList.add('is-sel'); n.scrollIntoView({ block: 'nearest' });
+  };
+  liste.onclick = (ev) => { const b = ev.target.closest('.ck-item'); if (b) { f.close(); ouvrir(b.dataset.genre, b.dataset.id || null); } };
+  dessiner(); champ.focus();
 }
-const nouvelle = () => ouvrir({ compagnie_id: compagnie.id, numero: Math.max(1000, ...liste.map((x) => x.numero)) + 1, client: {}, lignes: [], rabais: 0, depot_pct: 15, valide_jusqua: dansJours(30), debut_prevu: null, note: '', statut: 'brouillon' });
+addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k' && S.compagnie) { ev.preventDefault(); chercher(); } });
 
-function dessinerLignes() {
-  const fige = s.statut !== 'brouillon' ? ' disabled' : '';
-  $('lignes').innerHTML = s.lignes.map((l, k) => `<div class="ligne" data-k="${k}">
-    <input aria-label="Nom de l’article" data-c="nom" value="${sur(l.nom)}"${fige}><input aria-label="Quantité" data-c="quantite" type="number" min="0" step="any" value="${l.quantite}"${fige}><input aria-label="Prix unitaire" data-c="prix" type="number" min="0" step="any" value="${l.prix}"${fige}><b></b><button type="button" class="x" aria-label="Retirer la ligne"${fige}>✕</button>
-    <textarea aria-label="Description" data-c="description" rows="3" placeholder="Description visible par le client"${fige}>${sur(l.description)}</textarea>
-    <button type="button" class="garde"${fige}>☆ Enregistrer cet article</button>
-    <div class="choix-ligne"><label><input type="checkbox" data-c="optionnel"${l.optionnel ? ' checked' : ''}${fige}> Optionnel : le client coche s’il le veut</label></div></div>`).join('');
-  calculer();
-}
-function calculer() {
-  [...$('lignes').children].forEach((el, k) => { el.querySelector('b').textContent = argent(cent(s.lignes[k].quantite * s.lignes[k].prix)); });
-  const t = totaux();
-  const rang = (a, b, c = '') => `<div class="rang ${c}"><span>${a}</span><b>${b}</b></div>`;
-  $('totaux').innerHTML = (s.lignes.some((l) => l.optionnel) ? '<p style="font-size:13px;color:var(--doux)">Sans les options non cochées</p>' : '')
-    + rang('Sous-total', argent(t.sous)) + (t.rabais ? rang('Rabais', '− ' + argent(t.rabais)) : '') + rang('TPS (5 %)', argent(t.tps)) + rang('TVQ (9,975 %)', argent(t.tvq)) + rang('Total', argent(t.total), 'gros') + rang('Dépôt à la signature', argent(t.depot));
-}
-
-function dessinerArticles() {
-  const q = $('chercher').value.trim().toLowerCase();
-  $('articles').innerHTML = articles.filter((a) => !q || `${a.nom} ${a.description}`.toLowerCase().includes(q))
-    .map((a) => `<div class="article" data-id="${sur(a.id)}"><div><b>${sur(a.nom)}</b><small>${sur(a.description)}</small><em>${argent(Number(a.prix))}</em></div><button type="button" class="plus" aria-label="Ajouter à la soumission">+</button><button type="button" class="x" aria-label="Supprimer l’article enregistré">✕</button></div>`).join('')
-    || '<p style="padding:10px 0">Aucun article. Remplissez une ligne, puis « Enregistrer cet article ».</p>';
-}
-
-const dateLongue = (d) => (d ? new Date(d + 'T12:00').toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : 'à convenir');
-function dessinerDocument() {
-  const t = totaux(), c = compagnie, dans = incluses(), options = s.lignes.filter((l) => l.optionnel);
-  const prix = dans.map((l) => ({ desc: l.nom, qte: l.quantite, prix: l.prix }));
-  if (t.rabais) prix.push({ desc: 'Rabais', qte: 1, prix: -t.rabais });
-  $('document').innerHTML = documentHtml({ blocs: [
-    { type: 'couverture', titre: 'Votre projet,', accent: 'clair et chiffré.', sousTitre: `Soumission n° ${s.numero}`, pour: `Préparé pour : ${s.client.nom || ''}`,
-      contact: [c.adresse, [c.telephone, c.site].filter(Boolean).join(' · '), c.rbq && `RBQ ${c.rbq}`].filter(Boolean).join('\n') },
-    ...(options.length ? [{ type: 'choix', titre: 'Ajoutez', accent: 'des options.', plusieurs: true, options: options.map((l) => ({ nom: l.nom, desc: l.description, prix: '+ ' + argent(avecTaxes(cent(l.quantite * l.prix))) })) }] : []),
-    { type: 'prix', titre: 'Vos', accent: 'travaux.', taxes: true, lignes: prix, note: s.note },
-    { type: 'infos', titre: 'Conditions', accent: 'à retenir.', texte: `## Validité\nJusqu’au ${dateLongue(s.valide_jusqua)}.\n## Paiement\nDépôt de ${nombre(s.depot_pct)} % à la signature, solde à la fin des travaux.\n## Début des travaux\n${dateLongue(s.debut_prevu)}${s.client.adresse ? `, au ${s.client.adresse}` : ''}.` },
-  ] });
-  // La couverture reprise de l'entente porte la marque Korpo : ici, celle de l'entreprise.
-  document.querySelector('#document .d-marque').innerHTML = marque();
-  if (image(c.photo)) document.querySelector('#document .d-couv > div:last-child').insertAdjacentHTML('afterbegin', `<div class="d-image"><img src="${sur(c.photo)}" alt=""></div>`);
-  document.querySelectorAll('#document .d-prix > div').forEach((carte, k) => { if (dans[k]?.description) carte.querySelector('b').insertAdjacentHTML('afterend', `<p>${sur(dans[k].description)}</p>`); });
-  const pied = document.querySelector('#document .d-totaux');
-  if (pied && t.depot) pied.insertAdjacentHTML('beforeend', `<div class="d-depot"><span>Dépôt à la signature</span><span>${argent(t.depot)}</span></div>`);
-  document.querySelectorAll('#document .d-choix input').forEach((case_) => {
-    const l = options[case_.value];
-    case_.checked = cochees.has(l);
-    case_.addEventListener('change', () => { case_.checked ? cochees.add(l) : cochees.delete(l); const haut = scrollY; calculer(); dessinerDocument(); scrollTo(0, haut); });
-  });
-}
-const marque = () => (image(compagnie.logo) ? `<img src="${sur(compagnie.logo)}" alt="${sur(compagnie.nom)}">` : `<b>${sur(compagnie.nom)}</b>`);
-
+// ---------- Aux couleurs de l'entreprise ----------
 function habiller() {
-  const fonce = couleur(compagnie.couleur, '#242426'), accent = couleur(compagnie.accent, '#ffd65a');
-  const peindre = (t) => t.replace(/#ffd65a|#ffe07a|#f7c733/gi, accent).replace(/#242426|#343437/gi, fonce);
-  document.head.insertAdjacentHTML('beforeend', `<style>${peindre(STYLE_DOC)}.doc .d-prix{grid-template-columns:1fr}.doc .d-prix>div{text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px}.doc .d-prix>div>*{grid-column:1}.doc .d-prix b{min-height:0}.doc .d-prix p{margin:0;font-size:.82rem}.doc .d-prix span{grid-column:2;grid-row:1;justify-self:end;align-self:start;margin:0}.doc .d-soleil{background:${fonce};color:#fff}.doc .d-soleil .d-grand em{background:none;color:${accent}}.doc .d-soleil .d-pastille{background:${accent};color:#fff}.doc .d-soleil .d-trait{background:${accent}}.doc .d-marque img{width:150px;height:auto}
-  :root{--or:${accent}}.barre{background:${fonce};border-color:${fonce};color:#fff}.barre img{height:34px;display:block}.onglets button.ici,.suivi span.ok{background:${fonce};color:#fff}</style>`);
-  $('b-nom').innerHTML = marque();
+  const c = S.compagnie, fonce = couleur(c.couleur, '#242426'), accent = couleur(c.accent, '#ffd65a'), defaut = accent.toLowerCase() === '#ffd65a';
+  $('couleurs')?.remove();
+  document.head.insertAdjacentHTML('beforeend', `<style id="couleurs">${styleDocument(fonce, accent, encre(fonce), encre(accent))}
+    :root{--or:${accent};--fonce:${fonce};--sur-or:${encre(accent)};--sur-fonce:${encre(fonce)};--or-nuit:${contraste(accent, fonce) >= 3 ? accent : encre(fonce)};--barre-actif:${contraste(accent, '#242426') >= 3 ? accent : '#fff'}${defaut ? '' : `;--fond-fin:color-mix(in srgb, ${accent} 26%, #f6f4ee)`}}
+    ${defaut ? '' : `html:not(.dark){--accent:color-mix(in srgb, ${accent} 65%, #000)}`}</style>`);
+  $('b-nom').innerHTML = marque(c);
+  $('rail-marque').textContent = initiales(c.nom).slice(0, 1);
+  $('rail-nom').textContent = c.nom;
+  document.title = `${c.nom} · CRM`;
 }
+
+let compagnies = [];
+const bandeauHaut = (html) => { $('avis-haut').hidden = !html; $('avis-haut').innerHTML = html; };
+// Le réseau revient : la file part, puis le CRM se rouvre au complet
+async function reseauRevenu() {
+  if (!S.compagnie) return;
+  const avant = enAttente().length;
+  await envoyerFile();
+  if (enAttente().length) return;
+  if (S.horsLigne) { if (!enSaisie()) location.reload(); return; }
+  if (avant) { rafraichir(); dire('Le réseau est revenu : vos pointages sont envoyés.'); }
+}
+addEventListener('online', reseauRevenu);
+setInterval(() => { if (S.compagnie && (S.horsLigne || enAttente().length) && navigator.onLine !== false) reseauRevenu(); }, 45000);
 
 async function demarrer() {
+  try { await demarrerEnLigne(); } catch (x) {
+    // Sans réponse du serveur : on ouvre le pointage avec ce que l'appareil a gardé
+    const garde = lireInstantane();
+    if (!garde || !sansReponse(x) || S.compagnie) throw x;
+    console.warn(x);
+    await ouvrirApplication(garde.compagnie, garde.profil, () => ouvrirInstantane(garde));
+    bandeauHaut('Pas de réseau. Vous pouvez pointer : tout partira au retour du réseau. <button type="button" onclick="location.reload()">Réessayer</button>');
+  }
+}
+async function demarrerEnLigne() {
   const session = await base.session();
-  $('connexion').hidden = !!session;
+  $('ecran-connexion').hidden = Boolean(session);
   if (!session) return;
-  compagnie = await base.compagnie();
-  if (!compagnie) { await base.deconnecter(); $('connexion').hidden = false; dire('Ce compte n’est relié à aucune entreprise.'); return; }
-  habiller();
-  [articles, liste] = await Promise.all([base.articles(compagnie.id), base.soumissions(compagnie.id)]);
+  compagnies = await base.compagnies();
+  const compagnie = compagnies.find((c) => c.id === localStorage.getItem('crm_compagnie')) || compagnies[0];
+  if (!compagnie) { await base.deconnecter(); $('ecran-connexion').hidden = false; return dire('Ce compte n’est relié à aucune entreprise.', 'error'); }
+  const profil = await base.profil(compagnie.id, session.user.email);
+  await ouvrirApplication(compagnie, profil, async () => { await toutRelire(); garderInstantane(); });
+  envoyerFile().then(() => { if (page && !enSaisie()) rafraichir(); });
+  if (!estEquipe()) await apresOuverture();
+}
+async function ouvrirApplication(compagnie, profil, charger) {
+  ouvrirDonnees(base, compagnie, profil);
+  brancherAdresses(base.chercherAdresse);
+  const outils = { base, compagnie, profil: S.profil, aller, adresse, ouvrir, noterVente, noterEnvoi, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
+    creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, nouvelleFacture: factures.nouvelleFacture, ligneFacture: factures.ligneFacture, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
+  outilsCourants = outils;
+  habiller(); dessinerMenus(); dessinerCompte();
+  demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils);
+  for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages]) m.demarrer(outils);
+  await charger();
   $('app').hidden = false;
-  dessinerListe(); voir('liste');
+  ici = lireAdresse();
+  await montrer(...ici);
+}
+let outilsCourants = null;
+// Au retour de Stripe, de Facebook ou de QuickBooks, puis l'état de l'abonnement
+async function apresOuverture() {
+  const q = new URLSearchParams(location.search), appeler = (corps) => base.appelClient({ compagnie: S.compagnie.id, ...corps });
+  if (['retour', 'code', 'state', 'error', 'realmId'].some((k) => q.has(k))) history.replaceState(history.state, '', location.pathname + location.hash);
+  if (q.get('retour') === 'stripe') { const r = await appeler({ action: 'stripe_verifier' }); dire(r.actif ? 'Le paiement en ligne est activé.' : 'Stripe n’a pas fini de vérifier votre compte. Revenez dans les réglages pour continuer.', r.actif ? undefined : 'error'); }
+  if (q.get('retour') === 'abonnement') dire('Merci. Votre abonnement s’active dans quelques instants.');
+  try { const r = await appeler({ action: 'branchements' }); if (r.ok) S.branchements = r; } catch (x) { console.warn(x); }
+  if (q.get('state')?.startsWith('qb-')) await reglages.finirQb(q.get('code'), q.get('state'), q.get('realmId')); else if (q.has('code') && q.has('state')) await reglages.finirMeta(q.get('code'), q.get('state'));
+  if (qbBranche() && !enSaisie()) rafraichir();
+  const a = S.compagnie.abonnement, reste = S.compagnie.essai_fin ? Math.round((new Date(`${S.compagnie.essai_fin}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5) : 0, bouton = '<button type="button" data-page="p-reglages">Voir l’abonnement</button>';
+  bandeauHaut(a === 'fini' || (a === 'essai' && reste < 0) ? `Votre ${a === 'fini' ? 'abonnement' : 'essai'} est terminé. Vos données restent lisibles et exportables, mais rien ne peut être ajouté. ${bouton}` : a === 'retard' ? `Le dernier paiement de votre abonnement n’a pas passé. ${bouton}` : a === 'essai' ? `${reste ? `Essai gratuit : encore ${reste} jour${reste > 1 ? 's' : ''}.` : 'Dernier jour de l’essai gratuit.'} ${bouton}` : '');
 }
 
-$('connexion').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try { await base.connecter($('c-courriel').value.trim(), $('c-mdp').value); } catch (_e) { dire('Courriel ou mot de passe incorrect.'); return; }
-  $('c-mdp').value = '';
-  await essayer(demarrer);
+$('app').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-page], [data-creer], [data-menu], #b-creer, #b-chercher, #b-relire');
+  if (!b) return;
+  if (b.dataset.page) return aller(b.dataset.page);
+  if ('menu' in b.dataset) return menuComplet();
+  if (b.id === 'b-chercher') return chercher();
+  if (b.id !== 'b-relire') return creer();
+  b.classList.add('tourne');
+  essayer(async () => { await toutRelire(); await rendre(); dessinerAlertes(); }, 'Les données n’ont pas pu être relues.').then((ok) => { b.classList.remove('tourne'); if (ok) dire('À jour.'); });
 });
-$('sortir').addEventListener('click', async () => { await base.deconnecter(); location.reload(); });
-const quitter = () => !modifie || confirm('Quitter sans enregistrer les changements ?');
-$('nouvelle').addEventListener('click', () => { if (quitter()) nouvelle(); });
-$('soumissions').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-ouvrir]');
-  if (!b || !quitter()) return;
-  ouvrir(liste.find((x) => String(x.id) === b.dataset.ouvrir));
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest('[data-theme-bouton]')) return;
+  const sombre = document.documentElement.classList.toggle('dark');
+  try { localStorage.setItem('crm_theme', sombre ? 'sombre' : 'clair'); } catch { /* stockage refusé */ }
+  if (S.compagnie) { dessinerCompte(); if (page) PAGES[page].module.dessiner?.(); }
 });
-document.querySelectorAll('#onglets [data-vue]').forEach((b) => b.addEventListener('click', () => voir(b.dataset.vue)));
-$('voir').addEventListener('click', () => voir('apercu'));
-$('imprimer').addEventListener('click', () => print());
-addEventListener('beforeunload', (e) => { if (modifie) e.preventDefault(); });
+// Relu chaque minute : un collègue ou une équipe a pu écrire. Jamais pendant une saisie.
+setInterval(() => { const m = page && PAGES[page].module; if (!document.hidden && !S.horsLigne && navigator.onLine !== false && m?.tables && !m.fixe && !enSaisie()) relire(...m.tables).then(() => { if (!enSaisie() && PAGES[page].module === m) m.dessiner(); dessinerAlertes(); garderInstantane(); }, () => {}); }, 60000);
+// L'application s'ouvre même sans réseau (sauf pendant les essais)
+if (location.protocol === 'https:' && window.parent === window) navigator.serviceWorker?.register('sw.js').catch(console.warn);
 
-for (const [id, k] of Object.entries(CHAMPS)) $(id).addEventListener('input', () => { s.client[k] = $(id).value; modifie = true; });
-for (const [id, k] of Object.entries(CONDITIONS)) $(id).addEventListener('input', () => {
-  s[k] = id === 'rabais' || id === 'depot' ? nombre($(id).value) : id === 'note' ? $(id).value : $(id).value || null;
-  modifie = true; calculer();
+// ---------- Connexion ----------
+const souvenir = 'crm_courriel';
+try { $('c-courriel').value = localStorage.getItem(souvenir) || ''; } catch { /* stockage refusé */ }
+$('connexion').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const bouton = ev.target.querySelector('.lg-submit'), courriel = $('c-courriel').value.trim();
+  if (bouton.disabled) return;
+  bouton.disabled = true;
+  try {
+    await base.connecter(courriel, $('c-mdp').value);
+    try { if ($('c-souvenir').checked) localStorage.setItem(souvenir, courriel); else localStorage.removeItem(souvenir); } catch { /* stockage refusé */ }
+    $('c-mdp').value = '';
+    await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.');
+  } catch { dire('Courriel ou mot de passe incorrect.', 'error'); }
+  bouton.disabled = false;
 });
-$('vierge').addEventListener('click', () => { s.lignes.push({ nom: '', description: '', quantite: 1, prix: 0, optionnel: false }); modifie = true; dessinerLignes(); });
-$('lignes').addEventListener('input', (e) => {
-  const l = s.lignes[e.target.closest('.ligne').dataset.k], c = e.target.dataset.c;
-  l[c] = c === 'optionnel' ? e.target.checked : c === 'quantite' || c === 'prix' ? nombre(e.target.value) : e.target.value;
-  modifie = true; calculer();
+// Mot de passe oublié : le lien reçu par courriel ramène ici. Même réponse que le compte existe ou non.
+$('c-oublie').addEventListener('click', async () => {
+  const courriel = $('c-courriel').value.trim();
+  if (!courriel) { $('c-courriel').focus(); return dire('Inscrivez d’abord votre courriel.', 'error'); }
+  try { await base.motDePasseOublie(courriel); } catch (x) { console.error(x); }
+  dire('Si ce courriel a un compte, un lien vient d’y être envoyé.');
 });
-$('lignes').addEventListener('click', (e) => {
-  const el = e.target.closest('.ligne');
-  if (!el) return;
-  if (e.target.closest('.x')) { s.lignes.splice(el.dataset.k, 1); modifie = true; dessinerLignes(); return; }
-  const bouton = e.target.closest('.garde');
-  if (!bouton) return;
-  const l = s.lignes[el.dataset.k];
-  if (!l.nom.trim()) { dire('Donnez d’abord un nom à l’article.'); return; }
-  essayer(async () => {
-    await base.enregistrerArticle({ compagnie_id: compagnie.id, nom: l.nom.trim(), description: l.description, quantite: l.quantite, prix: l.prix });
-    articles = await base.articles(compagnie.id);
-    dessinerArticles(); bouton.textContent = '★ Enregistré';
-  });
-});
-$('chercher').addEventListener('input', dessinerArticles);
-$('articles').addEventListener('click', (e) => {
-  const bouton = e.target.closest('button');
-  if (!bouton || s.statut !== 'brouillon') return;
-  const a = articles.find((x) => String(x.id) === bouton.closest('.article').dataset.id);
-  if (bouton.classList.contains('plus')) {
-    s.lignes.push({ nom: a.nom, description: a.description, quantite: Number(a.quantite), prix: Number(a.prix), optionnel: false });
-    modifie = true; dessinerLignes(); dire(`Ajouté : ${a.nom}`);
-  } else if (confirm(`Supprimer « ${a.nom} » de vos articles ?`)) {
-    essayer(async () => { await base.supprimerArticle(a.id); articles = await base.articles(compagnie.id); dessinerArticles(); });
-  }
-});
-$('enregistrer').addEventListener('click', async () => {
-  if (!String(s.client.nom || '').trim()) { dire('Inscrivez le nom du client.'); return; }
-  $('enregistrer').disabled = true;
-  await essayer(async () => {
-    s = structuredClone(await base.enregistrerSoumission(s));
-    s.rabais = Number(s.rabais); s.depot_pct = Number(s.depot_pct);
-    liste = await base.soumissions(compagnie.id);
-    cochees = new Set(); modifie = false;
-    dessinerListe(); dessinerLignes(); dire('Brouillon enregistré.');
-  });
-  $('enregistrer').disabled = false;
-});
+$('c-oeil').addEventListener('click', () => { $('c-mdp').type = $('c-mdp').type === 'text' ? 'password' : 'text'; });
+function nouveauMotDePasse() {
+  formulaire({ titre: 'Nouveau mot de passe', champs: [{ nom: 'un', titre: 'Nouveau mot de passe', type: 'password', requis: true }, { nom: 'deux', titre: 'Encore une fois', type: 'password', requis: true }],
+    envoyer: async (v) => {
+      if (v.un !== v.deux) { dire('Les deux mots de passe ne sont pas identiques.', 'error'); return false; }
+      try { await base.changerMotDePasse(v.un); } catch (x) { console.error(x); dire('Ce mot de passe est refusé : choisissez-en un plus long ou différent de l’ancien.', 'error'); return false; }
+      dire('Mot de passe enregistré.');
+    } });
+}
+base.surRecuperation(nouveauMotDePasse);
+// « Créer un compte » n'apparaît que si les inscriptions sont ouvertes
+if (navigator.onLine !== false) base.appelClient({ action: 'inscription' }).then((r) => { $('c-inscription').hidden = !r?.ouvert; }, () => {});
 
-essayer(demarrer);
+essayer(demarrer, 'Le CRM ne répond pas. Vérifiez votre connexion et rechargez la page.');

@@ -2,78 +2,94 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#f1f0ea">
 <title>CRM Korpo</title>
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;600;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<script>try { if (localStorage.getItem('crm_theme') === 'sombre') document.documentElement.classList.add('dark'); } catch (_e) { /* stockage refusé */ }</script>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="icon" href="img/logo.png">
+<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="pipeline.css?v=6">
+<link rel="stylesheet" href="doc/papier.css?v=6">
+<link rel="stylesheet" href="pages.css?v=6">
 </head>
 <body>
-<div class="large">
-  <form class="carte connexion" id="connexion" hidden>
-    <h1>CRM Korpo</h1>
-    <label>Courriel<input id="c-courriel" type="email" autocomplete="username" required></label>
-    <label>Mot de passe<input id="c-mdp" type="password" autocomplete="current-password" required></label>
-    <button class="or" type="submit">Me connecter</button>
-  </form>
-
-  <div id="app" hidden>
-    <div class="barre"><span id="b-nom"></span><button type="button" id="sortir">Déconnexion</button></div>
-    <div class="tete"><h1 id="titre">Soumissions</h1>
-      <div class="onglets" id="onglets"><button type="button" data-vue="liste">Liste</button><button type="button" data-vue="editeur">Préparer</button><button type="button" data-vue="apercu">Vue du client</button></div>
+<div id="ecran-connexion" hidden>
+  <button type="button" class="lg-theme" data-theme-bouton aria-label="Thème clair ou sombre"><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/></svg><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg></button>
+  <div class="lg-col">
+    <div class="lg-head">
+      <div class="lg-logo"><img src="img/logo.png" alt=""></div>
+      <h1>Korpo CRM</h1>
+      <p>Chaque client <span>compte.</span></p>
     </div>
-
-    <div class="carte" id="liste">
-      <button type="button" class="or" id="nouvelle">+ Nouvelle soumission</button>
-      <div id="soumissions" style="margin-top:12px"></div>
-    </div>
-
-    <div id="editeur" class="grille" hidden>
-      <div>
-        <div class="carte">
-          <h2>Client</h2>
-          <div class="deux">
-            <label>Nom<input id="nom"></label>
-            <label>Courriel<input id="courriel" type="email"></label>
-            <label>Adresse des travaux<input id="adresse"></label>
-            <label>Téléphone<input id="telephone"></label>
-          </div>
-        </div>
-        <div class="carte">
-          <h2>Travaux</h2>
-          <div id="lignes"></div>
-          <div class="ajouts"><button type="button" id="vierge">+ Nouvel article</button></div>
-        </div>
-        <div class="carte">
-          <h2>Vos articles enregistrés</h2>
-          <input id="chercher" type="search" placeholder="Chercher un article" aria-label="Chercher un article">
-          <div id="articles"></div>
-        </div>
-        <div class="carte">
-          <h2>Conditions</h2>
-          <div class="deux">
-            <label>Rabais ($)<input id="rabais" type="number" min="0" step="any"></label>
-            <label>Dépôt demandé (%)<input id="depot" type="number" min="0" max="100" step="any"></label>
-            <label>Valide jusqu’au<input id="valide" type="date"></label>
-            <label>Début prévu des travaux<input id="debut" type="date"></label>
-          </div>
-          <label style="margin-top:10px">Note au client<textarea id="note" rows="3"></textarea></label>
-        </div>
-      </div>
-      <div class="carte total">
-        <h2>Total</h2>
-        <div id="totaux"></div>
-        <button type="button" class="or" id="enregistrer">Enregistrer le brouillon</button>
-        <button type="button" id="voir">Voir comme le client</button>
-        <p style="font-size:13px;color:var(--doux);margin-top:10px">L’envoi au client arrive à la prochaine étape.</p>
-      </div>
-    </div>
-
-    <div id="apercu" hidden><div id="document"></div><button type="button" id="imprimer">Imprimer ou enregistrer en PDF</button></div>
+    <form class="lg-card" id="connexion" autocomplete="on">
+      <div><label for="c-courriel">Courriel professionnel</label><input id="c-courriel" name="username" type="email" autocomplete="username" placeholder="nom@entreprise.ca" required></div>
+      <div><label for="c-mdp">Mot de passe</label><div class="relatif"><input id="c-mdp" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+        <button type="button" id="c-oeil" class="lg-eye" aria-label="Afficher ou masquer le mot de passe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg></button></div></div>
+      <div class="lg-row"><label class="lg-souvenir"><input id="c-souvenir" type="checkbox" checked><span>Se souvenir de mon courriel</span></label><button type="button" id="c-oublie">Mot de passe oublié ?</button></div>
+      <button class="lg-submit" type="submit">Accéder au CRM</button>
+      <a id="c-inscription" href="inscription.html" hidden>Créer un compte pour mon entreprise</a>
+    </form>
   </div>
-  <p id="message" role="status" hidden></p>
 </div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0"></script>
-<script type="module" src="app.js?v=1"></script>
+
+<div id="app" hidden>
+  <aside id="kx-rail">
+    <div class="kx-rail-logo"><i id="rail-marque"></i><span id="rail-nom"></span></div>
+    <nav id="desktop-sidebar-nav" aria-label="Pages"></nav>
+    <div id="kx-rail-bas"><button type="button" class="compte" popovertarget="menu-compte"><span class="avatar" data-initiales></span><span class="qui"><b data-nom></b><small data-courriel></small></span></button></div>
+  </aside>
+
+  <div id="colonne">
+    <p id="avis-haut" class="hors-ligne" role="status" hidden></p>
+    <header id="entete">
+      <div class="pastille-marque" id="b-nom"></div>
+      <div class="entete-boutons">
+        <button type="button" id="b-chercher" class="rond large" aria-label="Rechercher"></button>
+        <button type="button" id="b-alertes" class="rond" aria-label="À faire et alertes" popovertarget="menu-alertes"></button>
+        <button type="button" id="b-relire" class="rond" aria-label="Actualiser"></button>
+        <button type="button" id="b-creer" class="ui-btn-creer">+ Créer</button>
+        <button type="button" class="avatar petit" data-initiales popovertarget="menu-compte" aria-label="Mon compte"></button>
+      </div>
+    </header>
+
+    <main id="pages">
+      <section id="p-tableau" class="ui page" hidden></section>
+      <section id="p-journee" class="ui page" hidden></section>
+
+      <section id="tab-pipeline" class="ui page" hidden>
+        <div class="kx-pipe-tete">
+          <div><h1>Clients</h1><p id="pipe-resume"></p></div>
+          <input id="pipe-recherche" type="search" class="ui-input" placeholder="Chercher un client" aria-label="Chercher un client">
+          <button type="button" id="pipe-vue" class="ui-btn ui-btn-outline">Perdus (0)</button>
+          <button type="button" id="pipe-colonne" data-colonne class="ui-btn ui-btn-outline">+ Colonne</button>
+          <button type="button" id="pipe-nouveau" class="ui-btn ui-btn-primary">+ Nouveau client</button>
+        </div>
+        <div id="pipe-kanban" class="kx-pipe"></div>
+        <div id="pipe-page"></div>
+        <div id="pipe-perdre" class="kx-pipe-perdre" data-etape="perdu">Déposer ici : Perdu</div>
+      </section>
+
+      <section id="p-soumissions" class="ui page" hidden></section>
+      <section id="p-chantiers" class="ui page" hidden></section>
+      <section id="p-calendrier" class="ui page" hidden></section>
+      <section id="p-carte" class="ui page" hidden></section>
+      <section id="p-heures" class="ui page" hidden></section>
+      <section id="p-rentabilite" class="ui page" hidden></section>
+      <section id="p-factures" class="ui page" hidden></section>
+      <section id="p-equipe" class="ui page" hidden></section>
+      <section id="p-reglages" class="ui page" hidden></section>
+    </main>
+  </div>
+
+  <nav id="barre-bas" aria-label="Navigation principale"></nav>
+  <div id="menu-compte" class="menu-flottant" popover="auto"></div>
+  <div id="menu-alertes" class="menu-flottant" popover="auto"></div>
+</div>
+<div id="toast-container" popover="manual"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

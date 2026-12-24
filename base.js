@@ -1,25 +1,95 @@
 // Accès aux données. La clé est la clé publique : l'isolation vient des règles de la base.
-const URL_BASE = 'https://fdxqmmudhhofvtuxntqu.supabase.co';
-const CLE = 'sb_publishable_3O9kZKQw37CbTWvqM__9Rw_EneiNPpo';
+export const URL_BASE = 'https://fdxqmmudhhofvtuxntqu.supabase.co';
+export const CLE = 'sb_publishable_3O9kZKQw37CbTWvqM__9Rw_EneiNPpo';
+const PAGE = 1000; // la base ne renvoie jamais plus de 1000 lignes à la fois
 
 export function baseSupabase() {
   const sb = window.supabase.createClient(URL_BASE, CLE, { auth: { storageKey: 'crm-korpo' } });
   const ok = ({ data, error }) => { if (error) throw error; return data; };
+  const table = (t) => sb.from(`crm_${t}`);
+  const dossier = sb.storage.from('crm-photos');
   return {
+    // ---------- Compte ----------
     session: async () => ok(await sb.auth.getSession()).session,
     connecter: async (email, password) => { ok(await sb.auth.signInWithPassword({ email, password })); },
     deconnecter: async () => { await sb.auth.signOut(); },
-    // La direction Korpo voit toutes les entreprises : on prend d'abord celle du compte.
-    compagnie: async () => {
+    motDePasseOublie: async (email) => { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
+    changerMotDePasse: async (password) => { ok(await sb.auth.updateUser({ password })); },
+    surRecuperation: (quoi) => { sb.auth.onAuthStateChange((evenement) => { if (evenement === 'PASSWORD_RECOVERY') setTimeout(quoi, 0); }); },
+    // La direction Korpo voit toutes les entreprises : on ne prend que celles dont le compte est membre.
+    compagnies: async () => {
       const ids = ok(await sb.rpc('crm_mes_compagnies')) || [];
-      return ids.length ? ok(await sb.from('crm_compagnies').select('*').eq('id', ids[0]).single()) : null;
+      return ids.length ? ok(await table('compagnies').select('*').in('id', ids).order('cree_le')) : [];
     },
-    articles: async (id) => ok(await sb.from('crm_articles').select('*').eq('compagnie_id', id).order('nom')),
-    enregistrerArticle: async (a) => ok(await sb.from('crm_articles').upsert(a, { onConflict: 'compagnie_id,nom' })),
-    supprimerArticle: async (id) => ok(await sb.from('crm_articles').delete().eq('id', id)),
-    soumissions: async (id) => ok(await sb.from('crm_soumissions').select('*').eq('compagnie_id', id).order('numero', { ascending: false })),
-    enregistrerSoumission: async (s) => ok(await (s.id
-      ? sb.from('crm_soumissions').update(s).eq('id', s.id).select().single()
-      : sb.from('crm_soumissions').insert(s).select().single())),
+    profil: async (id, courriel) => {
+      const m = ok(await table('membres').select('*').eq('compagnie_id', id).eq('courriel', courriel.toLowerCase()).maybeSingle());
+      return { nom: m?.nom || courriel, courriel: courriel.toLowerCase(), role: m?.role || 'membre' };
+    },
+    garderCompagnie: async (id, champs) => ok(await table('compagnies').update(champs).eq('id', id).select().single()),
+
+    // ---------- Tables ----------
+    // filtre : { champ, depuis } ou { egal: [champ, valeur] }
+    lire: async (t, compagnie, filtre = {}) => {
+      const tout = [];
+      for (let de = 0; ; de += PAGE) {
+        let q = table(t).select('*').eq('compagnie_id', compagnie).order('id').range(de, de + PAGE - 1);
+        if (filtre.champ) q = q.gte(filtre.champ, filtre.depuis);
+        if (filtre.egal) q = q.eq(...filtre.egal);
+        const lus = ok(await q);
+        tout.push(...lus);
+        if (lus.length < PAGE) return tout;
+      }
+    },
+    garder: async (t, { id, ...champs }) => ok(await (id ? table(t).update(champs).eq('id', id).select().single() : table(t).insert(champs).select().single())),
+    // Numéro choisi par l'appareil : renvoyée après une coupure, la même ligne n'est jamais doublée
+    inserer: async (t, ligne) => { const { data, error } = await table(t).insert(ligne).select().single(); if (error?.code === '23505' && /_pkey/.test(error.message)) return null; if (error) throw error; return data; },
+    garderTous: async (t, ids, champs) => ok(await table(t).update(champs).in('id', ids).select()),
+    retirer: async (t, id) => { if (!ok(await table(t).delete().eq('id', id).select('id')).length) throw new Error('Rien n’a été supprimé'); },
+    // Vrai seulement si la ligne n'a pas changé depuis sa lecture
+    modifierSi: async (t, id, champs, lu) => ok(await table(t).update(champs).eq('id', id).eq('maj_le', lu).select('id')).length === 1,
+
+    etapes: async (id) => ok(await table('etapes').select('*').eq('compagnie_id', id)),
+    garderEtape: async (x) => { ok(await table('etapes').upsert(x)); },
+    retirerEtape: async (id, etape) => { ok(await table('etapes').delete().eq('compagnie_id', id).eq('etape', etape)); },
+    // L'équipe de chantier n'a pas droit aux réglages : elle reçoit seulement les services et les congés
+    reglages: async (id) => ok(await table('reglages').select('*').eq('compagnie_id', id).maybeSingle()) || ok(await sb.rpc('crm_reglages_equipe', { compagnie: id })),
+    garderReglages: async (r) => { ok(await table('reglages').upsert(r)); },
+    preferences: async (id, courriel) => ok(await table('preferences').select('*').eq('compagnie_id', id).eq('courriel', courriel).maybeSingle()),
+    garderPreferences: async (p) => ok(await table('preferences').upsert(p).select().single()),
+    enregistrerArticle: async (a) => ok(await table('articles').upsert(a, { onConflict: 'compagnie_id,nom' }).select().single()),
+
+    // ---------- Photos : dossier privé, liens valables une heure ----------
+    televerser: async (chemin, blob) => { ok(await dossier.upload(chemin, blob, { contentType: 'image/jpeg' })); },
+    lienFichier: async (chemin) => ok(await dossier.createSignedUrl(chemin, 3600)).signedUrl,
+    retirerFichier: async (chemin) => { ok(await dossier.remove([chemin])); },
+
+
+    // ---------- Soumissions, extras et factures envoyés au client : tout passe par le serveur ----------
+    appelClient: (corps) => appeler(sb, 'crm-client', corps),
+
+    // ---------- Services publics gratuits, sans clé ----------
+    chercherAdresse,
+    // Prévisions officielles d'Environnement et Changement climatique Canada, station la plus proche
+    meteo: async (lat, lng) => {
+      const d = 0.6, r = await fetch(`https://api.weather.gc.ca/collections/citypageweather-realtime/items?f=json&lang=fr&limit=20&bbox=${[lng - d, lat - d, lng + d, lat + d].map((x) => x.toFixed(3)).join()}`);
+      const villes = ((await r.json()).features || []).filter((f) => f.properties?.forecastGroup?.forecasts?.length);
+      const proche = villes.sort((a, b) => Math.hypot(a.geometry.coordinates[0] - lng, a.geometry.coordinates[1] - lat) - Math.hypot(b.geometry.coordinates[0] - lng, b.geometry.coordinates[1] - lat))[0];
+      return proche ? { ville: proche.properties.name?.fr || '', periodes: proche.properties.forecastGroup.forecasts } : null;
+    }
   };
+}
+
+// Appelle une fonction du serveur ; son message d'erreur est rendu tel quel
+async function appeler(sb, nom, corps) {
+  const { data, error } = await sb.functions.invoke(nom, { body: corps });
+  if (!error) return data;
+  let erreur = `La fonction « ${nom} » ne répond pas.`;
+  try { erreur = (await error.context.json()).erreur || erreur; } catch { /* réponse illisible */ }
+  return { ok: false, erreur };
+}
+
+// Adresses du Québec : seul le texte tapé est envoyé
+export async function chercherAdresse(q) {
+  const r = await fetch(`https://geoegl.msp.gouv.qc.ca/apis/icherche/geocode?${new URLSearchParams({ q, type: 'adresses', limit: 5, geometry: 1 })}`);
+  return ((await r.json()).features || []).filter((f) => f.geometry?.coordinates).map((f) => ({ nom: f.properties.nom, lng: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] }));
 }

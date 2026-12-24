@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Calculs du CRM</title><style>body{font:14px system-ui;margin:12px}</style></head><body><pre id="resume">…</pre>
+<script type="module">
+// Chaque chiffre attendu a été calculé à la main : la page ne se vérifie pas elle-même.
+import * as c from '../calcul.js';
+const r = [], egal = (recu, attendu, quoi) => r.push(JSON.stringify(recu) === JSON.stringify(attendu) ? '✓ ' + quoi : `✗ ${quoi} : reçu ${JSON.stringify(recu)}, attendu ${JSON.stringify(attendu)}`);
+const h = (jour, de, a, plus = {}) => ({ employe_id: 'e1', debut: `${jour}T${de}:00`, fin: a ? `${jour}T${a}:00` : null, pause: 0, majoration: 1, ...plus });
+
+// Taxes et soumission : 850 $ → 42,50 + 84,79 (84,7875) = 977,29
+egal(c.taxes(850), { tps: 42.5, tvq: 84.79, total: 977.29 }, 'taxes sur 850 $');
+egal(c.totauxSoumission({ lignes: [{ quantite: 2, prix: 500, optionnel: false }, { quantite: 1, prix: 99, optionnel: true }], rabais: 100, depot_pct: 15 }).total, 1034.78, 'option non cochée exclue, rabais avant taxes');
+egal(c.coutantSoumission([{ quantite: 10, prix: 100, cout: 20, heures: 0.5 }], 48), { heures: 5, materiaux: 200, main_oeuvre: 240, sous_traitance: 0, total: 440 }, 'coûtant interne d’une soumission');
+egal(c.coutantSoumission([{ quantite: 1, prix: 100, cout: 20, heures: 1 }, { quantite: 1, prix: 2300, qui: 'st', cout_st: 2000, cout: 999, heures: 99 }], 40), { heures: 1, materiaux: 20, main_oeuvre: 40, sous_traitance: 2000, total: 2060 }, 'un sous-traitant : son prix, jamais des heures');
+// 3 employés à 30, 25 et 20 $ + 20 % = 36, 30 et 24 $ ; 3 jours × 8 h × (36 + 30 + 24) = 2 160 $
+const gens3 = [30, 25, 20].map((_, i) => ({ id: 'g' + i, nom: 'G' + i, equipe_id: 'Q', actif: true })).concat({ id: 'autre', nom: 'Autre', equipe_id: 'Z', actif: true }), paie3 = [30, 25, 20, 90].map((t, i) => ({ employe_id: ['g0', 'g1', 'g2', 'autre'][i], depuis: '2020-01-01', taux: t, charges: 20 }));
+const p3 = (s, l = [{ quantite: 1, prix: 5000, cout: 500, heures: 10 }]) => (({ heures, main_oeuvre, total, taux, compte }) => [heures, main_oeuvre, total, taux, compte])(c.coutantPrevu(s, l, gens3, paie3));
+egal(p3({ equipe_id: 'Q', jours: 3 }), [72, 2160, 2660, 30, { gens: 3, jours: 3 }], '3 employés × 3 jours : 72 h, chacun à son taux');
+egal(p3({ equipe_id: 'Q' }), [10, 300, 800, 30, null], 'équipe sans jours : les heures des lignes au taux de l’équipe');
+egal(p3({}), [10, 495, 995, 49.5, null], 'sans équipe : la moyenne du personnel');
+egal(c.coutantPrevu({ equipe_id: 'Q', jours: 1 }, [], gens3, paie3.slice(1)).manque, ['G0'], 'un employé sans taux est nommé');
+egal([c.prixPourMarge(600, 40), c.margeDe(1000, 600), c.margeDe(0, 10)], [1000, 40, null], 'prix pour 40 % de marge sur 600 $ de coût : 1 000 $');
+
+// Heures : 7 h à 15 h 30, 30 min de pause = 8 h ; 30 $ + 25 % = 37,50 $/h
+const taux = [{ employe_id: 'e1', depuis: '2026-01-01', taux: 30, charges: 25 }, { employe_id: 'e1', depuis: '2026-06-01', taux: 40, charges: 25 }];
+egal(c.heuresDe(h('2026-05-04', '07:00', '15:30', { pause: 30 })), 8, '8 h après la pause');
+egal(c.coutHeures(h('2026-05-04', '07:00', '15:30', { pause: 30 }), taux), 300, '8 h × 37,50 $');
+egal(c.coutHeures(h('2026-06-02', '07:00', '15:00'), taux), 400, 'l’augmentation de juin ne touche pas mai');
+egal(c.coutHeures(h('2026-05-04', '08:00', '10:00', { majoration: 1.5 }), taux), 112.5, 'temps supplémentaire à 1,5');
+egal(c.coutHeures(h('2025-12-31', '08:00', '10:00'), taux), null, 'avant le premier taux : coût inconnu, pas zéro');
+egal(c.heuresDe(h('2026-05-04', '08:00', null), +new Date('2026-05-04T09:30:00')), 1.5, 'pointage en cours');
+
+// Chantier de 10 000 $ + extra de 1 000 $ ; à 50 % d'avancement, 40 h faites sur 60 + 4 prévues
+const base = { chantier: { statut: 'en_cours', avancement: 50 }, budget: { contrat: 10000, heures: 60, main_oeuvre: 2250, materiaux: 3000, commission: 5 },
+  extras: [{ statut: 'accepte', montant: 1000, heures: 4, main_oeuvre: 150, materiaux: 200 }, { statut: 'propose', montant: 9999, materiaux: 9999 }],
+  depenses: [{ categorie: 'materiaux', montant: 3500 }, { categorie: 'permis', montant: 120 }], taux, frais: 0.2, cible: 40,
+  heures: ['04', '05', '06', '07', '08'].map((j) => h('2026-05-' + j, '07:00', '15:00')) };
+const x = c.rentabilite(base);
+egal([x.revenu, x.heuresPrevues, x.heuresReelles, x.heuresProjetees], [11000, 64, 40, 80], 'revenu, heures prévues, faites et projetées');
+// 40 h × 37,50 = 1 500 → projeté 3 000 ; matériaux max(3 200, 3 500) ; permis 120 ; commission 550
+egal([x.reel.main_oeuvre, x.projete.main_oeuvre, x.projete.materiaux, x.projete.permis, x.commission], [1500, 3000, 3500, 120, 550], 'coûts réels et projetés');
+egal([x.couts.prevu, x.couts.reel, x.couts.projete], [6150, 5670, 7170], 'coûts totaux');
+egal([x.marge.prevue, x.marge.projetee, x.fraisGeneraux, x.profit], [4850, 3830, 2200, 1630], 'marge, frais généraux et profit net');
+egal(x.alertes.map((a) => a[1].replace(/\s/g, ' ')), ['À ce rythme : 80 h au lieu de 64 h', 'Matériaux : 300 $ de plus que prévu', 'Marge projetée de 35 %, sous la cible de 40 %'], 'alertes');
+const fini = c.rentabilite({ ...base, chantier: { statut: 'termine', avancement: 50 } });
+egal([fini.couts.projete, fini.marge.projetee], [5670, 5330], 'chantier terminé : seul le réel compte');
+const debut = c.rentabilite({ ...base, chantier: { statut: 'planifie', avancement: 0 }, heures: [], depenses: [] });
+egal([debut.couts.projete, debut.marge.projetee, debut.couts.reel], [6150, 4850, 550], 'avant le début : le projeté est le budget');
+egal(c.rentabilite({ ...base, taux: [] }).sansTaux, 40, 'heures sans taux signalées');
+egal([c.partFrais({ frais_generaux: 18000, objectif_ventes: 90000 }), c.seuilMensuel(18000, 40), c.seuilMensuel(18000, 0)], [0.2, 45000, null], 'seuil : 18 000 $ de frais à 40 % de marge = 45 000 $');
+
+// Facture : 5 000 $ avec 10 % de retenue → taxes sur 4 500
+const f = { id: 'f1', type: 'progressive', statut: 'envoyee', lignes: [{ montant: 5000 }], retenue_pct: 10, echeance: '2026-05-10' };
+egal(c.totauxFacture(f), { sous: 5000, retenue: 500, net: 4500, tps: 225, tvq: 448.88, total: 5173.88 }, 'retenue de 10 % et taxes');
+const p = [{ facture_id: 'f1', montant: 1000 }, { facture_id: 'autre', montant: 50 }];
+egal((({ etat, solde, retard }) => [etat, solde, retard])(c.etatFacture(f, p, '2026-05-15')), ['retard', 4173.88, 5], 'en retard de 5 jours, solde juste');
+egal([c.etatFacture(f, p, '2026-05-10').etat, c.etatFacture(f, [{ facture_id: 'f1', montant: 5173.88 }], '2026-06-01').etat], ['partielle', 'payee'], 'payée en partie, puis payée');
+egal(c.facturation(11000, [f, { id: 'f2', type: 'retenue', statut: 'envoyee', lignes: [{ montant: 200 }] }, { id: 'f3', type: 'depot', statut: 'annulee', lignes: [{ montant: 900 }] }], p), { facture: 5000, reste: 6000, retenue: 300, encaisse: 1000 }, 'vendu, facturé, retenu, encaissé');
+
+// Horaire : jeudi 7 mai 2026. Les chantiers ne travaillent pas la fin de semaine.
+const a = (id, debut, fin, plus = {}) => ({ id, equipe_id: 'A', debut, fin, fin_semaine: false, ...plus });
+egal(c.joursDe(a('1', '2026-05-07', '2026-05-12')), ['2026-05-07', '2026-05-08', '2026-05-11', '2026-05-12'], 'quatre jours travaillés, fin de semaine sautée');
+egal(c.semaineDe('2026-05-07').at(0) + ' ' + c.semaineDe('2026-05-07').at(6), '2026-05-03 2026-05-09', 'semaine du dimanche au samedi');
+egal([c.enConflit(a('1', '2026-05-07', '2026-05-08'), a('2', '2026-05-08', '2026-05-11')), c.enConflit(a('1', '2026-05-07', '2026-05-07', { heure_debut: '07:00', heure_fin: '12:00' }), a('2', '2026-05-07', '2026-05-07', { heure_debut: '12:00', heure_fin: '16:00' }))], [true, false], 'conflit le même jour, pas si les heures se suivent');
+egal(c.decaler([a('1', '2026-05-07', '2026-05-08'), a('2', '2026-05-11', '2026-05-12'), a('3', '2026-05-20', '2026-05-21'), a('4', '2026-05-07', '2026-05-07', { equipe_id: 'B' })], '2026-05-07', ['A']),
+  [{ id: '1', debut: '2026-05-08', fin: '2026-05-11' }, { id: '2', debut: '2026-05-12', fin: '2026-05-13' }], 'pluie : le suivant glisse, celui du 20 et l’autre équipe ne bougent pas');
+egal(c.decaler([a('1', '2026-05-05', '2026-05-08')], '2026-05-07', ['A']), [{ id: '1', debut: '2026-05-05', fin: '2026-05-11' }], 'pluie au milieu d’un chantier : il finit un jour plus tard');
+egal(c.decaler([a('1', '2026-05-12', '2026-05-13')], '2026-05-07', ['A']), [], 'aucun chantier ce jour-là : rien ne bouge');
+
+// Ventes
+const l = (etape, cree, le, valeur) => ({ etape, cree_le: cree + 'T12:00:00', etape_depuis: le + 'T12:00:00', valeur, historique: [{ etape, le: le + 'T12:00:00' }] });
+const v = c.bilanVentes([l('service', '2026-05-01', '2026-05-11', 8000), l('service', '2026-04-01', '2026-05-21', 4000), l('perdu', '2026-05-02', '2026-05-05', 1), l('service', '2026-01-01', '2026-02-01', 99999), l('nouveau', '2026-05-30', '2026-05-30', 5)], '2026-05-01', '2026-05-31');
+egal([v.montant, Math.round(v.taux), v.cycle, v.moyenne, v.recus.length], [12000, 67, 30, 6000, 3], 'ventes de mai : montant, taux de réussite, cycle, moyenne, leads reçus');
+egal([c.encre('#ffd65a'), c.encre('#3a4e2d'), c.encre('#ffffff'), c.encre('#d29a46')], ['#242426', '#ffffff', '#242426', '#242426'], 'texte lisible sur chaque couleur');
+egal([c.dureeTexte(3.0833), c.dureeTexte(0.5), c.heureTexte('07:30'), c.heureTexte('13:00')].map((y) => y.replace(/\s/g, ' ')), ['3 h 05', '30 min', '7 h 30', '13 h'], 'durées et heures écrites');
+// Lignes retenues, ventes, contraste, congés, courriels
+egal(c.lignesRetenues({ lignes: [{ nom: 'a' }, { nom: 'b', optionnel: true }, { nom: 'c', optionnel: true }], options_choisies: [2] }).map((y) => y.nom), ['a', 'c'], 'seules les options choisies comptent');
+egal([c.sousCible(37.4, 38), c.sousCible(37.6, 38), c.sousCible(null, 38), c.sousCible(10, 0)], [true, false, false, false], 'marge sous la cible, arrondie comme à l’écran');
+egal(c.vitesseVente(10, { taux: 50, moyenne: 8000, cycle: 20 }), 2000, 'vitesse : 10 × 50 % × 8 000 $ ÷ 20 jours = 2 000 $ par jour');
+egal(c.vitesseVente(10, { taux: 50, moyenne: 8000, cycle: 0 }), null, 'vitesse inconnue sans cycle');
+egal([Math.round(c.contraste('#000000', '#ffffff')), c.contraste('#123456', '#123456')], [21, 1], 'contraste : 21 au plus, 1 au moins');
+egal(c.EN_ATTENTE, ['envoyee', 'ouverte', 'lue'], 'soumissions sans réponse');
+c.poserConges(null);
+const attendus = ['2027-01-01', '2027-03-26', '2027-05-24', '2027-06-24', '2027-07-01', '2027-09-06', '2027-10-11', '2027-12-25', '2028-04-14', '2028-05-22', '2029-03-30'];
+egal(attendus.filter((j) => !c.conge(j)), [], 'jours fériés du Québec, 2027 à 2029');
+egal([c.conge('2027-03-29'), c.conge('2027-02-02')].map(Boolean), [false, false], 'une journée ordinaire reste ouvrable');
+egal(c.ouvrable('2027-06-23', 1, false), '2027-06-25', 'le lendemain ouvrable saute la Saint-Jean');
+const { courrielPropose } = await import('../doc/messages.js'), m1 = courrielPropose('soumission', 'envoi', { numero: 1001 }, { nom: 'Julie Exemple', total: 977.29, moi: 'Alex', compagnie: 'Toitures Essai' });
+egal([/Julie Exemple/.test(m1.message), /Toitures Essai/.test(m1.objet + m1.message), /undefined|null|NaN/.test(m1.objet + m1.message)], [true, true, false], 'courriel proposé complet');
+document.getElementById('resume').textContent = (r.every((t) => t[0] === '✓') ? `✓ Tout passe (${r.length})\n` : '✗ Des calculs échouent\n') + r.join('\n');
+</script></body></html>

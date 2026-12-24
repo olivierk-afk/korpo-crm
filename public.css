@@ -1,0 +1,58 @@
+/* Les deux pages publiques : le document d'un client et le formulaire web. Aux couleurs de l'entreprise, toujours claires. */
+:root { --fonce: #242426; --accent: #ffd65a; --sur-fonce: #ffffff; --sur-accent: #242426; --encre: #242426; --doux: #66635a; --trait: #ddd8c9; --hair: #e4dec9; --or: var(--accent); color-scheme: light; }
+*, ::before, ::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; color: var(--encre); font: 16px/1.55 Outfit, system-ui, sans-serif; background: linear-gradient(115deg, #ececea 0%, color-mix(in srgb, var(--accent) 10%, #f5f3ed) 45%, color-mix(in srgb, var(--accent) 34%, #faf7ee) 100%) fixed; -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; } h1 { font-size: 1.7rem; font-weight: 500; letter-spacing: -.02em; line-height: 1.15; } h2 { font-size: 1.35rem; font-weight: 500; letter-spacing: -.015em; line-height: 1.2; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--fonce); outline-offset: 2px; }
+
+.cl-tete { position: sticky; top: 10px; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(788px, calc(100% - 24px)); min-height: 60px; margin: 10px auto 0; padding: 8px 10px 8px 24px; border-radius: 999px; background: var(--fonce); color: var(--sur-fonce); box-shadow: 0 18px 40px -26px rgba(36, 36, 38, .5); }
+#cl-marque { min-width: 0; font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #cl-marque img { display: block; max-height: 40px; max-width: 170px; object-fit: contain; }
+main { width: min(820px, 100%); margin: 0 auto; padding: 18px 12px 130px; }
+.cl-attente { padding: 22vh 0; text-align: center; color: var(--doux); }
+.cl-carte { margin-top: 16px; padding: 28px 26px; border: 1px solid #fff; border-radius: 32px; background: rgba(255, 255, 255, .84); box-shadow: 0 18px 40px -26px rgba(36, 36, 38, .3); overflow-wrap: anywhere; }
+.cl-carte:first-child { margin-top: 0; } .cl-carte + .doc, .cl-carte + .papier { margin-top: 16px; } .cl-carte > * + *, .cl-dialogue form > * + * { margin-top: 14px; }
+.cl-centre { padding: 56px 26px; text-align: center; } .cl-centre .cl-rang { justify-content: center; }
+.cl-fort { border-color: transparent; background: var(--fonce); color: var(--sur-fonce); } .cl-fort .cl-btn.creux { border-color: currentColor; background: none; color: inherit; }
+.cl-gros { font-size: 2.3rem; font-weight: 400; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; } .cl-lignes { white-space: pre-line; } .cl-doux, small { color: var(--doux); font-size: .85rem; } .cl-fort .cl-doux { color: inherit; opacity: .85; }
+.cl-apercu { margin-bottom: 14px; padding: 11px 18px; border-radius: 18px; background: #fff1bd; font-size: .9rem; }
+
+.cl-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 11px 24px; border: 1.5px solid transparent; border-radius: 999px; background: var(--accent); color: var(--sur-accent); font-weight: 600; text-decoration: none; cursor: pointer; transition: transform .15s, filter .15s; }
+.cl-btn:hover { filter: brightness(.96); } .cl-btn:active { transform: scale(.98); } .cl-btn:disabled { opacity: .55; cursor: default; }
+.cl-btn.fonce { background: var(--fonce); color: var(--sur-fonce); } .cl-btn.creux { border-color: var(--trait); background: #fff; color: var(--encre); } .cl-btn.petit { min-height: 44px; padding: 8px 18px; font-size: .9rem; } .cl-btn.large { width: 100%; min-height: 54px; font-size: 1.05rem; }
+.cl-rang { display: flex; flex-wrap: wrap; gap: 8px; } .cl-lien { min-height: 44px; padding: 8px 4px; border: 0; background: none; color: var(--doux); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+label { display: block; font-weight: 500; font-size: .92rem; } input:not([type=checkbox], [type=radio]), select, textarea { display: block; width: 100%; min-height: 50px; margin-top: 6px; padding: 12px 15px; border: 1px solid #cfc8b6; border-radius: 14px; background: #fdfcf8; font-size: 16px; font-weight: 400; } textarea { resize: vertical; line-height: 1.45; }
+::placeholder { color: #77736a; opacity: 1; }
+.cl-coche { display: flex; align-items: flex-start; gap: 12px; font-weight: 400; cursor: pointer; } .cl-coche input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--fonce); }
+.cl-erreur { color: #a3281f; font-weight: 500; } .cl-erreur:empty { display: none; }
+
+.cl-fil { display: grid; gap: 12px; } .cl-fil > div { max-width: 86%; } .cl-fil p { padding: 11px 16px; border-radius: 20px 20px 20px 6px; background: #f1eee4; white-space: pre-line; } .cl-fil small { display: block; padding: 3px 6px 0; } .cl-fil .moi { justify-self: end; text-align: right; } .cl-fil .moi p { border-radius: 20px 20px 6px 20px; background: var(--fonce); color: var(--sur-fonce); text-align: left; }
+.cl-barre { position: fixed; inset: auto 0 0; z-index: 6; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); pointer-events: none; }
+.cl-barre > div { display: flex; align-items: center; gap: 14px; max-width: 788px; margin: 0 auto; padding: 10px 10px 10px 24px; border: 1px solid #fff; border-radius: 30px; background: rgba(255, 255, 255, .9); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: 0 20px 50px -20px rgba(36, 36, 38, .45); pointer-events: auto; }
+.cl-barre p { flex: 1; min-width: 0; line-height: 1.2; } .cl-barre b { display: block; font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; } .cl-barre small { font-size: .78rem; }
+#cl-avis { position: fixed; inset: auto 12px calc(104px + env(safe-area-inset-bottom)); z-index: 7; width: fit-content; max-width: min(560px, calc(100% - 24px)); margin: 0 auto; padding: 12px 20px; border-radius: 20px; background: var(--encre); color: #fff; box-shadow: 0 20px 50px -20px rgba(36, 36, 38, .6); }
+
+.cl-dialogue { width: min(560px, calc(100vw - 20px)); max-width: none; max-height: calc(100dvh - 20px); padding: 26px 24px; border: 0; border-radius: 32px; background: #fdfcf8; color: var(--encre); overflow: auto; overscroll-behavior: contain; } .cl-dialogue::backdrop { background: rgba(36, 36, 38, .55); }
+.cl-fermer { float: right; width: 44px; height: 44px; margin: -8px -8px 0 8px; border: 0; border-radius: 50%; background: #f1eee4; font-size: 1.5rem; line-height: 1; cursor: pointer; }
+#cl-resume { padding: 14px 18px; border-radius: 20px; background: #f4f1e7; } #cl-resume div { display: flex; justify-content: space-between; gap: 14px; } #cl-resume b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cl-cadre { position: relative; } .cl-cadre canvas { display: block; width: 100%; height: 160px; border: 1.5px dashed #b9b19c; border-radius: 22px; background: #fff; touch-action: none; cursor: crosshair; } .cl-cadre span { position: absolute; inset: auto 0 16px; text-align: center; color: var(--doux); font-size: .85rem; pointer-events: none; } .cl-cadre.signe span { display: none; } .cl-cadre.signe canvas { border-style: solid; border-color: var(--encre); }
+
+.cl-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .cl-choix { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; } .cl-choix legend { padding: 0 0 8px; font-weight: 500; font-size: .92rem; }
+.cl-choix label { position: relative; font-weight: 500; } .cl-choix input { position: absolute; opacity: 0; } .cl-choix span { display: flex; align-items: center; min-height: 46px; padding: 9px 18px; border: 1.5px solid #cfc8b6; border-radius: 999px; background: #fdfcf8; cursor: pointer; } .cl-choix input:checked + span { border-color: var(--fonce); background: var(--fonce); color: var(--sur-fonce); } .cl-choix input:focus-visible + span { outline: 3px solid var(--fonce); outline-offset: 2px; }
+.cl-piege { position: absolute; left: -9999px; }
+/* Dans le site de l'entreprise : sans fond ni en-tête */
+.integre { min-height: 0; background: none; } .integre .cl-tete { display: none; } .integre main { padding: 4px; } .integre .cl-carte { box-shadow: none; }
+
+@media (max-width: 560px) { main { padding: 14px 8px 130px; } .cl-carte { padding: 24px 18px; border-radius: 28px; } .cl-deux { grid-template-columns: 1fr; } .cl-barre > div { padding-left: 18px; } .cl-barre .cl-btn { padding: 11px 18px; } .cl-dialogue { padding: 22px 18px; } }
+@media (prefers-reduced-motion: no-preference) { .cl-dialogue[open] { animation: cl-monte .25s ease-out; } @keyframes cl-monte { from { opacity: 0; transform: translateY(14px); } } }
+@media print { *, ::before, ::after { animation: none !important; transition: none !important; } body { background: #fff; } main { width: 100%; padding: 0; } .no-print, .cl-carte { display: none !important; } }
+
+.cl-photos { display: grid; gap: 8px; justify-items: start; } .cl-photos label { position: relative; cursor: pointer; } .cl-photos input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; } .cl-photos label:focus-within { outline: 2px solid currentColor; outline-offset: 2px; } #cl-vues { display: flex; flex-wrap: wrap; gap: 10px; } #cl-vues span { position: relative; } #cl-vues img { width: 84px; height: 84px; object-fit: cover; border-radius: 12px; display: block; } #cl-vues button { position: absolute; top: -8px; right: -8px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; background: #242426; color: #fff; cursor: pointer; }
+
+/* ---------- Création de compte : le type d'entrepreneur ---------- */
+.cl-types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 0; border: 0; } .cl-types legend { padding: 0 0 8px; font-weight: 500; font-size: .92rem; } .cl-types label { position: relative; display: block; cursor: pointer; } .cl-types input { position: absolute; opacity: 0; width: 1px; height: 1px; } .cl-types span { display: block; height: 100%; padding: 14px 16px; border-radius: 18px; border: 2px solid rgba(36,36,38,.14); font-weight: 400; } .cl-types b, .cl-types small { display: block; } .cl-types small { margin-top: 3px; font-size: .82rem; opacity: .75; }
+.cl-types input:checked + span { border-color: var(--fonce); background: rgba(36,36,38,.05); } .cl-types input:focus-visible + span { outline: 3px solid var(--or, #ffd65a); outline-offset: 2px; } [hidden] { display: none !important; }
+@media (max-width: 560px) { .cl-types { grid-template-columns: 1fr; } }
