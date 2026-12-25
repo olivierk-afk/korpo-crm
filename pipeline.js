@@ -748,7 +748,7 @@ if (zone) {
   });
   // Un message avec un champ encore vide ne part pas tel quel
   zone.addEventListener('click', (ev) => {
-    const lien = ev.target.closest('[data-envoi]');
+    const lien = ev.target.closest('a[data-envoi]'); // les boutons « data-envoi » sont ceux des documents (envois.js)
     if (lien && /\[[^\]]+\]/.test(lien.closest('form').elements.courriel.value)) {
       ev.preventDefault();
       toast('Remplissez les champs entre [crochets] avant d’ouvrir le message.', 'error');

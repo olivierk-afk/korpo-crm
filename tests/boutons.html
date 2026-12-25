@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit des boutons (fausse base)</title><style>body{margin:0;font:13px system-ui}pre{margin:8px;white-space:pre-wrap}iframe{height:820px;border:1px solid #ccc}</style></head><body>
+<pre id="resume">Audit en cours…</pre><div id="cadres"></div>
+<script type="module">
+// Touche chaque bouton visible de chaque page et signale ceux qui ne font rien. ?role=toiture|equipe|vide  ?large=375|1280  ?pages=a,b
+import { baseEssai } from './base-essai.js';
+import { departMetier } from '../metiers.js';
+// ?reel : sur un PostgreSQL temporaire avec les vraies tables et les vraies règles d'accès, formulaires remplis et envoyés
+const reel = location.search.includes('reel') && (await import('./base-reelle.js'));
+const q = new URLSearchParams(location.search), role = q.get('role') || 'toiture', large = Number(q.get('large')) || 375, att = (ms) => new Promise((r) => setTimeout(r, ms));
+const morts = [], erreurs = [], bilan = { touches: 0, pages: {} };
+const propre = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+// L'application lit « CRM_ESSAI » en s'ouvrant : un cadre à la fois
+let tour = Promise.resolve(), libre = () => {};
+const prendre = async (base) => { const avant = tour; let fini; tour = new Promise((r) => { fini = r; }); await avant; libre = fini; window.CRM_ESSAI = base; };
+async function ouvrirCadre(page) {
+  const x = reel ? await reel.baseReelle(role) : baseEssai(role); for (const m of x.etat.fautes || []) erreurs.push(`données de départ, ${m}`); await prendre(x.base); if (!reel && role === 'toiture') x.etat.reglages.modeles = departMetier('toiture').modeles;
+  const T = x.etat.tables, id = { pipeline: T.leads.find((l) => l.etape === 'rendez_vous')?.id, soumissions: T.soumissions.find((s) => s.statut === 'brouillon')?.id, chantiers: T.chantiers.find((c) => c.statut === 'en_cours')?.id, factures: T.factures.find((f) => f.statut === 'brouillon')?.id };
+  const [nom, fiche] = page.split(':'), h = `#/${nom}${fiche ? `/${id[nom]}` : ''}`;
+  const c = document.createElement('iframe'); c.style.width = `${large}px`; document.getElementById('cadres').append(c);
+  await new Promise((r) => { c.onload = r; c.src = `../index.html?b=${Math.random()}${h}`; }); await att(400); libre();
+  const w = c.contentWindow, d = c.contentDocument, etat = { effets: 0 }, effet = () => { etat.effets += 1; };
+  w.addEventListener('error', (e) => erreurs.push(`${page} › « ${etat.dernier} » : ${e.message} ${String(e.error?.stack || '').split('\n').slice(1, 3).join(' ').replace(/\s+|https?:\/\/[^/]+/g, ' ')}`)); w.addEventListener('unhandledrejection', (e) => erreurs.push(`${page} : promesse ${e.reason?.message || e.reason}`));
+  const ce = w.console.error; w.console.error = (...a) => { erreurs.push(`${page} : ${a.map((y) => y?.message || y).join(' ')}`); ce.apply(w.console, a); };
+  w.print = effet; w.open = () => { effet(); return null; }; w.ouvrirPaiement = effet; w.HTMLInputElement.prototype.showPicker = effet;
+  const cl = w.HTMLElement.prototype.click; w.HTMLInputElement.prototype.click = function () { if (this.type === 'file') effet(); else cl.call(this); }; w.HTMLAnchorElement.prototype.click = function () { if (this.download || this.href.startsWith('blob:')) effet(); else cl.call(this); };
+  d.addEventListener('click', (ev) => { const a = ev.target.closest?.('a[href]'); if (a) { ev.preventDefault(); effet(); } if (ev.target.closest?.('label, input, select, textarea')) effet(); }, true);
+  d.addEventListener('invalid', effet, true); d.addEventListener('toggle', effet, true); w.addEventListener('hashchange', effet);
+  const D = w.HTMLDialogElement.prototype, ferme = D.close; D.close = function (v) { const o = this.open; ferme.call(this, v); if (o) this.dispatchEvent(new w.Event('close')); };
+  new w.MutationObserver((l) => { if (l.some((m) => m.type !== 'attributes' || !['tabindex'].includes(m.attributeName))) effet(); }).observe(d.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+  for (let i = 0; i < 60 && d.getElementById('app').hidden; i += 1) await att(250);
+  await att(900);
+  return { page, h, w, d, etat };
+}
+// « Se déconnecter » recharge la page : essayé à part, dans menus()
+const EXEMPLES = { email: 'client@exemple.test', tel: '450 555-0123', number: '5', date: '2026-12-28', time: '08:00', password: 'un-mot-de-passe-long', url: 'https://exemple.test', color: '#336699' };
+function remplir(f, w) {
+  for (const x of f.elements) {
+    if (x.disabled || x.type === 'hidden' || !x.name && !x.required || x.value && !['checkbox', 'radio'].includes(x.type)) continue;
+    if (x.tagName === 'SELECT') { const o = [...x.options].find((y) => y.value); if (o) x.value = o.value; } else if (x.type === 'radio' || x.type === 'checkbox') { const l = f.elements[x.name], un = l?.length ? [...l] : [x]; if (un.length > 1 && !un.some((y) => y.checked)) un[0].checked = true; } else if (x.type !== 'file') x.value = EXEMPLES[x.type] || 'Essai';
+    x.dispatchEvent(new w.Event('input', { bubbles: true })); x.dispatchEvent(new w.Event('change', { bubbles: true }));
+  }
+}
+const visibles = (z) => [...z.querySelectorAll('button, a[href], [role="button"], summary')].filter((b) => b.getClientRects().length && !b.disabled && b.dataset.compte !== 'sortir');
+const signe = (b) => { const n = Object.keys(b.dataset).sort(), fixes = n.filter((k) => /^[a-z_]{1,16}(-[a-z]+)*$/.test(b.dataset[k]) || k === 'k').map((k) => `${k}=${b.dataset[k]}`); return [b.tagName, String(b.className.baseVal ?? b.className).replace(/\b(on|is-sel|ouvert)\b/g, '').trim(), n.join(), fixes.join(), n.length && !fixes.length ? '' : b.id || propre(b.getAttribute('aria-label') || b.textContent).replace(/\d+/g, '#')].join('|'); };
+const dessus = (d) => [...d.querySelectorAll('dialog[open]')].at(-1) || d.querySelector('.menu-flottant:popover-open');
+async function auditer(page, coque) {
+  const f = await ouvrirCadre(page), { d, w, etat } = f, vus = new Set();
+  if (d.getElementById('app').hidden) { erreurs.push(`${page} : l’application ne s’ouvre pas`); return; }
+  const zone = () => dessus(d) || (coque ? d.getElementById('app') : [...d.getElementById('pages').children].find((s) => !s.hidden));
+  const revenir = async () => { for (let i = 0; i < 5 && dessus(d); i += 1) { const z = dessus(d); if (z.close) z.close(); else z.hidePopover(); await att(30); } w.location.hash = '#/reglages'; await att(120); for (const z of d.querySelectorAll('dialog[open]')) (z.querySelector('.danger') || z).click?.(); await att(40); for (const z of d.querySelectorAll('dialog[open]')) z.close(); w.location.hash = f.h; await att(260); };
+  const file = [[]], fin = Date.now() + 240000; let n = 0;
+  while (file.length && n < 170 && Date.now() < fin) {
+    const chemin = file.shift();
+    const suivre = async () => { for (const s of chemin) { const b = visibles(zone()).find((x) => signe(x) === s); if (!b) return false; b.click(); await att(230); } return true; };
+    await revenir(); if (!(await suivre())) continue;
+    for (const s of [...new Set(visibles(zone()).map(signe))]) {
+      if (vus.has(s) || n >= 170) continue;
+      vus.add(s); n += 1;
+      if (chemin.length || n > 1) { await revenir(); if (!(await suivre())) break; }
+      const b = visibles(zone()).find((x) => signe(x) === s); if (!b) continue;
+      const nom = propre(b.getAttribute('aria-label') || b.textContent) || signe(b), fen = dessus(d), actif = b.matches('.on, [aria-pressed="true"], [aria-current], [aria-selected="true"]'), h0 = w.location.hash, av = etat.effets, dial = d.querySelectorAll('dialog[open]').length;
+      const fermer = b.matches('[data-fermer], .plus-tard') || /^(fermer|annuler|✕|ok|plus tard|compris)$/i.test(nom), contenu0 = d.getElementById('pages').innerHTML, saisies = () => [...d.querySelectorAll('input, select, textarea')].map((x) => x.checked + x.value).join(), saisies0 = saisies(); etat.dernier = nom;
+      if (reel && b.type === 'submit' && b.form) remplir(b.form, w);
+      try { b.click(); } catch (x) { erreurs.push(`${page} › ${nom} : ${x.message}`); }
+      await att(reel ? 550 : 300);
+      const ou = `${page}${chemin.length ? ` › ${chemin.map((c) => c.split('|').at(-1) || c.split('|')[2]).join(' › ')}` : ''} › « ${nom} »`;
+      if (etat.effets === av && !actif && saisies() === saisies0 && !b.draggable) morts.push(`${ou} : aucun effet`);
+      else if (fen && !fermer && !('themeBouton' in b.dataset) && !actif && !dessus(d) && w.location.hash === h0 && d.getElementById('pages').innerHTML === contenu0 && !d.querySelector('#toast-container :not(:empty)')) morts.push(`${ou} : la fenêtre se ferme, rien d’autre`);
+      if (d.documentElement.scrollWidth > w.innerWidth + 1) erreurs.push(`${ou} : la page déborde (${d.documentElement.scrollWidth} px)`);
+      if (chemin.length < 2 && (dessus(d) || w.location.hash === h0) && visibles(zone()).some((x) => !vus.has(signe(x)))) file.push([...chemin, s]);
+    }
+  }
+  if (file.length) erreurs.push(`${page} : audit incomplet, il restait des boutons`);
+  bilan.touches += n; bilan.pages[page] = n;
+}
+// Le tiroir et les barres : chaque page demandée doit vraiment s'afficher
+async function menus() {
+  const { d } = await ouvrirCadre('tableau'), vue = () => [...d.getElementById('pages').children].filter((s) => !s.hidden).map((s) => s.id).join();
+  const essai = async (nom, liste, ouvrir) => { for (const p of liste) { if (ouvrir) { d.querySelector('#barre-bas [data-menu]').click(); await att(150); } const b = (ouvrir ? d.querySelector('dialog.tiroir') : d.querySelector(nom)).querySelector(`[data-page="${p}"]`); b.click(); await att(450); bilan.touches += 1; if (vue() !== p || dessus(d)) morts.push(`${nom} › ${p} : reste sur ${vue()}`); if (!d.getElementById(p).textContent.trim()) morts.push(`${nom} › ${p} : page vide`); } };
+  const pages = [...d.querySelectorAll('#desktop-sidebar-nav [data-page]')].map((b) => b.dataset.page); bilan.menu = pages.length;
+  if (large < 900) { await essai('tiroir', pages, true); await essai('#barre-bas', [...d.querySelectorAll('#barre-bas [data-page]')].map((b) => b.dataset.page)); d.querySelector('#barre-bas [data-menu]').click(); await att(150); d.querySelector('dialog.tiroir [data-moi]').click(); await att(200); if (!d.querySelector('#menu-compte:popover-open')) morts.push('tiroir › Mon compte : ne s’ouvre pas'); } else await essai('#desktop-sidebar-nav', pages);
+  const c = [...document.querySelectorAll('iframe')].find((x) => x.contentDocument === d), recharge = new Promise((ok) => { c.addEventListener('load', () => ok(true), { once: true }); setTimeout(() => ok(false), 4000); });
+  d.getElementById('menu-compte').showPopover(); d.querySelector('[data-compte="sortir"]').click(); const relu = await recharge; await att(900); bilan.touches += 1;
+  if (!relu) morts.push('Se déconnecter : aucun effet');
+}
+const TOUTES = role === 'equipe' ? ['journee', 'chantiers', 'chantiers:fiche', 'calendrier', 'carte', 'heures'] : role === 'vide' ? ['tableau', 'pipeline', 'soumissions', 'chantiers', 'calendrier', 'factures', 'equipe', 'reglages'] : ['tableau', 'pipeline', 'pipeline:fiche', 'soumissions', 'soumissions:fiche', 'chantiers', 'chantiers:fiche', 'calendrier', 'carte', 'heures', 'rentabilite', 'factures', 'factures:fiche', 'equipe', 'reglages'];
+const liste = (q.get('pages') || ['menus', 'coque', ...TOUTES].join()).split(',');
+await Promise.all(liste.map(async (p, i) => { await att(i * 450); try { await (p === 'menus' ? menus() : p === 'coque' ? auditer(role === 'equipe' ? 'journee' : 'tableau', true) : auditer(p)); } catch (x) { erreurs.push(`${p} : audit arrêté, ${x.message}`); } }));
+const u = (l) => [...new Set(l)];
+if (reel) for (const l of reel.journal) erreurs.push(`base : ${l}`);
+document.getElementById('resume').textContent = `${morts.length || erreurs.length ? '✗' : '✓'} ${role}, ${large} px : ${bilan.touches} boutons touchés, ${u(morts).length} sans effet, ${u(erreurs).length} erreur(s)\n${JSON.stringify(bilan.pages)}\n\nSANS EFFET\n${u(morts).join('\n')}\n\nERREURS\n${u(erreurs).join('\n')}`;
+window.fini = true;
+</script></body></html>

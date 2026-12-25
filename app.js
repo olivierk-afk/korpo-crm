@@ -116,14 +116,19 @@ function feuille(titre, choix) {
   f.addEventListener('click', (ev) => { const b = ev.target.closest('[data-k]'); if (b) { f.close(); choix[b.dataset.k][0](); } });
 }
 const creer = () => (estEquipe() ? heures.ouvrirPointage() : feuille('Que voulez-vous ajouter ?', [
-  [() => nouveauLead(), 'Un client', 'personne'], [() => preparerSoumission(), 'Une soumission', 'fichier'],
+  [() => nouveauLead(), 'Un client', 'personne'], [() => soumissions.preparerSoumission(), 'Une soumission', 'fichier'],
   ...(avecProduction() ? [[() => chantiers.nouveauChantier(), 'Un chantier', 'casque'], [() => factures.nouvelleFacture(), 'Une facture', 'dollar'], [() => chantiers.nouvelleDepense(), 'Une dépense', 'carte'], [() => heures.ouvrirPointage(), 'Des heures de travail', 'horloge']] : [])
 ]));
 // Téléphone : le même menu, qui glisse de la gauche
 function menuComplet() {
   const f = fenetre(`<header><b>${e(S.compagnie.nom)}</b><button type="button" data-fermer aria-label="Fermer">✕</button></header><nav class="kx-liste" aria-label="Pages">${listePages()}</nav><button type="button" class="kx-rb" data-moi>${ico('personne', 'kx-rail-ico')}<span>Mon compte</span></button>`, 'tiroir');
   f.querySelector(`[data-page="${page}"]`)?.classList.add('on');
-  f.addEventListener('click', (ev) => { if (ev.target === f || ev.target.closest('[data-page], [data-moi]')) f.close(); if (ev.target.closest('[data-moi]')) $('menu-compte').showPopover(); });
+  // La fenêtre vit hors de « app » : elle change de page elle-même
+  f.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-page], [data-moi]');
+    if (b || ev.target === f) f.close();
+    if (b?.dataset.page) aller(b.dataset.page); else if (b) $('menu-compte').showPopover();
+  });
 }
 
 function dessinerCompte() {
@@ -142,7 +147,7 @@ $('menu-compte').addEventListener('click', async (ev) => {
   $('menu-compte').hidePopover();
   if (b.dataset.compagnie) { localStorage.setItem('crm_compagnie', b.dataset.compagnie); location.hash = ''; return location.reload(); }
   if (b.dataset.compte === 'mdp') return nouveauMotDePasse();
-  if (b.dataset.compte === 'sortir' && (await quitterSoumission())) {
+  if (b.dataset.compte === 'sortir' && (await peutQuitter())) {
     if (enAttente().length) { await envoyerFile(); if (enAttente().length) return dire('Des pointages attendent le réseau. Déconnectez-vous une fois qu’ils sont envoyés.', 'error'); }
     effacerInstantane();
     await base.deconnecter(); location.hash = ''; location.reload(); }
@@ -155,7 +160,7 @@ function dessinerAlertes() {
   $('menu-alertes').innerHTML = `<header><b>À faire et alertes</b><small>${liste.length ? `${liste.length} à regarder` : 'Rien ne presse.'}</small></header><hr><ul>${liste.map((a, k) => `<li><button type="button" data-k="${k}">${ico(a.icone, `kx-ico ${a.niveau === 'grave' ? 'mal' : ''}`)}<span>${e(a.titre)}<small>${e(a.detail)}</small></span></button></li>`).join('')}</ul>`;
   $('menu-alertes').onclick = (ev) => { const b = ev.target.closest('[data-k]'); if (b) { $('menu-alertes').hidePopover(); ouvrir(...liste[b.dataset.k].vers); } };
 }
-export const ouvrir = (genre, id) => (genre === 'nouveau-client' ? nouveauLead() : genre === 'nouvelle-soumission' ? preparerSoumission() : genre === 'nouvelle-facture' ? factures.nouvelleFacture() : genre === 'lead' ? aller('tab-pipeline', id) : genre === 'soumission' ? aller('p-soumissions', id) : genre === 'chantier' ? aller('p-chantiers', id) : genre === 'facture' ? aller('p-factures', id) : genre === 'vente' ? essayer(() => chantiers.chantierDepuisSoumission(S.soumissions.find((x) => x.id === id))) : genre === 'gagne' ? essayer(() => chantiers.planifierLead(id)) : aller(genre, id));
+export const ouvrir = (genre, id) => (genre === 'nouveau-client' ? nouveauLead() : genre === 'nouvelle-soumission' ? soumissions.preparerSoumission() : genre === 'nouvelle-facture' ? factures.nouvelleFacture() : genre === 'lead' ? aller('tab-pipeline', id) : genre === 'soumission' ? aller('p-soumissions', id) : genre === 'chantier' ? aller('p-chantiers', id) : genre === 'facture' ? aller('p-factures', id) : genre === 'vente' ? essayer(() => chantiers.chantierDepuisSoumission(S.soumissions.find((x) => x.id === id))) : genre === 'gagne' ? essayer(() => chantiers.planifierLead(id)) : aller(genre, id));
 
 // ---------- Recherche partout (Ctrl K) ----------
 function chercher() {
@@ -245,7 +250,6 @@ async function ouvrirApplication(compagnie, profil, charger) {
   brancherAdresses(base.chercherAdresse);
   const outils = { base, compagnie, profil: S.profil, aller, adresse, ouvrir, noterVente, noterEnvoi, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
     creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, nouvelleFacture: factures.nouvelleFacture, ligneFacture: factures.ligneFacture, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
-  outilsCourants = outils;
   habiller(); dessinerMenus(); dessinerCompte();
   demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils);
   for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages]) m.demarrer(outils);
@@ -254,7 +258,6 @@ async function ouvrirApplication(compagnie, profil, charger) {
   ici = lireAdresse();
   await montrer(...ici);
 }
-let outilsCourants = null;
 // Au retour de Stripe, de Facebook ou de QuickBooks, puis l'état de l'abonnement
 async function apresOuverture() {
   const q = new URLSearchParams(location.search), appeler = (corps) => base.appelClient({ compagnie: S.compagnie.id, ...corps });
