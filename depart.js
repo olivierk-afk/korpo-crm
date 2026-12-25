@@ -7,6 +7,7 @@ export function etapesDepart() {
   const c = S.compagnie, prod = avecProduction();
   return [
     [Boolean(c.adresse && c.telephone), 'Vos coordonnées', 'Adresse, téléphone, licence RBQ et logo : ils s’impriment sur vos soumissions et vos factures.', 'Remplir', 'p-reglages'],
+    [(S.reglages.services || []).length > 0, 'Vos services', 'Partez d’une liste déjà prête ou écrivez les vôtres. Des modèles de soumission viennent avec.', 'Choisir mes services', 'p-reglages|offerts'],
     prod && [equipesMaison().length > 0 && S.taux.length > 0 || sousTraitants().length > 0, 'Votre équipe et les salaires', 'Ajoutez vos employés avec leur taux horaire. Le coût de la main-d’œuvre se calcule ensuite tout seul.', 'Ajouter mon équipe', 'p-equipe'],
     [S.leads.length > 0, 'Votre premier client', 'Un nom et un téléphone suffisent. Le CRM vous rappelle quand le relancer.', 'Ajouter un client', 'nouveau-client'],
     [S.soumissions.length > 0, 'Votre première soumission', 'Choisissez un modèle, mettez vos prix, envoyez. Le client signe en ligne.', 'Préparer une soumission', 'nouvelle-soumission'],

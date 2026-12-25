@@ -7,7 +7,7 @@
 //   META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN
 //   CRM_CHIFFRE (longue phrase au hasard, à ne plus changer) : suffit pour brancher les lignes téléphoniques des entreprises
 //   INTUIT_CLIENT_ID, INTUIT_CLIENT_SECRET, avec CRM_CHIFFRE · INTUIT_ESSAI=oui pour leur bac à sable
-//   CRM_INSCRIPTIONS=oui et CRM_CONDITIONS_URL (page des conditions d'utilisation)
+// Les inscriptions sont ouvertes ; CRM_INSCRIPTIONS=non les ferme. CRM_CONDITIONS_URL remplace la page des conditions.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { traiter } from "./coeur.js";
 import { coffre } from "./quickbooks.js";
@@ -139,7 +139,7 @@ Deno.serve(async (req: Request) => {
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },
-    config: { prix: env("STRIPE_PRIX_CRM"), inscriptions: env("CRM_INSCRIPTIONS") === "oui", conditions: env("CRM_CONDITIONS_URL"), meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID") },
+    config: { prix: env("STRIPE_PRIX_CRM"), inscriptions: env("CRM_INSCRIPTIONS") !== "non", conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID") },
     secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN") },
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim(), agent: req.headers.get("user-agent") || "",
   });

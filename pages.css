@@ -189,3 +189,5 @@ html body .kx-pipe-fiche.comptable .resultat { display: flex; flex-direction: co
 #soum-textes label { display: block; margin-top: .6rem; }
 @media (max-width: 700px) { .kx-rapide { display: grid; grid-template-columns: 1fr 1fr; } .kx-rapide > * { justify-content: center; } }
 .interne .par-unite { grid-column: 1 / -1; margin: 0; } .interne .par-unite[hidden] { display: none; }
+
+[data-form=services] { scroll-margin-top: 6rem; }

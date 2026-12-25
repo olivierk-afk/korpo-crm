@@ -159,7 +159,7 @@ export function baseEssai(genre) {
   const deps = () => ({ db, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: '0.0.0.0', agent: 'essai', cron: false, membre: null,
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
     ...(etat.services ? { stripe: faux('stripe', (c) => ({ id: 'acct_1', charges_enabled: true, url: `https://paiement.test/${c}` })), meta: faux('meta', () => ({ success: true })), intuit, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
-      config: { prix: 'price_1', inscriptions: true, conditions: 'https://exemple.test/conditions', meta_app: '1', meta_version: 'v0', intuit_app: 'intuit_1' }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif' } } : {}) });
+      config: { prix: 'price_1', inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', intuit_app: 'intuit_1' }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif' } } : {}) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;
   // Les relances automatiques, à l'heure voulue

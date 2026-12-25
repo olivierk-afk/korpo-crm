@@ -1,7 +1,6 @@
 // Créer le compte d'une entreprise : une demande, un lien reçu par courriel, puis un mot de passe.
 import { echapper as e } from './doc/texte.js';
 import { $, appel, habiller } from './public.js';
-import { METIERS } from './metiers.js';
 
 const jeton = location.hash.slice(1), arrivee = Date.now();
 const carte = (html) => { $('cl-page').innerHTML = `<section class="cl-carte" tabindex="-1">${html}</section>`; };
@@ -17,6 +16,29 @@ function surEnvoi(corps, apres) {
     const r = await appel(c);
     bouton.disabled = false;
     if (r.ok) apres(r, c); else dire(r.erreur);
+  });
+}
+// Les conditions s'ouvrent dans une fenêtre, sans quitter le formulaire. Si leur page ne se lit pas, le lien l'ouvre à part.
+function lireConditions(adresse) {
+  const lien = document.querySelector('[data-conditions]'), case1 = $('cl-form').elements.consentement;
+  let d = null;
+  lien.addEventListener('click', async (ev) => {
+    if (new URL(adresse, location.href).origin !== location.origin) return;
+    ev.preventDefault();
+    if (!d) {
+      const texte = await fetch(adresse).then((r) => (r.ok ? r.text() : ''), () => ''), page = new DOMParser().parseFromString(texte, 'text/html').querySelector('[data-texte]');
+      if (!page) { location.href = adresse; return; }
+      if (d) return;
+      d = document.createElement('dialog');
+      d.className = 'cl-dialogue cl-conditions';
+      d.setAttribute('aria-labelledby', 'cl-cond-titre');
+      d.innerHTML = '<header><h2 id="cl-cond-titre">Conditions <span>d’utilisation</span></h2><button type="button" class="cl-fermer" aria-label="Fermer">×</button></header><div class="cl-cond-texte" tabindex="0"></div><footer><button type="button" class="cl-btn creux">Fermer</button><button type="button" class="cl-btn" data-accepter>J’accepte</button></footer>';
+      d.querySelector('.cl-cond-texte').append(...page.childNodes);
+      d.addEventListener('click', (x) => { if (x.target === d || x.target.closest('button')) { if (x.target.closest('[data-accepter]')) case1.checked = true; d.close(); } });
+      document.body.append(d);
+    }
+    if (!d.open) d.showModal();
+    d.querySelector('.cl-cond-texte').scrollTop = 0;
   });
 }
 habiller({ nom: 'Korpo CRM', logo: 'img/logo.png', couleur: '#242426', accent: '#ffd65a' });
@@ -35,12 +57,10 @@ if (jeton) {
 else {
   carte(`<h1>Essayez le CRM ${etat.jours} jours, gratuitement</h1><p class="cl-doux">Aucune carte demandée. Votre compte s’ouvre dès que vous confirmez votre courriel.</p><form id="cl-form" style="display:grid;gap:16px">
     <label>Nom de l’entreprise<input name="entreprise" autocomplete="organization" maxlength="120" minlength="2" required></label>
-    <fieldset class="cl-types"><legend>Quel type d’entrepreneur êtes-vous ?</legend><label><input type="radio" name="type" value="general" required><span><b>Entrepreneur général</b><small>Je gère tout le projet, souvent avec des sous-traitants.</small></span></label><label><input type="radio" name="type" value="specialise"><span><b>Entrepreneur spécialisé</b><small>Je fais surtout un métier : toiture, pavage, plomberie…</small></span></label></fieldset>
-    <label id="i-metier" hidden>Votre métier<select name="metier">${Object.entries(METIERS).filter(([v]) => v !== 'general').map(([v, m]) => `<option value="${v}">${m.nom}</option>`).join('')}</select></label><p class="cl-doux" id="i-depart" hidden>Vos services et des modèles de soumission seront déjà prêts. Vous pourrez tout changer.</p>
     <label>Votre nom<input name="nom" autocomplete="name" maxlength="120" minlength="2" required></label><div class="cl-deux"><label>Courriel<input name="courriel" type="email" autocomplete="email" maxlength="160" required></label><label>Téléphone (facultatif)<input name="telephone" type="tel" autocomplete="tel" maxlength="30"></label></div>
     <label class="cl-piege" aria-hidden="true">Ne pas remplir<input name="site_web" tabindex="-1" autocomplete="off"></label>
-    <label class="cl-coche"><input type="checkbox" name="consentement" required><span>J’accepte les <a href="${e(etat.conditions)}" target="_blank" rel="noopener">conditions d’utilisation</a>.</span></label><p class="cl-erreur" role="alert"></p><button class="cl-btn large">Recevoir mon lien</button></form>`);
-  $('cl-form').addEventListener('change', (ev) => { if (ev.target.name === 'type') { $('i-metier').hidden = ev.target.value === 'general'; $('i-depart').hidden = false; } });
-  surEnvoi((f) => ({ action: 'inscrire', ...Object.fromEntries(new FormData(f)), metier: f.elements.type.value === 'general' ? 'general' : f.elements.metier.value, consentement: f.elements.consentement.checked, duree: Date.now() - arrivee }), (_r, c) => fin('Regardez vos courriels.', `Un lien vient de partir vers ${e(c.courriel)}. Il fonctionne pendant 24 heures. Vérifiez aussi vos courriels indésirables.`));
+    <label class="cl-coche"><input type="checkbox" name="consentement" required><span>J’accepte les <a href="${e(etat.conditions)}" target="_blank" rel="noopener" data-conditions>conditions d’utilisation</a>.</span></label><p class="cl-erreur" role="alert"></p><button class="cl-btn large">Recevoir mon lien</button></form>`);
+  lireConditions(etat.conditions);
+  surEnvoi((f) => ({ action: 'inscrire', ...Object.fromEntries(new FormData(f)), consentement: f.elements.consentement.checked, duree: Date.now() - arrivee }), (_r, c) => fin('Regardez vos courriels.', `Un lien vient de partir vers ${e(c.courriel)}. Il fonctionne pendant 24 heures. Vérifiez aussi vos courriels indésirables.`));
 }
 addEventListener('hashchange', () => location.reload());

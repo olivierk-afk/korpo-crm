@@ -52,7 +52,13 @@ label { display: block; font-weight: 500; font-size: .92rem; } input:not([type=c
 
 .cl-photos { display: grid; gap: 8px; justify-items: start; } .cl-photos label { position: relative; cursor: pointer; } .cl-photos input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; } .cl-photos label:focus-within { outline: 2px solid currentColor; outline-offset: 2px; } #cl-vues { display: flex; flex-wrap: wrap; gap: 10px; } #cl-vues span { position: relative; } #cl-vues img { width: 84px; height: 84px; object-fit: cover; border-radius: 12px; display: block; } #cl-vues button { position: absolute; top: -8px; right: -8px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid #fff; background: #242426; color: #fff; cursor: pointer; }
 
-/* ---------- Création de compte : le type d'entrepreneur ---------- */
-.cl-types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 0; border: 0; } .cl-types legend { padding: 0 0 8px; font-weight: 500; font-size: .92rem; } .cl-types label { position: relative; display: block; cursor: pointer; } .cl-types input { position: absolute; opacity: 0; width: 1px; height: 1px; } .cl-types span { display: block; height: 100%; padding: 14px 16px; border-radius: 18px; border: 2px solid rgba(36,36,38,.14); font-weight: 400; } .cl-types b, .cl-types small { display: block; } .cl-types small { margin-top: 3px; font-size: .82rem; opacity: .75; }
-.cl-types input:checked + span { border-color: var(--fonce); background: rgba(36,36,38,.05); } .cl-types input:focus-visible + span { outline: 3px solid var(--or, #ffd65a); outline-offset: 2px; } [hidden] { display: none !important; }
-@media (max-width: 560px) { .cl-types { grid-template-columns: 1fr; } }
+
+/* ---------- Conditions d'utilisation : une fenêtre par-dessus le formulaire, ou leur page ---------- */
+.cl-conditions h1 span, .cl-conditions header h2 span { font-weight: 600; background: linear-gradient(transparent 62%, var(--or) 62%, var(--or) 94%, transparent 94%); }
+.cl-cond-texte { display: grid; gap: 10px; } .cl-cond-texte section { padding: 16px 18px; border: 1px solid #fff; border-radius: 22px; background: rgba(255, 255, 255, .8); box-shadow: 0 12px 28px -24px rgba(36, 36, 38, .5); font-size: .95rem; } .cl-cond-texte section > * + * { margin-top: 8px; }
+.cl-cond-texte h2 { font-size: 1.05rem; font-weight: 600; letter-spacing: 0; }
+.cl-coche a, .cl-cond-texte a { color: inherit; font-weight: 600; text-underline-offset: 3px; }
+dialog.cl-conditions[open] { display: flex; flex-direction: column; } dialog.cl-conditions { width: min(640px, calc(100vw - 20px)); padding: 0; overflow: hidden; background: linear-gradient(150deg, #f5f3ed, #fbf8ee 45%, #fdf0c4); }
+dialog.cl-conditions header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 20px 14px 24px; } dialog.cl-conditions .cl-fermer { float: none; flex: none; margin: 0; background: var(--fonce); color: var(--sur-fonce); }
+dialog.cl-conditions .cl-cond-texte { flex: 1; min-height: 0; padding: 2px 16px 18px; overflow: auto; overscroll-behavior: contain; } dialog.cl-conditions .cl-cond-texte > p { padding: 0 8px; }
+dialog.cl-conditions footer { display: flex; gap: 10px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); background: rgba(255, 255, 255, .75); } dialog.cl-conditions footer .cl-btn { flex: 1; }

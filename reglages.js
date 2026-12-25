@@ -10,6 +10,7 @@ export { finirQb } from './quickbooks.js';
 
 export const tables = ['reglages'], fixe = true; // jamais redessiné tout seul : la saisie resterait en plan
 const zone = $('p-reglages');
+let viser = false;
 // Quatre onglets : tout reste dans la page, un seul groupe se montre
 const ONGLETS = [['entreprise', 'Entreprise'], ['soumissions', 'Soumissions'], ['argent', 'Argent'], ['services', 'Services branchés']];
 let outils = {}, services = null, onglet = 'entreprise';
@@ -38,12 +39,13 @@ const formulaireWeb = () => `<section class="ui-card champs" id="formulaire-web"
     <label>D’où vient le client<select>${SOURCES_WEB.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label><label>Lien à partager<input readonly value="${e(adresseWeb(''))}"></label>
     <div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-primary" data-copier="lien">Copier le lien</button><button type="button" class="ui-btn ui-btn-outline" data-copier="code">Copier le code pour mon site</button><a class="ui-btn ui-btn-ghost" href="${e(adresseWeb(''))}" target="_blank" rel="noopener">Voir le formulaire</a></div></section>`;
 
-// Les modèles naissent dans une soumission ; ici on les renomme, on les retire, ou on ajoute ceux d'un métier
+// Les modèles naissent dans une soumission ; ici on les renomme, on les retire, ceux d'un métier s'ajoutent avec les services
 const modelesHtml = (l = []) => `<form class="ui-card champs" data-form="modeles"><h2 class="ui-title">Modèles de soumission</h2><p class="aide">Des étapes déjà écrites pour préparer une soumission plus vite. Pour en créer un, ouvrez une soumission et choisissez « Enregistrer comme modèle ».</p>
     ${l.map((m) => `<div class="ligne-service"><input name="m_${e(m.cle)}" value="${e(m.nom)}" maxlength="60" aria-label="Nom du modèle"><button type="button" data-retirer-modele="${e(m.cle)}" aria-label="Retirer le modèle ${e(m.nom)}">✕</button></div>`).join('')}${l.length ? `<div class="kx-pipe-avenir">${bouton}</div>` : ''}
-    <label>Ajouter les services et les modèles d’un métier<select id="metier-depart"><option value="">Choisir un métier…</option>${Object.entries(METIERS).filter(([, m]) => m.modeles.length).map(([k, m]) => `<option value="${k}">${m.nom}</option>`).join('')}</select></label></form>`;
+    </form>`;
+const listePrete = () => `<label>Partir d’une liste déjà prête<select id="metier-depart"><option value="">Choisir…</option>${Object.entries(METIERS).filter(([, m]) => m.modeles.length).map(([k, m]) => `<option value="${k}">${m.nom}</option>`).join('')}</select><small>Ajoute des services et des modèles de soumission. Vous pouvez en choisir plusieurs, puis tout changer.</small></label>`;
 async function ajouterMetier(metier) {
-  const d = departMetier(metier), a = S.reglages.services || [], b = S.reglages.modeles || [], neufs = (x, deja) => x.filter((y) => !deja.some((z) => z.cle === y.cle || z.nom.toLowerCase() === y.nom.toLowerCase()));
+  const d = departMetier(metier), a = servicesValides((services || S.reglages.services || []).map((s) => ({ ...s, nom: s.nom.trim() }))), b = S.reglages.modeles || [], neufs = (x, deja) => x.filter((y) => !deja.some((z) => z.cle === y.cle || z.nom.toLowerCase() === y.nom.toLowerCase()));
   // Un service du même nom existe déjà : le modèle s'y rattache
   const cle = (c) => { const n = d.services.find((s) => s.cle === c)?.nom.toLowerCase(); return a.find((s) => s.nom.toLowerCase() === n)?.cle || c; };
   await garderReglages({ services: [...a, ...neufs(d.services, a)], modeles: [...b, ...neufs(d.modeles, b).map((m) => ({ ...m, service: cle(m.service) }))] });
@@ -54,11 +56,12 @@ export function dessiner() {
   services ??= structuredClone(servicesValides(r.services));
   peindre(zone, `<div class="tete"><div><h1>Réglages</h1><p>${e(c.nom)}</p></div>${onglets(ONGLETS, onglet, 'data-reglage')}</div>
     ${volet('entreprise', `<form class="ui-card champs" data-form="compagnie"><h2 class="ui-title">Entreprise</h2><fieldset${peut}><p class="aide">Ces informations s’impriment sur vos soumissions et vos factures.</p>${champ('nom', 'Nom', c.nom, 'text', '', ' required')}${champ('adresse', 'Adresse', c.adresse)}<div class="rang-champs">${champ('telephone', 'Téléphone', c.telephone, 'tel')}${champ('courriel', 'Courriel', c.courriel, 'email')}</div><div class="rang-champs">${champ('site', 'Site web', c.site)}${champ('rbq', 'Licence RBQ', c.rbq)}</div>${photo('logo', 'Logo', c.logo, 'PNG à fond transparent de préférence.')}${photo('photo', 'Photo de couverture des soumissions', c.photo, 'Un de vos beaux chantiers, à l’horizontale.')}
-      <div class="rang-champs couleurs-marque"><label>Couleur principale<input name="couleur" type="color" value="${e(c.couleur)}"></label><label>Couleur d’accent<input name="accent" type="color" value="${e(c.accent)}"></label></div><div class="essai-marque"></div>${bouton}</fieldset></form>`, `<form class="ui-card champs" data-form="services"><h2 class="ui-title">Services offerts</h2><p class="aide">Ils servent partout : clients, chantiers, rentabilité.</p><div id="services">${services.map((s, i) => `<div class="ligne-service"><input value="${e(s.nom)}" maxlength="60" data-i="${i}" aria-label="Nom du service"><button type="button" data-retirer="${i}" aria-label="Retirer ${e(s.nom)}">✕</button></div>`).join('') || '<p class="aide">Aucun service pour le moment.</p>'}</div><div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" id="service-plus">+ Service</button><button type="submit" class="ui-btn ui-btn-primary" id="services-garder">Enregistrer</button></div></form>${prod ? congesHtml(r.conges) : ''}`)}
+      <div class="rang-champs couleurs-marque"><label>Couleur principale<input name="couleur" type="color" value="${e(c.couleur)}"></label><label>Couleur d’accent<input name="accent" type="color" value="${e(c.accent)}"></label></div><div class="essai-marque"></div>${bouton}</fieldset></form>`, `<form class="ui-card champs" data-form="services"><h2 class="ui-title">Services offerts</h2><p class="aide">Ils servent partout : clients, chantiers, rentabilité.</p><div id="services">${services.map((s, i) => `<div class="ligne-service"><input value="${e(s.nom)}" maxlength="60" data-i="${i}" aria-label="Nom du service"><button type="button" data-retirer="${i}" aria-label="Retirer ${e(s.nom)}">✕</button></div>`).join('') || '<p class="aide">Aucun service pour le moment.</p>'}</div>${listePrete()}<div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" id="service-plus">+ Service</button><button type="submit" class="ui-btn ui-btn-primary" id="services-garder">Enregistrer</button></div></form>${prod ? congesHtml(r.conges) : ''}`)}
     ${volet('soumissions', soumissionsHtml(r), modelesHtml(r.modeles) + formulaireWeb())}
     ${volet('argent', `<form class="ui-card champs" data-form="objectifs"><h2 class="ui-title">Objectifs${prod ? ' et frais' : ''}</h2>${champ('objectif_ventes', 'Objectif de ventes par mois ($)', nombre(r.objectif_ventes) || '', 'number')}${prod ? `${champ('frais_generaux', 'Frais généraux par mois ($)', nombre(r.frais_generaux) || '', 'number', 'Ce que vous payez même sans chantier : loyer, camions, assurances, bureau, téléphone, publicité, votre salaire.')}<div class="rang-champs">${champ('marge_cible', 'Marge brute visée (%)', nombre(r.marge_cible) || '', 'number')}${champ('commission', 'Commission de vente (%)', nombre(r.commission) || '', 'number')}</div><p class="aide" data-part></p>` : ''}${bouton}</form>`, prod ? `<form class="ui-card champs" data-form="conditions"><h2 class="ui-title">Facturation et heures</h2><div class="rang-champs">${champ('no_tps', 'N° de TPS', r.no_tps)}${champ('no_tvq', 'N° de TVQ', r.no_tvq)}</div><div class="rang-champs">${champ('depot', 'Dépôt à la signature (%)', r.depot ?? 15, 'number')}${champ('delai_paiement', 'Délai de paiement (jours)', r.delai_paiement ?? 30, 'number')}</div><div class="rang-champs">${champ('retenue', 'Retenue sur les factures (%)', nombre(r.retenue) || '', 'number', 'Seulement si vos contrats en prévoient une.')}${champ('charges', 'Charges de l’employeur (%)', nombre(r.charges) || '', 'number', 'Proposées pour chaque nouvel employé. À valider avec votre comptable.')}</div>${champ('heures_semaine', 'Signaler au-delà de (heures par semaine)', nombre(r.heures_semaine) || 40, 'number')}<label>Comment vous payer<textarea name="paiement_texte" rows="2" maxlength="500" placeholder="Virement à…, chèque au nom de…">${e(r.paiement_texte || '')}</textarea></label>${bouton}</form>` : '')}
     ${volet('services', servicesHtml())}`);
   apercu(); part(); lireServices(zone);
+  if (viser) { viser = false; zone.querySelector('[data-form=services]').scrollIntoView({ block: 'start' }); }
 }
 function apercu() {
   const f = zone.querySelector('[data-form=compagnie]'), a = f.elements.couleur.value, b = f.elements.accent.value, logo = image(f.elements.logo.value);
@@ -91,7 +94,8 @@ const envois = {
     outils.habiller();
   }
 };
-export function ouvrir(id) { services = null; if (ONGLETS.some(([c]) => c === id)) onglet = id; }
+// « offerts » : la carte des services, plus bas dans le premier onglet
+export function ouvrir(id) { services = null; viser = id === 'offerts'; if (viser) onglet = 'entreprise'; else if (ONGLETS.some(([c]) => c === id)) onglet = id; }
 export function demarrer(fournis) {
   outils = fournis;
   demarrerServices(fournis, zone);
