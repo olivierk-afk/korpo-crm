@@ -12,7 +12,7 @@ import { alertes } from './alertes.js';
 import { departHtml, compteNeuf } from './depart.js';
 import { colonnes, barresCouchees, court } from './graphiques.js';
 
-export const tables = ['leads', 'soumissions', 'membres', 'chantiers', 'affectations', 'equipes', 'employes', 'heures', 'budgets', 'extras', 'depenses', 'taux', 'factures', 'paiements'];
+export const tables = ['leads', 'soumissions', 'membres', 'chantiers', 'affectations', 'equipes', 'employes', 'heures', 'budgets', 'extras', 'depenses', 'taux', 'factures', 'paiements', 'virements'];
 const zone = $('p-tableau');
 let outils = {}, edition = false, periode = 'mois', prises = null, glisse = null;
 

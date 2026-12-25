@@ -2,7 +2,7 @@
 const octets = (t) => new TextEncoder().encode(t);
 const hexa = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
 export async function signer(cle, message, algo = 'SHA-256', forme = 'hexa') {
-  const k = await crypto.subtle.importKey('raw', octets(cle), { name: 'HMAC', hash: algo }, false, ['sign']), s = await crypto.subtle.sign('HMAC', k, octets(message));
+  const k = await crypto.subtle.importKey('raw', typeof cle === 'string' ? octets(cle) : cle, { name: 'HMAC', hash: algo }, false, ['sign']), s = await crypto.subtle.sign('HMAC', k, octets(message));
   return forme === 'hexa' ? hexa(s) : btoa(String.fromCharCode(...new Uint8Array(s)));
 }
 // Compare sans s'arrêter à la première différence

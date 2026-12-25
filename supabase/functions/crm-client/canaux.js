@@ -6,9 +6,9 @@ import { echapper as e } from '../../../doc/texte.js';
 import { METIERS, departMetier } from '../../../metiers.js';
 import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement.js';
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
-import { ACTIONS_INTERAC, etatInterac, interacRecu, preparerFinale } from './interac.js';
 import { ACTIONS_LIGNE, envoyerTexto, etatLigne, ligneRecue, textoAuto } from './lignes.js';
 import { ACTIONS_QB, etatQuickBooks, synchroniser } from './quickbooks.js';
+import { ACTIONS_VIREMENTS, courrielRecu, etatVirements, preparerFinale } from './virements.js';
 export { abonne, signer, textoAuto };
 
 const INVITATION_JOURS = 7;
@@ -23,13 +23,13 @@ const pageMeta = async (x, b, p) => {
 export const ACTIONS = {
   ...ACTIONS_QB,
   ...ACTIONS_LIGNE,
-  ...ACTIONS_INTERAC,
+  ...ACTIONS_VIREMENTS,
   ...ACTIONS_ABONNEMENT,
   branchements: async (x, corps) => {
     const { c } = await membreDe(x, corps.compagnie), l = await x.db.tous('branchements', { compagnie_id: c.id }), g = (genre) => l.find((y) => y.genre === genre), { deps } = x;
     return x.bien({
       stripe: { offert: Boolean(stripePour(x, c.id)), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
-      meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), interac: etatInterac(x, g('interac')),
+      meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')),
       abonnement: await etatAbonnement(x, c)
     });
   },
@@ -229,7 +229,7 @@ export async function recevoir(x, req) {
     return rep(200, 'ok');
   }
   if (req.canal === 'ligne') return ligneRecue(x, req);
-  if (req.canal === 'interac') return interacRecu(x, req);
+  if (req.canal === 'courriel') return courrielRecu(x, req);
   if (req.canal === 'meta') {
     if (req.methode === 'GET') return secrets.meta_verif && q.get('hub.mode') === 'subscribe' && pareil(q.get('hub.verify_token'), secrets.meta_verif) ? rep(200, String(q.get('hub.challenge') || '').replace(/[^\w-]/g, '')) : rep(403);
     if (!secrets.meta || !pareil(String(req.entetes('x-hub-signature-256') || '').replace(/^sha256=/, ''), await signer(secrets.meta, req.brut))) return rep(403, 'signature');

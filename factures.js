@@ -4,10 +4,11 @@ import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi
 import { S, garder, retirer, relire, creerNumerote, chantierDe, soumissionDe, factureDe, nomChantier, bilan, argentDe, dans, provisoire } from './donnees.js';
 import { factureHtml, dateEcrite } from './doc/documents.js';
 import { ouvrirComptable } from './comptable.js';
-import { blocSuivi, envoyer, lien, resumeSuivi, suivisDe } from './envois.js';
+import { blocSuivi, envoyer, lien, resumeSuivi } from './envois.js';
+import { carteVirements, gesteVirement } from './virements.js';
 import { blocQb, suivreQb } from './quickbooks.js';
 
-export const tables = ['factures', 'paiements', 'chantiers', 'budgets', 'extras', 'depenses', 'heures', 'taux', 'employes', 'soumissions', 'suivis', 'quickbooks'];
+export const tables = ['factures', 'paiements', 'chantiers', 'budgets', 'extras', 'depenses', 'heures', 'taux', 'employes', 'soumissions', 'suivis', 'quickbooks', 'virements'];
 const zone = $('p-factures');
 let outils = {}, ouverte = null, filtre = 'toutes', recherche = '';
 export const etatDe = (f) => etatFacture(f, dans('paiements', 'facture_id', f.id));
@@ -34,7 +35,7 @@ export function dessiner() {
   const vues = toutes.filter(([x, t]) => garde(t, x) && (!q || `${x.numero} ${x.client?.nom} ${nomChantier(chantierDe(x.chantier_id))}`.toLowerCase().includes(q))).sort((x, y) => y[0].numero - x[0].numero), max = Math.max(1, ...a.tranches.map(([, m]) => m));
   peindre(zone, `<div class="tete"><div><h1>Factures</h1><p>${argentCents(a.recevoir)} à recevoir, taxes comprises</p></div><button type="button" class="ui-btn ui-btn-outline" data-comptable>Pour mon comptable</button><button type="button" class="ui-btn ui-btn-primary" data-nouvelle>+ Nouvelle facture</button></div>
     <div class="kx-kpis">${kpi('À recevoir', argent(a.recevoir), `${a.dues.length} facture${a.dues.length > 1 ? 's' : ''}`, 'nuit')}${kpi('En retard', `<span class="${a.retard ? 'mal' : ''}">${argent(a.retard)}</span>`, a.nbRetard ? `${a.nbRetard} à relancer` : 'Rien en retard')}${kpi('Encaissé ce mois-ci', argent(a.encaisse), 'taxes comprises')}${kpi('Fait, pas encore facturé', argent(somme(a.aFacturer, 'montant')), 'avant taxes')}</div>
-    <div class="deux-colonnes"><section class="ui-card"><div class="filtres"><div class="pastilles">${FILTRES.map(([c, n, g]) => `<button type="button" data-filtre="${c}" aria-pressed="${c === filtre}">${n} (${toutes.filter(([x, t]) => g(t, x)).length})</button>`).join('')}</div><input id="facture-recherche" type="search" class="ui-input" placeholder="Client ou numéro" aria-label="Chercher une facture" value="${e(recherche)}"></div>
+    ${carteVirements()}<div class="deux-colonnes"><section class="ui-card"><div class="filtres"><div class="pastilles">${FILTRES.map(([c, n, g]) => `<button type="button" data-filtre="${c}" aria-pressed="${c === filtre}">${n} (${toutes.filter(([x, t]) => g(t, x)).length})</button>`).join('')}</div><input id="facture-recherche" type="search" class="ui-input" placeholder="Client ou numéro" aria-label="Chercher une facture" value="${e(recherche)}"></div>
       ${vues.length ? `<div class="table-tour"><table class="ui-table"><thead><tr><th>Client et chantier</th><th>N°</th><th>Échéance</th><th>Total</th><th>Solde</th><th>État</th></tr></thead><tbody>${vues.map(([x, t]) => `<tr data-ouvrir="${e(x.id)}" tabindex="0"><td><b>${e(x.client?.nom || 'Sans nom')}</b><small class="sous">${TYPES_FACTURE[x.type] || ''} · ${e(nomChantier(chantierDe(x.chantier_id)))}</small></td><td>${e(x.numero)}</td><td>${dateCourte(x.echeance)}</td><td>${argentCents(t.total)}</td><td>${['brouillon', 'annulee'].includes(t.etat) ? '—' : argentCents(t.solde)}</td><td>${pastille(t, x)}</td></tr>`).join('')}</tbody></table></div>` : vide(S.factures.length ? 'Aucune facture ne correspond.' : 'Aucune facture. Un dépôt, une facture à l’avancement ou un solde se crée en quelques secondes depuis un chantier.')}</section>
     <aside class="pile"><section class="ui-card"><h2 class="ui-title">Âge des comptes</h2>${a.tranches.map(([n, m]) => `<div class="ligne-barre"><span>${n}</span><b>${argent(m)}</b>${barre((m / max) * 100, `${n} : ${argent(m)}`, m > 0 && n !== 'À jour')}</div>`).join('')}</section>
       <section class="ui-card"><h2 class="ui-title">À facturer maintenant</h2><p class="aide">Travaux exécutés selon l’avancement, moins ce qui est déjà facturé.</p>${a.aFacturer.slice(0, 8).map((x) => `<button type="button" class="doc-lien rangee" data-facturer="${e(x.c.id)}"><span><b>${e(nomChantier(x.c))}</b><small>${x.c.statut === 'termine' ? 'terminé' : `avancement ${Number(x.c.avancement) || 0} %`}</small></span><strong>${argent(x.montant)}</strong></button>`).join('') || '<p class="aide">Tout est facturé.</p>'}</section></aside></div>`);
@@ -76,16 +77,6 @@ export function apercuSolde(c, depotPaye, recu) {
   if (depotPaye && !d.f && nombre(recu)) lignes.push({ nom: 'Dépôt déjà payé', montant: -netDe(recu) });
   return { lignes, ...totauxFacture({ lignes, retenue_pct: retenueDe(c) }) };
 }
-// Une demande Interac partie toute seule, et sans réponse du client
-export const demandeEnCours = (f) => { const x = suivisDe('facture', f.id).filter((y) => ['demande', 'demande_fin', 'paiement'].includes(y.type)).at(-1); return x?.type === 'demande' ? x : null; };
-// Avant d'inscrire le dépôt à la main ou d'annuler sa facture : le client ne doit pas payer deux fois
-async function arreterDemande(f) {
-  if (!f || !demandeEnCours(f)) return;
-  const r = await outils.base.appelClient({ action: 'interac_annuler', facture: f.id });
-  if (!r.ok) throw Object.assign(new Error(r.erreur), { code: 'P0001' });
-  await relire('factures', 'paiements', 'suivis');
-  if (r.etat === 'payee') dire('Le client venait de payer par Interac : son paiement est déjà inscrit.');
-}
 // Un dépôt demandé ou reçu a toujours sa facture : c'est elle que la facture finale déduit, taxes comprises
 export async function factureDepot(c, { montant, le, echeance }) {
   await relire('factures', 'paiements');
@@ -95,7 +86,6 @@ export async function factureDepot(c, { montant, le, echeance }) {
   return f;
 }
 export async function inscrireDepot(c, { montant, le, moyen }) {
-  await arreterDemande(depotDe(c).f);
   const f = await factureDepot(c, { montant, le, echeance: le });
   // Certains totaux taxes comprises n'existent pas au cent près : la facture vaut alors un cent de moins que le montant reçu
   const solde = etatDe(f).solde, recu = cent(montant);
@@ -105,7 +95,6 @@ export async function inscrireDepot(c, { montant, le, moyen }) {
   suivreQb(f.id);
 }
 export async function depotNonPaye(c) {
-  await arreterDemande(depotDe(c).f);
   const { f, paye } = depotDe(c);
   if (!f || paye) return;
   await garder('factures', { id: f.id, statut: 'annulee' });
@@ -206,7 +195,6 @@ const actions = {
       const max = cent(t.solde + nombre(p?.montant));
       if (!nombre(v.montant) || v.montant > max + 0.005) { dire(`Le paiement doit être entre 0,01 $ et ${argentCents(max)}.`, 'error'); return false; }
       const depot = f.type === 'depot' && chantierDe(f.chantier_id);
-      if (depot && !p) { await arreterDemande(f); if (etatDe(factureDe(f.id)).solde < v.montant - 0.005) return dessiner(); }
       await garder('paiements', { ...(p ? { id: p.id } : { facture_id: f.id }), montant: cent(v.montant), le: v.le, moyen: v.moyen, note: v.note });
       dessiner(); dire(etatDe(factureDe(f.id)).etat === 'payee' ? 'Facture payée au complet.' : 'Paiement inscrit.');
       if (depot && depot.statut !== 'annule') await facturerSolde(depot);
@@ -215,7 +203,7 @@ const actions = {
     retirer: p && (async () => { await retirer('paiements', p.id); dessiner(); dire('Paiement retiré.'); suivreQb(f.id); }) }); },
   chantier: (f) => outils.ouvrirChantier(f.chantier_id),
   supprimer: async (f) => { if (await confirmer('Supprimer ce brouillon ?', `La facture n° ${f.numero} n’a pas été envoyée. Elle sera supprimée pour de bon.`)) essayer(async () => { await retirer('factures', f.id); outils.aller('p-factures'); }, 'Rien n’a été supprimé.'); },
-  annuler: async (f) => { if (await confirmer('Annuler cette facture ?', `La facture n° ${f.numero} reste dans la liste, mais ne compte plus. Prévenez votre client si elle a été envoyée.`, 'Annuler la facture')) essayer(async () => { await arreterDemande(f); if (!etatDe(factureDe(f.id)).paye) await garder('factures', { id: f.id, statut: 'annulee' }); dessiner(); suivreQb(f.id); }); }
+  annuler: async (f) => { if (await confirmer('Annuler cette facture ?', `La facture n° ${f.numero} reste dans la liste, mais ne compte plus. Prévenez votre client si elle a été envoyée.`, 'Annuler la facture')) essayer(async () => { if (!etatDe(factureDe(f.id)).paye) await garder('factures', { id: f.id, statut: 'annulee' }); dessiner(); suivreQb(f.id); }); }
 };
 export function demarrer(fournis) {
   outils = fournis;
@@ -228,6 +216,7 @@ export function demarrer(fournis) {
     if ('nouvelle' in d) return nouvelleFacture();
     if ('comptable' in d) return ouvrirComptable();
     if ('retour' in d) return outils.aller('p-factures');
+    if (d.virement) return gesteVirement(b, outils);
     if (d.filtre) { filtre = d.filtre; return dessiner(); }
     if (d.ouvrir) return outils.ouvrir('facture', d.ouvrir);
     if (d.facturer) return chantierDe(d.facturer)?.statut === 'termine' ? outils.finirChantier(d.facturer) : nouvelleFacture(d.facturer);

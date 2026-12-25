@@ -249,7 +249,7 @@ async function demarrerEnLigne() {
   const profil = await base.profil(compagnie.id, session.user.email);
   await ouvrirApplication(compagnie, profil, async () => { await toutRelire(); garderInstantane(); });
   envoyerFile().then(() => { if (page && !enSaisie()) rafraichir(); });
-  if (!estEquipe()) { await apresOuverture(); depot.auRetour(); depot.verifierDepots(); }
+  if (!estEquipe()) { await apresOuverture(); depot.auRetour(); }
 }
 async function ouvrirApplication(compagnie, profil, charger) {
   ouvrirDonnees(base, compagnie, profil);

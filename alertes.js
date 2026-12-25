@@ -3,6 +3,7 @@ import { ymd, plusJours, ecartJours, dateCourte, argent, argentCents, heuresDe, 
 import { S, avecProduction, chantierDe, employeDe, equipeDe, nomChantier, bilan, presents, provisoire } from './donnees.js';
 import { aFaireLead, activiteDe } from './pipeline.js';
 import { comptes } from './factures.js';
+import { aVerifier } from './virements.js';
 import { aRelancer, ilYA, questionOuverte, suivisDe } from './envois.js';
 import { refusQb } from './quickbooks.js';
 
@@ -40,6 +41,7 @@ export function alertes(maintenant = new Date()) {
   const aPlanifier = S.chantiers.filter((c) => c.statut === 'a_planifier');
   if (aPlanifier.length) ajouter(50, 'calendrier', `${s(aPlanifier.length, 'chantier')} à planifier`, aPlanifier.slice(0, 3).map(nomChantier).join(', '), ['p-calendrier']);
   for (const x of S.extras) if (x.statut === 'propose' && chantierDe(x.chantier_id) && chantierDe(x.chantier_id).statut !== 'annule') ajouter(55, 'plus', `Extra à faire approuver : ${x.titre}`, `${nomChantier(chantierDe(x.chantier_id))} · ${argent(x.montant)}`, ['chantier', x.chantier_id]);
+  for (const v of aVerifier()) ajouter(87, 'dollar', `Virement à vérifier : ${argentCents(v.montant)}`, `${v.nom || 'Client inconnu'} · ${ilYA(v.recu_le)}`, ['p-factures']);
   const a = comptes();
   for (const x of a.dues) if (x.retard) ajouter(x.retard > 30 ? 88 : 78, 'dollar', `Facture n° ${x.f.numero} en retard de ${x.retard} j`, `${x.f.client?.nom || ''} : ${argentCents(x.solde)}`, ['facture', x.f.id]);
   const brouillons = S.factures.filter((f) => f.statut === 'brouillon' && !provisoire(f));

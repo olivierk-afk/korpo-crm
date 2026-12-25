@@ -6,8 +6,9 @@
 //   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRETS (séparés par une virgule). Les prix sont dans forfaits.js
 //   STRIPE_ESSAI_COMPAGNIES : avec une clé de test, les seules entreprises qui voient Stripe (identifiants séparés par une virgule)
 //   META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN
-//   CRM_CHIFFRE (longue phrase au hasard, à ne plus changer) : suffit pour brancher les lignes téléphoniques et les comptes Zum Rails des entreprises
-//   ZUM_ESSAI=oui pour le bac à sable de Zum Rails
+//   CRM_CHIFFRE (longue phrase au hasard, à ne plus changer) : suffit pour brancher les lignes téléphoniques des entreprises
+//   CRM_DEPOTS_DOMAINE (sous-domaine qui reçoit les avis de virement, par exemple depots.korposolutions.com), CRM_RESEND_SECRET (whsec_…),
+//   CRM_RESEND_LECTURE : clé Resend qui peut lire les courriels reçus, si RESEND_API_KEY ne le peut pas
 //   INTUIT_CLIENT_ID, INTUIT_CLIENT_SECRET, avec CRM_CHIFFRE · INTUIT_ESSAI=oui pour leur bac à sable
 // Les inscriptions sont ouvertes ; CRM_INSCRIPTIONS=non les ferme. CRM_CONDITIONS_URL remplace la page des conditions.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -78,12 +79,11 @@ const telephonie = {
     if (!res.ok) throw Object.assign(new Error(`Crochet ${res.status}`), { statut: res.status });
   },
 };
-// Zum Rails : demandes de fonds Interac, avec le compte de l'entreprise
-const interac = async (methode: string, chemin: string, corps?: any, plus: any = {}) => {
-  const res = await fetch(`https://api-${env("ZUM_ESSAI") === "oui" ? "sandbox" : "app"}.zumrails.com/api/${chemin}`, { method: methode, headers: { Accept: "application/json", ...(corps ? { "Content-Type": "application/json" } : {}), ...(plus.jeton ? { Authorization: `Bearer ${plus.jeton}` } : {}), ...(plus.cle ? { "idempotency-key": plus.cle } : {}) }, body: corps ? JSON.stringify(corps) : undefined, signal: AbortSignal.timeout(20000) });
-  const r = await res.json().catch(() => ({})), statut = res.ok && r?.isError ? Number(r.statusCode) || 400 : res.status;
-  if (res.ok && !r?.isError) return r?.result;
-  throw Object.assign(new Error(`Zum Rails ${statut} ${String(r?.message || "").slice(0, 200)}`), { statut });
+// Les avis de virement Interac transférés par les entreprises : Resend les reçoit et vérifie leur origine
+const lireCourriel = async (id: string) => {
+  const res = await fetch(`https://api.resend.com/emails/receiving/${id}?html_format=cid`, { headers: { Authorization: `Bearer ${env("CRM_RESEND_LECTURE") || env("RESEND_API_KEY")}` }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`Resend, lecture ${res.status}`);
+  return res.json();
 };
 const META = "v27.0";
 const meta = env("META_APP_ID") && env("META_APP_SECRET") && ((methode: string, chemin: string, p: any) => {
@@ -125,7 +125,7 @@ Deno.serve(async (req: Request) => {
       const tout: any[] = [];
       for (let de = 0; ; de += 1000) { const l = ok(await filtrer(table(t).select("*"), f).order(t === "reglages" ? "compagnie_id" : "id").range(de, de + 999)) || []; tout.push(...l); if (l.length < 1000) return tout; }
     },
-    maj: async (t: string, id: string, champs: any, si: any = {}) => ok(await filtrer(table(t).update(champs).eq("id", id), si).select().maybeSingle()),
+    maj: async (t: string, id: string, champs: any, si: any = {}) => ok(await filtrer(table(t).update(champs).eq(t === "reglages" ? "compagnie_id" : "id", id), si).select().maybeSingle()),
     inserer: async (t: string, ligne: any) => { if (t === "essais") { ok(await table(t).insert(ligne)); return ligne; } return ok(await table(t).insert(ligne).select().single()); },
     retirer: async (t: string, f: any) => { ok(await filtrer(table(t).delete(), f)); },
     compter: async (cle: string, depuis: string) => { const { count, error } = await table("essais").select("cle", { count: "exact", head: true }).eq("cle", cle).gte("le", depuis); if (error) throw error; return count || 0; },
@@ -147,12 +147,12 @@ Deno.serve(async (req: Request) => {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
-    stripe, telephonie, meta, intuit, interac, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
+    stripe, telephonie, meta, intuit, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },
-    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID") },
-    secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN") },
+    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase(), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID") },
+    secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN"), resend: env("CRM_RESEND_SECRET") },
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim(), agent: req.headers.get("user-agent") || "",
   });
   if (r.brut) return new Response(r.brut.texte, { status: r.brut.statut, headers: { "Content-Type": r.brut.type } });

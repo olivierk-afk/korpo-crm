@@ -3,7 +3,7 @@
 import { rentabilite, facturation, partFrais, tauxEquipes, heuresJour, joursDe, cent, nombre, ymd, travaille, heuresDe, poserConges } from './calcul.js';
 
 // L'équipe sur le chantier ne lit jamais ce qui parle d'argent ; la base le refuse aussi (règles « bureau »)
-const BUREAU = ['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'suivis', 'quickbooks'];
+const BUREAU = ['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'suivis', 'quickbooks', 'virements'];
 const PRODUCTION = ['equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos'];
 const RECENT = { heures: 'debut', depenses: 'le' }; // le reste de l'année se charge d'un coup, l'ancien à l'ouverture du chantier
 export const S = { compagnie: null, profil: null, reglages: {}, preferences: null };
@@ -141,6 +141,12 @@ export async function garderReglages(champs) {
   await base.garderReglages({ compagnie_id: S.compagnie.id, ...champs });
   S.reglages = { ...S.reglages, ...champs };
   poserConges(S.reglages.conges);
+}
+// Où va l'argent : seul le serveur l'écrit, pour un propriétaire, et il en avertit tous les propriétaires
+export async function garderConsignes(champs) {
+  const r = await base.appelClient({ action: 'consignes_paiement', compagnie: S.compagnie.id, ...champs });
+  if (!r.ok) throw Object.assign(new Error(r.erreur), { code: 'P0001' });
+  for (const k of ['interac_courriel', 'paiement_texte']) if (k in r) S.reglages[k] = r[k];
 }
 export const fichiers = {
   envoyer: async (dossier, blob) => { const chemin = `${S.compagnie.id}/${dossier}/${crypto.randomUUID()}.jpg`; await base.televerser(chemin, blob); return chemin; },

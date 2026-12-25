@@ -2,6 +2,7 @@
 // genre : 'essai' (tests), 'toiture' (démonstration), 'equipe' (un employé de chantier), 'vide'
 import { traiter } from '../supabase/functions/crm-client/coeur.js';
 import { coffre } from '../supabase/functions/crm-client/quickbooks.js';
+import { signer } from '../supabase/functions/crm-client/commun.js';
 
 export function baseEssai(genre) {
   const JOUR = 864e5, copie = (x) => structuredClone(x), maintenant = Date.now();
@@ -13,7 +14,7 @@ export function baseEssai(genre) {
   let n = 0, hasard = 7;
   const id = (p) => `${p}-${++n}`, alea = () => { hasard = (hasard * 16807) % 2147483647; return hasard / 2147483647; };
   const demo = ['toiture', 'equipe'].includes(genre), courriel = genre === 'equipe' ? 'samuel@exemple.test' : 'a@exemple.test';
-  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'interac', 'autres'].map((t) => [t, []]));
+  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'autres'].map((t) => [t, []]));
   let etapes = [], preferences = null;
   const mettre = (t, x) => { const l = { id: x.id || id(t), compagnie_id: 'c1', ...x }; T[t].push(l); return l; };
   const compagnie = { id: 'c1', nom: 'Toitures Essai', couleur: '#26364a', accent: '#f2b04a', adresse: '1, rue Fictive, Longueuil', telephone: '450 555-0100', courriel: 'info@exemple.test', rbq: '0000-0000-00', production: true };
@@ -99,7 +100,7 @@ export function baseEssai(genre) {
     for (const [c, ok] of LIMITES[t] || []) if (x[c] !== undefined && x[c] !== null && !ok(x[c])) throw refus('23514', `new row for relation "crm_${t}" violates check constraint "crm_${t}_${c}_check"`);
     if (['heures', 'affectations'].includes(t) && x.debut && x.fin && x.fin < x.debut) throw refus('23514', `"crm_${t}_check"`);
   };
-  const role = () => T.membres.find((m) => m.courriel === courriel)?.role, BUREAU = ['leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'membres', 'suivis', 'quickbooks'];
+  const role = () => T.membres.find((m) => m.courriel === courriel)?.role, BUREAU = ['leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'membres', 'suivis', 'quickbooks', 'virements'];
   const permis = (t) => { if (['liens', 'essais'].includes(t) || (role() === 'equipe' && BUREAU.includes(t))) throw refus('42501', 'refusé'); };
   const visible = (t, x) => {
     if (role() !== 'equipe' || !['heures', 'depenses'].includes(t)) return true;
@@ -112,9 +113,9 @@ export function baseEssai(genre) {
   const colle = (x, f) => Object.entries(f).every(([k, v]) => (Array.isArray(v) ? v.includes(x[k]) : v == null ? x[k] == null : x[k] === v));
   const db = {
     un: async (t, f) => copie(lignesDe(t).find((x) => colle(x, f)) || null), tous: async (t, f) => copie(lignesDe(t).filter((x) => colle(x, f))),
-    maj: async (t, i, champs, f = {}) => { const l = lignesDe(t).find((x) => x.id === i && colle(x, f)); return l ? copie(Object.assign(l, copie(champs))) : null; },
+    maj: async (t, i, champs, f = {}) => { const l = lignesDe(t).find((x) => (t === 'reglages' ? x.compagnie_id : x.id) === i && colle(x, f)); return l ? copie(Object.assign(l, copie(champs))) : null; },
     retirer: async (t, f) => { T[t] = T[t].filter((x) => !colle(x, f)); },
-    inserer: async (t, x) => { if (t === 'paiements' && x.reference && T.paiements.some((y) => y.reference === x.reference)) throw refus('23505', 'déjà inscrit'); if (t === 'interac' && T.interac.some((y) => y.facture_id === x.facture_id && y.statut === 'attente')) throw refus('23505', 'une à la fois'); return copie(mettre({ compagnies: 'autres', reglages: 'autres' }[t] || t, { ...DEFAUTS[t]?.(), ...copie(x) })); }, compter: async (cle, depuis) => T.essais.filter((x) => x.cle === cle && x.le >= depuis).length
+    inserer: async (t, x) => { if (t === 'paiements' && x.reference && T.paiements.some((y) => y.reference === x.reference)) throw refus('23505', 'déjà inscrit'); if (t === 'virements' && T.virements.some((y) => y.compagnie_id === x.compagnie_id && y.cle === x.cle)) throw refus('23505', 'déjà reçu'); return copie(mettre({ compagnies: 'autres', reglages: 'autres' }[t] || t, { ...DEFAUTS[t]?.(), ...copie(x) })); }, compter: async (cle, depuis) => T.essais.filter((x) => x.cle === cle && x.le >= depuis).length
   };
   const poster = async (m) => { if (etat.courrielPanne) throw new Error('Panne du courriel simulée'); etat.courriels.push(m); return true; };
   // Faux Stripe, Twilio et Meta : allumés avec etat.services = true ; chaque appel est gardé dans etat.appels
@@ -188,29 +189,24 @@ export function baseEssai(genre) {
     justcall: async (methode, chemin, p, s) => { etat.appels.push({ nom: 'justcall', methode, chemin, p: copie(p ?? null) }); if (s.cle !== 'cle_jc' || s.jeton !== 'secret_jc') throw refusLigne(401); if (chemin === 'phone-numbers') return { status: 'success', data: [{ id: 7, justcall_number: '14505550166', justcall_line_name: 'Ventes', capabilities: { call: 'Yes', sms: 'Yes' } }] }; if (chemin === 'webhooks' && methode === 'POST') { const url_id = `u${++lignes.n}`; lignes.crochets.push({ ...p, url_id }); const v = (await etat.canal({ canal: 'ligne', query: new URL(p.webhook_url).searchParams, brut: JSON.stringify({ webhook_url: p.webhook_url, type: p.type }) })); if (v.statut !== 200) throw refusLigne(400); return { data: {} }; } if (chemin === 'webhooks') return { data: lignes.crochets.map((y) => ({ type: y.type, urls: [{ webhook_url: y.webhook_url, url_id: y.url_id }] })) }; if (methode === 'DELETE') { lignes.crochets = lignes.crochets.filter((y) => !chemin.endsWith(`/${y.url_id}`)); return {}; } return { data: { id: 1 } }; },
     crochet: async (u, p) => { etat.appels.push({ nom: 'crochet', u, p: copie(p) }); }
   };
-  // Zum Rails inventé : mêmes chemins et mêmes réponses que leur documentation
-  const zum = etat.zum = { transactions: {}, panne: '', n: 0 }, refusZum = (statut) => Object.assign(new Error(`Zum Rails ${statut}`), { statut });
-  const interac = async (methode, chemin, p, plus = {}) => {
-    etat.appels.push({ nom: 'interac', methode, chemin, p: copie(p ?? null), plus: copie(plus) });
-    if (chemin === 'authorize') { if (p.Username !== 'api_essai' || p.Password !== 'mdp_essai') throw refusZum(401); return { Token: 'jeton_zum' }; }
-    if (plus.jeton !== 'jeton_zum') throw refusZum(401);
-    if (chemin === 'wallet') return [{ Id: 'pf-us', Currency: 'USD' }, { Id: 'pf-ca', Type: 'Unified', Currency: 'CAD' }];
-    const id = chemin.split('/')[1];
-    if (methode === 'POST') {
-      if (zum.panne === 'refus') throw refusZum(400);
-      const deja = Object.values(zum.transactions).find((t) => t.cle === plus.cle);
-      const t = deja || (zum.transactions[`zt${++zum.n}`] = { Id: `zt${zum.n}`, Amount: p.Amount, TransactionStatus: 'InProgress', cle: plus.cle, p: copie(p) });
-      if (zum.panne === 'delai') throw new Error('délai dépassé');
-      return copie(t);
-    }
-    if (!zum.transactions[id]) throw refusZum(404);
-    if (methode === 'DELETE') { zum.transactions[id].TransactionStatus = 'Cancelled'; return {}; }
-    return copie(zum.transactions[id]);
+  // Resend inventé : un courriel transféré au CRM, signé comme le vrai. Les avis Interac sont fictifs.
+  const recus = etat.recus = {}, SECRET = `whsec_${btoa('secret d-essai')}`;
+  const lireCourriel = async (i) => { if (etat.recusPanne) throw new Error('Resend, lecture 500'); return copie(recus[i]); };
+  etat.recevoirCourriel = async ({ vers, pour = 'paiements@exemple.test', de = 'Interac <notify@payments.interac.ca>', dmarc = 'pass', objet = '', texte = '', html = '', message_id, id: i = `courriel-${++n}`, sceau, quand }) => {
+    recus[i] = { id: i, from: de, to: [pour], subject: objet, text: texte, html, headers: { To: pour, From: de }, message_id: message_id || `<${i}@exemple.test>`, received_for: [vers], authentication: { spf: 'fail', dkim: dmarc, dmarc } };
+    const brut = JSON.stringify({ type: 'email.received', data: { email_id: i, from: de, to: [pour], received_for: [vers], subject: objet } }), t = String(Math.floor((quand || Date.now()) / 1000)), s = sceau || await signer(new TextEncoder().encode('secret d-essai'), `msg_1.${t}.${brut}`, 'SHA-256', 'base64');
+    return etat.canal({ canal: 'courriel', brut, entetes: (k) => ({ 'svix-id': 'msg_1', 'svix-timestamp': t, 'svix-signature': `v1,${s}` })[k] || null });
+  };
+  // Un avis de dépôt automatique, en anglais ou en français
+  etat.avis = (vers, { nom = 'PAT EXEMPLE', montant = 229.95, message = '', ref = `CA${++n}ESSAI`, fr = false, depose = true, ...plus } = {}) => {
+    const an = montant.toLocaleString('en-CA', { minimumFractionDigits: 2 }), q = montant.toLocaleString('fr-CA', { minimumFractionDigits: 2 });
+    return etat.recevoirCourriel({ vers, ...(fr ? { objet: `Virement Interac : Vous avez reçu ${q} $ de ${nom} et ce montant a été automatiquement déposé.`, texte: `Bonjour Toitures Essai,\n\nFonds déposés!\n${q} $\n\nDétails du virement\n\n${message ? `Message :\n${message}\n\n` : ''}Date : 25 décembre 2026\nNuméro de référence : ${ref}\nEnvoyé par : ${nom}\nMontant : ${q} $ (CAD)` }
+      : { objet: depose ? `Interac e-Transfer: You've received $${an} from ${nom} and it has been automatically deposited.` : `Interac e-Transfer: ${nom} sent you $${an}. Claim your deposit!`, texte: `Hi Toitures Essai,\n\n${depose ? 'Funds Deposited!' : 'Claim your deposit'}\n$${an}\n\nTransfer Details\n\n${message ? `Message:\n${message}\n\n` : ''}Date: Dec 25, 2026\nReference Number: ${ref}\nSent From: ${nom}\nAmount: $${an} (CAD)` }), ...plus });
   };
   const deps = () => ({ db, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: '0.0.0.0', agent: 'essai', cron: false, membre: null,
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
-    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, interac, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
-      config: { stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', intuit_app: 'intuit_1' }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif' } } : {}) });
+    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, lireCourriel, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
+      config: { stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1' }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;
   // Les relances automatiques, à l'heure voulue
@@ -223,7 +219,7 @@ export function baseEssai(genre) {
     lire: async (t, _c, f = {}) => { permis(t); return copie(T[t].filter((x) => visible(t, x) && (!f.champ || String(x[f.champ]) >= f.depuis) && (!f.egal || x[f.egal[0]] === f.egal[1]))); },
     garder: async (t, x) => {
       permis(t); ecrire(t); limites(t, x);
-      if ((t === 'suivis' && x.type !== 'repondu') || t === 'quickbooks') throw refus('42501', 'refusé'); // les autres suivis viennent du serveur
+      if ((t === 'suivis' && x.type !== 'repondu') || ['quickbooks', 'virements'].includes(t)) throw refus('42501', 'refusé'); // les autres suivis viennent du serveur
       if (x.id && T[t].some((y) => y.id === x.id)) { const l = T[t].find((y) => y.id === x.id); return copie(Object.assign(l, copie(x))); }
       if (x.numero && T[t].some((y) => y.numero === x.numero)) throw refus('23505', 'numéro pris');
       if (t === 'heures' && !x.fin && T.heures.some((h) => h.employe_id === x.employe_id && !h.fin)) throw refus('23505', 'déjà pointé');
@@ -236,7 +232,7 @@ export function baseEssai(genre) {
     retirer: async (t, i) => { permis(t); ecrire(t); const k = T[t].findIndex((x) => x.id === i); if (k < 0) throw new Error('absent'); T[t].splice(k, 1); },
     modifierSi: async (t, i, champs, lu) => { ecrire(t); limites(t, champs); const l = T[t].find((x) => x.id === i); if (!l || l.maj_le !== lu) return false; Object.assign(l, copie(champs)); return true; },
     etapes: async () => copie(etapes), garderEtape: async (x) => { ecrire('etapes'); etapes = [...etapes.filter((y) => y.etape !== x.etape), copie(x)]; }, retirerEtape: async (_c, e) => { etapes = etapes.filter((y) => y.etape !== e); },
-    reglages: async () => { const r = copie(reglages); if (role() === 'equipe') return { services: r.services, heures_semaine: r.heures_semaine, conges: r.conges }; return r; }, garderReglages: async (r) => { ecrire('reglages'); limites('reglages', r); Object.assign(reglages, copie(r)); },
+    reglages: async () => { const r = copie(reglages); if (role() === 'equipe') return { services: r.services, heures_semaine: r.heures_semaine, conges: r.conges }; return r; }, garderReglages: async (r) => { ecrire('reglages'); limites('reglages', r); if (['interac_courriel', 'paiement_texte'].some((k) => k in r && r[k] !== (reglages[k] || ''))) throw refus('P0001', 'Ce réglage ne se change pas ici.'); Object.assign(reglages, copie(r)); },
     preferences: async () => copie(preferences), garderPreferences: async (p) => { ecrire('preferences'); preferences = copie(p); return copie(p); },
     enregistrerArticle: async (x) => { ecrire('articles'); limites('articles', x); const l = T.articles.find((y) => y.nom === x.nom); return copie(l ? Object.assign(l, x) : mettre('articles', x)); },
     televerser: async (chemin, blob) => { ecrire('fichiers'); etat.televerses.set(chemin, blob); }, lienFichier: async (chemin) => URL.createObjectURL(etat.televerses.get(chemin)), retirerFichier: async (chemin) => { etat.televerses.delete(chemin); },
