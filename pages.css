@@ -68,7 +68,9 @@
 .ligne-soum .haut { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem 7.5rem 7rem; gap: .6rem; align-items: end; } .ligne-soum .haut > b { padding-bottom: .65rem; text-align: right; font-variant-numeric: tabular-nums; }
 .interne { display: grid; grid-template-columns: 1fr 1fr auto; gap: .5rem .7rem; align-items: end; padding: .7rem .8rem; border-radius: .9rem; background: var(--bg-muted); } .interne > span { grid-column: 1 / -1; font-size: .72rem; font-weight: 700; color: var(--text-secondary); } .interne em { min-width: 6.5rem; padding-bottom: .7rem; font-style: normal; font-size: .8rem; font-weight: 700; text-align: right; }
 .ligne-soum .bas { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; } .ligne-soum .bas button { min-height: 2.1rem; padding: 0 .7rem; border-radius: 999px; font-size: .77rem; font-weight: 700; } .ligne-soum .bas button:hover { background: var(--bg-muted); } .ligne-soum .bas .x { margin-left: auto; color: var(--grave); }
-.actions-soum { display: flex; flex-wrap: wrap; gap: .5rem; } .actions-soum .ui-btn { flex: 1 1 auto; }
+.soum-fin { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; border-color: var(--or); } .soum-fin > div:first-child { flex: 1 1 16rem; } .soum-fin p { color: var(--text-secondary); font-size: .85rem; margin-top: .2rem; } .fin-boutons { display: flex; flex-wrap: wrap; gap: .5rem; } .fin-boutons .ui-btn { min-height: 2.9rem; }
+@media (max-width: 640px) { .fin-boutons { flex: 1 1 100%; flex-direction: column-reverse; } }
+.actions-soum { display: flex; flex-wrap: wrap; gap: .5rem; } .actions-soum .ui-btn { flex: 0 1 auto; } @media (max-width: 640px) { .actions-soum .ui-btn { flex: 1 1 auto; } }
 .article { display: flex; align-items: flex-start; gap: .4rem; padding: .65rem 0; border-top: 1px solid var(--hair); } .article > div { flex: 1; min-width: 0; font-size: .84rem; } .article small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: .73rem; color: var(--text-muted); } .article em { font-style: normal; font-size: .78rem; font-weight: 700; } .article button { flex: none; width: 2.1rem; height: 2.1rem; border-radius: 50%; } .article .plus { background: var(--or); color: var(--sur-or); font-size: 1.1rem; font-weight: 700; } .article .x { color: var(--text-muted); font-size: .75rem; }
 
 /* ---------- Chantiers ---------- */
@@ -190,7 +192,7 @@ html body .kx-pipe-fiche.comptable .resultat { display: flex; flex-direction: co
 @media (max-width: 700px) { .kx-rapide { display: grid; grid-template-columns: 1fr 1fr; } .kx-rapide > * { justify-content: center; } }
 .interne .par-unite { grid-column: 1 / -1; margin: 0; } .interne .par-unite[hidden] { display: none; }
 
-[data-form=services] { scroll-margin-top: 6rem; }
+:is([data-form=services], [data-form=conditions], [data-form=soumissions]) { scroll-margin-top: 6rem; }
 
 /* ---------- Chantier : où en est-on, et quoi faire ensuite ---------- */
 .etape-suite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .9rem 1.4rem; margin: 1rem 0; padding: 1.15rem 1.35rem; border-radius: 1.5rem; background: var(--bg-card); border: 1px solid var(--border-strong); } .etape-suite h3 { margin: 0; font-size: 1.15rem; font-weight: 600; } .etape-suite p { margin: .15rem 0 0; font-size: .86rem; color: var(--text-muted); }

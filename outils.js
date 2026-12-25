@@ -101,10 +101,12 @@ export function dire(message, type = 'success') {
 }
 
 // Un refus de la base s'explique ; rien n'est annoncé comme enregistré avant sa réponse
+// La base a répondu, mais refuse une valeur : ce n'est pas la connexion
+const REFUSEES = ['23514', '23502', '22003', '22P02', '22007', '22008'];
 export async function essayer(quoi, texte = 'Rien n’a été enregistré. Vérifiez votre connexion et réessayez.') {
   try { await quoi(); return true; } catch (x) {
     console.error(x);
-    dire(x?.code === '42501' ? 'Votre accès ne permet pas cette action.' : x?.code === 'P0001' ? x.message : texte, 'error');
+    dire(x?.code === '42501' ? 'Votre accès ne permet pas cette action.' : x?.code === 'P0001' ? x.message : REFUSEES.includes(x?.code) ? 'Rien n’a été enregistré : un nombre ou une date n’est pas accepté. Vérifiez vos champs, puis réessayez.' : texte, 'error');
     return false;
   }
 }

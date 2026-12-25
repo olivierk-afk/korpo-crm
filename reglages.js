@@ -4,14 +4,14 @@ import { $, e, dire, essayer, confirmer, peindre, image, imageEnTexte, choix, on
 import { S, garderReglages, avecProduction, demandeDepot } from './donnees.js';
 import { servicesValides } from './pipeline.js';
 import { METIERS, departMetier } from './metiers.js';
-import { etapesDepart, compteNeuf } from './depart.js';
+import { compteNeuf, noterEtape, pretePourVendre } from './depart.js';
 import { servicesHtml, lireServices, demarrerServices } from './services.js';
 export { finirMeta } from './services.js';
 export { finirQb } from './quickbooks.js';
 
 export const tables = ['reglages'], fixe = true; // jamais redessiné tout seul : la saisie resterait en plan
 const zone = $('p-reglages');
-let viser = false;
+let viser = null; // la carte à montrer en arrivant : [onglet, formulaire]
 // Quatre onglets : tout reste dans la page, un seul groupe se montre
 const ONGLETS = [['entreprise', 'Entreprise'], ['soumissions', 'Soumissions'], ['argent', 'Argent'], ['services', 'Services branchés']];
 let outils = {}, services = null, onglet = 'entreprise';
@@ -62,11 +62,13 @@ export function dessiner() {
     ${volet('argent', `<form class="ui-card champs" data-form="objectifs"><h2 class="ui-title">Objectifs${prod ? ' et frais' : ''}</h2>${champ('objectif_ventes', 'Objectif de ventes par mois ($)', nombre(r.objectif_ventes) || '', 'number')}${prod ? `${champ('frais_generaux', 'Frais généraux par mois ($)', nombre(r.frais_generaux) || '', 'number', 'Ce que vous payez même sans chantier : loyer, camions, assurances, bureau, téléphone, publicité, votre salaire.')}<div class="rang-champs">${champ('marge_cible', 'Marge brute visée (%)', nombre(r.marge_cible) || '', 'number')}${champ('commission', 'Commission de vente (%)', nombre(r.commission) || '', 'number')}</div><p class="aide" data-part></p>` : ''}${bouton}</form>`, prod ? `<form class="ui-card champs" data-form="conditions"><h2 class="ui-title">Facturation et heures</h2><div class="rang-champs">${champ('no_tps', 'N° de TPS', r.no_tps)}${champ('no_tvq', 'N° de TVQ', r.no_tvq)}</div><label class="case"><input type="checkbox" name="avec_depot"${demandeDepot(r) ? ' checked' : ''}> Je demande un dépôt à la signature</label><label data-pct-depot${demandeDepot(r) ? '' : ' hidden'}>Dépôt (% du total)<input name="depot" type="number" min="0" max="100" step="any" inputmode="decimal" value="${nombre(r.depot ?? 15) || 15}"><small>Proposé sur chaque nouvelle soumission. Vous pouvez le changer pour un client.</small></label>${champ('delai_paiement', 'Délai de paiement (jours)', r.delai_paiement ?? 30, 'number')}<div class="rang-champs">${champ('retenue', 'Retenue sur les factures (%)', nombre(r.retenue) || '', 'number', 'Seulement si vos contrats en prévoient une.')}${champ('charges', 'Charges de l’employeur (%)', nombre(r.charges) || '', 'number', 'Proposées pour chaque nouvel employé. À valider avec votre comptable.')}</div>${champ('heures_semaine', 'Signaler au-delà de (heures par semaine)', nombre(r.heures_semaine) || 40, 'number')}<label>Comment vous payer<textarea name="paiement_texte" rows="2" maxlength="500" placeholder="Virement à…, chèque au nom de…">${e(r.paiement_texte || '')}</textarea></label>${bouton}</form>` : '')}
     ${volet('services', servicesHtml())}`);
   apercu(); part(); lireServices(zone);
-  if (viser) { viser = false; zone.querySelector('[data-form=services]').scrollIntoView({ block: 'start' }); }
+  if (viser) { const f = zone.querySelector(`[data-form=${viser[1]}]`); viser = null; f.scrollIntoView({ block: 'start' }); }
 }
 // Après « Enregistrer » : dire ce qui manque et, dans un compte neuf, mener à l'étape suivante du guide
-function suite(nom, f, b) {
-  const c = S.compagnie, neuf = compteNeuf() && etapesDepart().some((x) => !x[0]);
+const ETAPES = { conditions: 'facturation', soumissions: 'textes' };
+async function suite(nom, f, b, neuf) {
+  const c = S.compagnie;
+  if (neuf && ETAPES[nom]) await essayer(() => noterEtape(ETAPES[nom]));
   if (nom === 'services') dessiner();
   if (neuf && nom === 'compagnie') {
     const manque = [['adresse', 'l’adresse'], ['telephone', 'le téléphone']].filter(([k]) => !c[k]);
@@ -74,7 +76,7 @@ function suite(nom, f, b) {
     if (!(S.reglages.services || []).length) { dire('Enregistré. Choisissez maintenant vos services.'); return zone.querySelector('[data-form=services]').scrollIntoView({ block: 'start' }); }
   }
   if (neuf && nom === 'services' && !(S.reglages.services || []).length) { dire('Aucun service pour le moment. Partez d’une liste déjà prête ou ajoutez le vôtre.', 'error'); return $('metier-depart').focus(); }
-  if (neuf && ['compagnie', 'services'].includes(nom)) { dire('Enregistré. Voici la prochaine étape.'); return outils.aller('p-tableau'); }
+  if (neuf && ['compagnie', 'services', 'conditions', 'soumissions'].includes(nom)) { dire(pretePourVendre() ? 'Votre entreprise est prête. Place à votre première vente.' : 'Enregistré. Voici la prochaine étape.'); return outils.aller('p-tableau'); }
   dire('Réglages enregistrés.');
   if (!b.isConnected) return;
   const texte = b.dataset.texte ||= b.textContent;
@@ -117,8 +119,8 @@ const envois = {
     outils.habiller();
   }
 };
-// « offerts » : la carte des services, plus bas dans le premier onglet
-export function ouvrir(id) { services = null; viser = id === 'offerts'; if (viser) onglet = 'entreprise'; else if (ONGLETS.some(([c]) => c === id)) onglet = id; }
+const CARTES = { offerts: ['entreprise', 'services'], facturation: ['argent', 'conditions'], textes: ['soumissions', 'soumissions'] };
+export function ouvrir(id) { services = null; viser = CARTES[id] || null; if (viser) [onglet] = viser; else if (ONGLETS.some(([c]) => c === id)) onglet = id; }
 export function demarrer(fournis) {
   outils = fournis;
   demarrerServices(fournis, zone);
@@ -161,9 +163,11 @@ export function demarrer(fournis) {
     ev.preventDefault();
     const nom = ev.target.dataset.form, b = ev.target.querySelector('[type=submit]');
     b.disabled = true;
+    // Lu avant d'enregistrer : la dernière étape doit, elle aussi, ramener au guide
+    const neuf = compteNeuf() && !pretePourVendre();
     let garde;
     const ok = await essayer(async () => { garde = await envois[nom](new FormData(ev.target)); });
     b.disabled = false;
-    if (ok && garde !== false) suite(nom, ev.target, b);
+    if (ok && garde !== false) await suite(nom, ev.target, b, neuf);
   });
 }

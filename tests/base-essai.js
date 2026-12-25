@@ -83,6 +83,22 @@ export function baseEssai(genre) {
   // ---------- Règles de la vraie base, imitées pour les essais ----------
   const etat = { connecte: genre !== 'essai', panne: false, oublie: false, journal: [], courriels: [], courrielPanne: false, televerses: new Map(), tables: T, reglages, compagnie, get etapes() { return etapes; }, get preferences() { return preferences; } };
   const refus = (code, message) => Object.assign(new Error(message), { code }), ecrire = (t) => { if (etat.panne || etat.sansReseau) throw new Error('Panne simulée'); etat.journal.push(t); };
+  // Les mêmes limites que la vraie base (« check » des tables crm_*) : un essai ne doit pas accepter ce qu'elle refuse
+  const min0 = (...l) => l.map((c) => [c, (v) => Number(v) >= 0]), pct = (...l) => l.map((c) => [c, (v) => Number(v) >= 0 && Number(v) <= 100]), plein = (c, n = Infinity) => [c, (v) => String(v).trim().length >= 1 && String(v).trim().length <= n], heure = (c) => [c, (v) => v === '' || /^[0-2]\d:[0-5]\d$/.test(v)], parmi = (c, ...l) => [c, (v) => l.includes(v)];
+  const LIMITES = {
+    soumissions: [['jours', (v) => Number(v) > 0], ...min0('rabais'), ...pct('depot_pct'), parmi('statut', 'brouillon', 'envoyee', 'ouverte', 'lue', 'acceptee', 'vendue', 'refusee', 'annulee')],
+    articles: [plein('nom'), ...min0('prix', 'quantite', 'cout', 'heures')], affectations: [heure('heure_debut'), heure('heure_fin')], leads: [plein('entreprise', 160), ...min0('valeur', 'mensuel'), heure('relance_heure')],
+    budgets: [...min0('autre', 'contrat', 'equipement', 'heures', 'main_oeuvre', 'materiaux', 'permis', 'sous_traitance'), ...pct('commission', 'retenue')], chantiers: [...pct('avancement'), parmi('statut', 'a_planifier', 'planifie', 'en_cours', 'en_pause', 'termine', 'annule')],
+    depenses: [...min0('montant'), parmi('categorie', 'materiaux', 'sous_traitance', 'equipement', 'permis', 'autre')], employes: [plein('nom', 160), ['courriel', (v) => v === String(v).trim().toLowerCase()]], equipes: [plein('nom', 60), ['couleur', (v) => /^#[0-9a-f]{6}$/i.test(v)]],
+    extras: [plein('titre'), ...min0('heures', 'main_oeuvre', 'materiaux'), parmi('statut', 'propose', 'accepte', 'refuse')], factures: [...pct('retenue_pct'), parmi('statut', 'brouillon', 'envoyee', 'annulee'), parmi('type', 'depot', 'progressive', 'finale', 'retenue')],
+    heures: [plein('genre', 30), ['majoration', (v) => [1, 1.5, 2].includes(Number(v))], ['pause', (v) => Number(v) >= 0 && Number(v) <= 600]], paiements: [['montant', (v) => Number(v) > 0]], taux: [...min0('taux'), ['charges', (v) => Number(v) >= 0 && Number(v) <= 200]],
+    reglages: [...pct('depot', 'retenue', 'commission', 'marge_cible'), ...min0('frais_generaux', 'objectif_ventes'), ['charges', (v) => Number(v) >= 0 && Number(v) <= 200], ['heures_semaine', (v) => Number(v) >= 0 && Number(v) <= 168], ['delai_paiement', (v) => Number(v) >= 0 && Number(v) <= 365], ['conditions', (v) => v.length <= 6000], ['avis_lien', (v) => v === '' || /^https:\/\//.test(v)]],
+    compagnies: [plein('nom'), ['couleur', (v) => /^#[0-9a-f]{6}$/i.test(v)], ['accent', (v) => /^#[0-9a-f]{6}$/i.test(v)]]
+  };
+  const limites = (t, x) => {
+    for (const [c, ok] of LIMITES[t] || []) if (x[c] !== undefined && x[c] !== null && !ok(x[c])) throw refus('23514', `new row for relation "crm_${t}" violates check constraint "crm_${t}_${c}_check"`);
+    if (['heures', 'affectations'].includes(t) && x.debut && x.fin && x.fin < x.debut) throw refus('23514', `"crm_${t}_check"`);
+  };
   const role = () => T.membres.find((m) => m.courriel === courriel)?.role, BUREAU = ['leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'membres', 'suivis', 'quickbooks'];
   const permis = (t) => { if (['liens', 'essais'].includes(t) || (role() === 'equipe' && BUREAU.includes(t))) throw refus('42501', 'refusé'); };
   const visible = (t, x) => {
@@ -201,12 +217,12 @@ export function baseEssai(genre) {
   etat.relances = async (quand) => (await traiter({ action: 'relances' }, { db, courriel: poster, membre: null, cron: true, maintenant: () => new Date(quand), site: 'https://exemple.test' })).corps;
   const base = {
     session: async () => { if (etat.sansReseau) throw new Error('Failed to fetch'); return (etat.connecte ? { user: { email: courriel } } : null); }, connecter: async (_c, m) => { if (m !== 'essai') throw new Error('refus'); etat.connecte = true; }, deconnecter: async () => { etat.connecte = false; },
-    motDePasseOublie: async () => { etat.oublie = true; }, changerMotDePasse: async () => {}, surRecuperation: () => {}, compagnies: async () => [copie(compagnie)], garderCompagnie: async (_id, c) => { ecrire('compagnies'); return copie(Object.assign(compagnie, c)); },
+    motDePasseOublie: async () => { etat.oublie = true; }, changerMotDePasse: async () => {}, surRecuperation: () => {}, compagnies: async () => [copie(compagnie)], garderCompagnie: async (_id, c) => { ecrire('compagnies'); return copie((limites('compagnies', c), Object.assign(compagnie, c))); },
     profil: async () => { const m = T.membres.find((x) => x.courriel === courriel); return { nom: m.nom, courriel, role: m.role }; },
     // Comme les règles de la base : un employé voit ses heures et ses dépenses, un chef celles de son équipe, et qui est au travail en ce moment
     lire: async (t, _c, f = {}) => { permis(t); return copie(T[t].filter((x) => visible(t, x) && (!f.champ || String(x[f.champ]) >= f.depuis) && (!f.egal || x[f.egal[0]] === f.egal[1]))); },
     garder: async (t, x) => {
-      permis(t); ecrire(t);
+      permis(t); ecrire(t); limites(t, x);
       if ((t === 'suivis' && x.type !== 'repondu') || t === 'quickbooks') throw refus('42501', 'refusé'); // les autres suivis viennent du serveur
       if (x.id && T[t].some((y) => y.id === x.id)) { const l = T[t].find((y) => y.id === x.id); return copie(Object.assign(l, copie(x))); }
       if (x.numero && T[t].some((y) => y.numero === x.numero)) throw refus('23505', 'numéro pris');
@@ -214,15 +230,15 @@ export function baseEssai(genre) {
       return copie(mettre(t, { ...DEFAUTS[t]?.(), ...copie(x) }));
     },
     inserer: async (t, x) => { if (T[t].some((y) => y.id === x.id)) return null; return base.garder(t, x); },
-    insererTous: async (t, lignes) => { permis(t); ecrire(t); etat.lots = (etat.lots || 0) + 1; if (etat.coupureAuLot === etat.lots) throw new Error('Failed to fetch'); for (const x of lignes) if (!T[t].some((y) => y.id === x.id)) mettre(t, { ...DEFAUTS[t]?.(), ...copie(x) }); },
+    insererTous: async (t, lignes) => { permis(t); ecrire(t); etat.lots = (etat.lots || 0) + 1; if (etat.coupureAuLot === etat.lots) throw new Error('Failed to fetch'); for (const x of lignes) limites(t, x); for (const x of lignes) if (!T[t].some((y) => y.id === x.id)) mettre(t, { ...DEFAUTS[t]?.(), ...copie(x) }); },
     retirerTous: async (t, ids) => { permis(t); ecrire(t); T[t].splice(0, T[t].length, ...T[t].filter((x) => !ids.includes(x.id))); },
-    garderTous: async (t, ids, champs) => { permis(t); ecrire(t); return copie(T[t].filter((x) => ids.includes(x.id)).map((x) => Object.assign(x, champs))); },
+    garderTous: async (t, ids, champs) => { permis(t); ecrire(t); limites(t, champs); return copie(T[t].filter((x) => ids.includes(x.id)).map((x) => Object.assign(x, champs))); },
     retirer: async (t, i) => { permis(t); ecrire(t); const k = T[t].findIndex((x) => x.id === i); if (k < 0) throw new Error('absent'); T[t].splice(k, 1); },
-    modifierSi: async (t, i, champs, lu) => { ecrire(t); const l = T[t].find((x) => x.id === i); if (!l || l.maj_le !== lu) return false; Object.assign(l, copie(champs)); return true; },
+    modifierSi: async (t, i, champs, lu) => { ecrire(t); limites(t, champs); const l = T[t].find((x) => x.id === i); if (!l || l.maj_le !== lu) return false; Object.assign(l, copie(champs)); return true; },
     etapes: async () => copie(etapes), garderEtape: async (x) => { ecrire('etapes'); etapes = [...etapes.filter((y) => y.etape !== x.etape), copie(x)]; }, retirerEtape: async (_c, e) => { etapes = etapes.filter((y) => y.etape !== e); },
-    reglages: async () => { const r = copie(reglages); if (role() === 'equipe') return { services: r.services, heures_semaine: r.heures_semaine, conges: r.conges }; return r; }, garderReglages: async (r) => { ecrire('reglages'); Object.assign(reglages, copie(r)); },
+    reglages: async () => { const r = copie(reglages); if (role() === 'equipe') return { services: r.services, heures_semaine: r.heures_semaine, conges: r.conges }; return r; }, garderReglages: async (r) => { ecrire('reglages'); limites('reglages', r); Object.assign(reglages, copie(r)); },
     preferences: async () => copie(preferences), garderPreferences: async (p) => { ecrire('preferences'); preferences = copie(p); return copie(p); },
-    enregistrerArticle: async (x) => { ecrire('articles'); const l = T.articles.find((y) => y.nom === x.nom); return copie(l ? Object.assign(l, x) : mettre('articles', x)); },
+    enregistrerArticle: async (x) => { ecrire('articles'); limites('articles', x); const l = T.articles.find((y) => y.nom === x.nom); return copie(l ? Object.assign(l, x) : mettre('articles', x)); },
     televerser: async (chemin, blob) => { ecrire('fichiers'); etat.televerses.set(chemin, blob); }, lienFichier: async (chemin) => URL.createObjectURL(etat.televerses.get(chemin)), retirerFichier: async (chemin) => { etat.televerses.delete(chemin); },
     appelClient: async (corps) => { etat.journal.push(`client:${corps.action}`); const r = copie((await traiter(copie(corps), { ...deps(), membre: etat.connecte ? courriel : null })).corps); if (r.lien) etat.dernierLien = r.lien; return r; },
     chercherAdresse: async (q) => [{ nom: `${q} (adresse d’essai)`, lat: 45.52, lng: -73.45 }],
