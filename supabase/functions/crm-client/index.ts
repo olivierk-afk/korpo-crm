@@ -5,7 +5,8 @@
 // Secrets facultatifs ; sans eux, le service reste éteint :
 //   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRETS (séparés par une virgule), STRIPE_PRIX_CRM
 //   META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN
-//   CRM_CHIFFRE (longue phrase au hasard, à ne plus changer) : suffit pour brancher les lignes téléphoniques des entreprises
+//   CRM_CHIFFRE (longue phrase au hasard, à ne plus changer) : suffit pour brancher les lignes téléphoniques et les comptes Zum Rails des entreprises
+//   ZUM_ESSAI=oui pour le bac à sable de Zum Rails
 //   INTUIT_CLIENT_ID, INTUIT_CLIENT_SECRET, avec CRM_CHIFFRE · INTUIT_ESSAI=oui pour leur bac à sable
 // Les inscriptions sont ouvertes ; CRM_INSCRIPTIONS=non les ferme. CRM_CONDITIONS_URL remplace la page des conditions.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -73,6 +74,13 @@ const telephonie = {
     if (!res.ok) throw Object.assign(new Error(`Crochet ${res.status}`), { statut: res.status });
   },
 };
+// Zum Rails : demandes de fonds Interac, avec le compte de l'entreprise
+const interac = async (methode: string, chemin: string, corps?: any, plus: any = {}) => {
+  const res = await fetch(`https://api-${env("ZUM_ESSAI") === "oui" ? "sandbox" : "app"}.zumrails.com/api/${chemin}`, { method: methode, headers: { Accept: "application/json", ...(corps ? { "Content-Type": "application/json" } : {}), ...(plus.jeton ? { Authorization: `Bearer ${plus.jeton}` } : {}), ...(plus.cle ? { "idempotency-key": plus.cle } : {}) }, body: corps ? JSON.stringify(corps) : undefined, signal: AbortSignal.timeout(20000) });
+  const r = await res.json().catch(() => ({})), statut = res.ok && r?.isError ? Number(r.statusCode) || 400 : res.status;
+  if (res.ok && !r?.isError) return r?.result;
+  throw Object.assign(new Error(`Zum Rails ${statut} ${String(r?.message || "").slice(0, 200)}`), { statut });
+};
 const META = "v27.0";
 const meta = env("META_APP_ID") && env("META_APP_SECRET") && ((methode: string, chemin: string, p: any) => {
   const { access_token, ...reste } = p, entetes: Record<string, string> = access_token ? { Authorization: `Bearer ${access_token}` } : {}, q = champs(reste);
@@ -135,7 +143,7 @@ Deno.serve(async (req: Request) => {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
-    stripe, telephonie, meta, intuit, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
+    stripe, telephonie, meta, intuit, interac, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },

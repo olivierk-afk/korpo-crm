@@ -5,6 +5,7 @@ import { nombre, cent, argentCents, etatFacture } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { METIERS, departMetier } from '../../../metiers.js';
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer } from './commun.js';
+import { ACTIONS_INTERAC, etatInterac, interacRecu, preparerFinale } from './interac.js';
 import { ACTIONS_LIGNE, envoyerTexto, etatLigne, ligneRecue, textoAuto } from './lignes.js';
 import { ACTIONS_QB, etatQuickBooks, synchroniser } from './quickbooks.js';
 export { abonne, signer, textoAuto };
@@ -21,11 +22,12 @@ const pageMeta = async (x, b, p) => {
 export const ACTIONS = {
   ...ACTIONS_QB,
   ...ACTIONS_LIGNE,
+  ...ACTIONS_INTERAC,
   branchements: async (x, corps) => {
     const { c } = await membreDe(x, corps.compagnie), l = await x.db.tous('branchements', { compagnie_id: c.id }), g = (genre) => l.find((y) => y.genre === genre), { deps } = x;
     return x.bien({
       stripe: { offert: Boolean(deps.stripe), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
-      meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')),
+      meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), interac: etatInterac(x, g('interac')),
       abonnement: { etat: c.abonnement || 'offert', fin: c.essai_fin || null, offert: Boolean(deps.stripe && deps.config?.prix), gerable: Boolean(c.stripe_client) }
     });
   },
@@ -207,6 +209,7 @@ async function evenementStripe(x, ev) {
     try { await db.inserer('paiements', { compagnie_id: f.compagnie_id, facture_id: f.id, montant, le: x.auj, moyen: 'Carte', note: 'Payé en ligne', reference }); } catch (err) { if (err?.code === '23505') return; throw err; }
     const c = await db.un('compagnies', { id: f.compagnie_id });
     await x.essayer(() => db.inserer('suivis', { compagnie_id: c.id, genre: 'facture', cible: f.id, type: 'paiement', texte: argentCents(montant), par: f.client?.nom || 'Client', le: x.le }));
+    if (f.type === 'depot') await x.essayer(() => preparerFinale(x, c, f.chantier_id));
     await x.plusTard(() => synchroniser(x, c, f.id));
     await x.prevenir(c, `Paiement reçu : ${argentCents(montant)}`, `${f.client?.nom || 'Votre client'} vient de payer ${argentCents(montant)} en ligne pour la facture n° ${f.numero}.`, `/#/factures/${f.id}`);
     return;
@@ -243,6 +246,7 @@ export async function recevoir(x, req) {
     return rep(200, 'ok');
   }
   if (req.canal === 'ligne') return ligneRecue(x, req);
+  if (req.canal === 'interac') return interacRecu(x, req);
   if (req.canal === 'meta') {
     if (req.methode === 'GET') return secrets.meta_verif && q.get('hub.mode') === 'subscribe' && pareil(q.get('hub.verify_token'), secrets.meta_verif) ? rep(200, String(q.get('hub.challenge') || '').replace(/[^\w-]/g, '')) : rep(403);
     if (!secrets.meta || !pareil(String(req.entetes('x-hub-signature-256') || '').replace(/^sha256=/, ''), await signer(secrets.meta, req.brut))) return rep(403, 'signature');

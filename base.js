@@ -43,6 +43,9 @@ export function baseSupabase() {
     garder: async (t, { id, ...champs }) => ok(await (id ? table(t).update(champs).eq('id', id).select().single() : table(t).insert(champs).select().single())),
     // Numéro choisi par l'appareil : renvoyée après une coupure, la même ligne n'est jamais doublée
     inserer: async (t, ligne) => { const { data, error } = await table(t).insert(ligne).select().single(); if (error?.code === '23505' && /_pkey/.test(error.message)) return null; if (error) throw error; return data; },
+    // Une liste entière : ce qui est déjà arrivé avant une coupure est laissé tel quel
+    insererTous: async (t, lignes) => { ok(await table(t).upsert(lignes, { onConflict: 'id', ignoreDuplicates: true })); },
+    retirerTous: async (t, ids) => { ok(await table(t).delete().in('id', ids)); },
     garderTous: async (t, ids, champs) => ok(await table(t).update(champs).in('id', ids).select()),
     retirer: async (t, id) => { if (!ok(await table(t).delete().eq('id', id).select('id')).length) throw new Error('Rien n’a été supprimé'); },
     // Vrai seulement si la ligne n'a pas changé depuis sa lecture

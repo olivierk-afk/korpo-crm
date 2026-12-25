@@ -1,6 +1,6 @@
 // Ce qui demande une action, du plus pressant au moins pressant.
-import { ymd, plusJours, ecartJours, dateCourte, argent, argentCents, heuresDe, heureTexte, travaille, totauxSoumission, totauxFacture, somme, jourVente } from './calcul.js';
-import { S, avecProduction, chantierDe, employeDe, equipeDe, nomChantier, bilan, presents } from './donnees.js';
+import { ymd, plusJours, ecartJours, dateCourte, argent, argentCents, heuresDe, heureTexte, travaille, totauxSoumission, totauxFacture, somme, jourVente, ancienClient } from './calcul.js';
+import { S, avecProduction, chantierDe, employeDe, equipeDe, nomChantier, bilan, presents, provisoire } from './donnees.js';
 import { aFaireLead, activiteDe } from './pipeline.js';
 import { comptes } from './factures.js';
 import { aRelancer, ilYA, questionOuverte, suivisDe } from './envois.js';
@@ -28,7 +28,7 @@ export function alertes(maintenant = new Date()) {
     if (x.statut === 'brouillon' && ecartJours(ymd(new Date(x.cree_le)), auj) >= 2) ajouter(45, 'fichier', `Soumission n° ${x.numero} · ${nom}`, 'Préparée, pas encore envoyée', ['soumission', x.id]);
     if (avecProduction() && ['acceptee', 'vendue'].includes(x.statut) && !S.chantiers.some((c) => c.soumission_id === x.id)) ajouter(75, 'casque', `Soumission n° ${x.numero} vendue`, `${nom} : planifiez le chantier`, ['vente', x.id]);
   }
-  if (avecProduction()) for (const x of S.leads) if (x.etape === 'service' && ecartJours(jourVente(x), auj) <= 14 && !S.chantiers.some((c) => c.lead_id === x.id) && !S.soumissions.some((y) => y.lead_id === x.id && ['acceptee', 'vendue'].includes(y.statut))) ajouter(74, 'casque', `${x.entreprise} : gagné`, 'Planifiez son chantier', ['gagne', x.id]);
+  if (avecProduction()) for (const x of S.leads) if (x.etape === 'service' && !ancienClient(x) && ecartJours(jourVente(x), auj) <= 14 && !S.chantiers.some((c) => c.lead_id === x.id) && !S.soumissions.some((y) => y.lead_id === x.id && ['acceptee', 'vendue'].includes(y.statut))) ajouter(74, 'casque', `${x.entreprise} : gagné`, 'Planifiez son chantier', ['gagne', x.id]);
   if (!avecProduction()) return l.sort((a, b) => b.poids - a.poids);
   for (const h of S.heures) if (!h.fin && heuresDe(h, +maintenant) > 14) ajouter(85, 'horloge', `Pointage oublié : ${employeDe(h.employe_id)?.nom || ''}`, `Ouvert depuis le ${dateCourte(ymd(new Date(h.debut)))}`, ['p-heures']);
   const heure = maintenant.getHours() + maintenant.getMinutes() / 60;
@@ -42,7 +42,7 @@ export function alertes(maintenant = new Date()) {
   for (const x of S.extras) if (x.statut === 'propose' && chantierDe(x.chantier_id) && chantierDe(x.chantier_id).statut !== 'annule') ajouter(55, 'plus', `Extra à faire approuver : ${x.titre}`, `${nomChantier(chantierDe(x.chantier_id))} · ${argent(x.montant)}`, ['chantier', x.chantier_id]);
   const a = comptes();
   for (const x of a.dues) if (x.retard) ajouter(x.retard > 30 ? 88 : 78, 'dollar', `Facture n° ${x.f.numero} en retard de ${x.retard} j`, `${x.f.client?.nom || ''} : ${argentCents(x.solde)}`, ['facture', x.f.id]);
-  const brouillons = S.factures.filter((f) => f.statut === 'brouillon');
+  const brouillons = S.factures.filter((f) => f.statut === 'brouillon' && !provisoire(f));
   if (brouillons.length) ajouter(48, 'dollar', `${s(brouillons.length, 'facture')} à envoyer`, argentCents(somme(brouillons, (f) => totauxFacture(f).total)), ['p-factures']);
   for (const x of new Map(refusQb().map((y) => [y.facture_id, y])).values()) { const f = S.factures.find((y) => y.id === x.facture_id); if (f) ajouter(64, 'lien', `QuickBooks a refusé : facture n° ${f.numero}`, x.erreur, ['facture', f.id]); }
   if (S.branchements?.quickbooks?.probleme) ajouter(66, 'lien', 'QuickBooks', S.branchements.quickbooks.message, ['p-reglages', 'services']);

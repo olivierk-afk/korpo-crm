@@ -6,7 +6,7 @@ import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, av
 import { sousTraitant } from './equipe.js';
 import { aRelancer, blocSuivi, envoyer, lien, questionOuverte, resumeSuivi } from './envois.js';
 
-export const tables = ['soumissions', 'suivis', 'articles', 'leads', 'equipes', 'employes', 'taux', 'chantiers'];
+export const tables = ['soumissions', 'suivis', 'articles', 'leads', 'equipes', 'employes', 'taux', 'chantiers', 'factures', 'paiements'];
 // s : la copie en cours ; lue : la version de la base dont elle vient ; cochees : options essayées dans l'aperçu
 let outils = {}, s = null, lue = '', cochees = [], modifie = false, vue = 'editeur', depart = {}, filtre = 'toutes', recherche = '';
 const zone = $('p-soumissions');
@@ -182,14 +182,14 @@ function dessinerCoutant(t, c, rang) {
 }
 const bouton = (id, texte, classe = 'ui-btn-outline') => `<button type="button" class="ui-btn ${classe}" data-action="${id}">${texte}</button>`;
 function dessinerTete() {
-  const lie = chantierLie(), or = 'ui-btn-primary';
+  const lie = chantierLie(), or = 'ui-btn-primary', depot = outils.depotAttendu(s) > 0;
   const principal = !fige() ? '<button type="button" class="ui-btn ui-btn-outline" id="enregistrer" data-action="enregistrer"></button>' + bouton('envoyer', 'Envoyer au client', or)
     : attend(s) ? (questionOuverte('soumission', s.id) ? bouton('repondre', 'Répondre', or) : bouton('relancer', 'Relancer', or))
-      : s.statut === 'refusee' ? bouton('brouillon', 'Modifier et renvoyer', or) : decidee(s) && avecProduction() ? (lie ? bouton('chantier', 'Ouvrir le chantier', or) : bouton('creer-chantier', 'Planifier le chantier', or)) : '';
+      : s.statut === 'refusee' ? bouton('brouillon', 'Modifier et renvoyer', or) : decidee(s) && avecProduction() ? (lie ? bouton('chantier', 'Ouvrir le chantier', depot ? undefined : or) : bouton('creer-chantier', 'Planifier le chantier', depot ? undefined : or)) + (depot ? bouton('depot', 'Demander le dépôt', or) : '') : '';
   $('soum-tete').innerHTML = `<button type="button" data-retour>← Soumissions</button><div><h2>${s.numero ? `Soumission n° ${e(s.numero)}` : 'Nouvelle soumission'}</h2><p>${e(s.client.nom || 'Client à inscrire')}</p></div>${pastille(s)}${principal}`;
   dessinerEnregistrer();
   $('soum-actions').innerHTML = [s.lead_id && leadDe(s.lead_id) && ['lead', 'Fiche du client'], ['imprimer', 'Imprimer ou PDF'], ...(!s.id ? [] : [
-    !fige() && ['lien', 'Obtenir un lien'], attend(s) && ['lien', 'Copier le lien du client'], !fige() && ['remise', 'Déjà remise au client'], (!fige() || attend(s)) && ['vendre', 'Le client a dit oui'],
+    (!fige() || attend(s)) && ['sur-place', 'Faire signer sur place'], !fige() && ['lien', 'Obtenir un lien'], attend(s) && ['lien', 'Copier le lien du client'], !fige() && ['remise', 'Déjà remise au client'], (!fige() || attend(s)) && ['vendre', 'Le client a dit oui'],
     (attend(s) || (s.statut === 'vendue' && !lie)) && ['brouillon', 'Remettre en préparation'], ['dupliquer', 'Dupliquer'], ['modele', 'Enregistrer comme modèle'], attend(s) && ['annuler', 'Annuler la soumission', 'ui-btn-ghost'], !fige() && ['retirer', 'Supprimer', 'ui-btn-ghost']])].filter(Boolean).map((b) => bouton(...b)).join('');
 }
 function dessinerEnregistrer() { const b = $('enregistrer'), neuf = modifie || !s.id; if (b) { b.disabled = !neuf; b.textContent = neuf ? 'Enregistrer' : 'Enregistré'; } }
@@ -259,6 +259,8 @@ const ACTIONS = {
   relancer: () => envoyer('soumission', s.id, 'relance'), repondre: () => envoyer('soumission', s.id, 'reponse'),
   lien: async () => { if (fige() || ((await pret()) && (await confirmer('Obtenir un lien ?', 'La soumission sera marquée comme envoyée : elle ne se modifie plus, à moins de la remettre en préparation.', 'Obtenir le lien')))) await essayer(() => lien('soumission', s.id)); },
   remise: async () => { if ((await pret()) && (await confirmer('Marquer comme envoyée ?', 'Pour une soumission remise en main propre ou envoyée autrement. Aucun courriel ne part.', 'Déjà remise au client')) && (await passer({ statut: 'envoyee', envoyee_le: new Date().toISOString() }, 'Soumission marquée comme envoyée.')) && s.lead_id) await outils.noterEnvoi(s.lead_id); },
+  'sur-place': async () => { if (totaux().net <= 0) return dire('Ajoutez au moins un article avec un prix.', 'error'); if ((fige() || (await pret())) && (await confirmer('Faire signer sur place ?', 'La soumission s’ouvre comme votre client la voit. Donnez-lui l’appareil : il lit, signe avec le doigt, puis vous le remet.', 'Ouvrir pour le client'))) await essayer(() => outils.signerSurPlace(s)); },
+  depot: () => outils.demanderDepot({ soumission: s }),
   vendre: async () => { if (await pret()) vendre(); },
   chantier: () => outils.ouvrirChantier(chantierLie().id), 'creer-chantier': () => essayer(() => outils.creerChantier(s)), lead: () => outils.ouvrir('lead', s.lead_id),
   brouillon: async () => { if (!attend(s) || (await confirmer('Remettre en préparation ?', 'Le client ne pourra plus l’accepter tant que vous ne l’aurez pas renvoyée.', 'Remettre en préparation'))) await passer({ statut: 'brouillon', options_choisies: null, vendue_le: null }, 'Soumission remise en préparation.'); },

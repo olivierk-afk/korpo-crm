@@ -13,7 +13,7 @@ export function baseEssai(genre) {
   let n = 0, hasard = 7;
   const id = (p) => `${p}-${++n}`, alea = () => { hasard = (hasard * 16807) % 2147483647; return hasard / 2147483647; };
   const demo = ['toiture', 'equipe'].includes(genre), courriel = genre === 'equipe' ? 'samuel@exemple.test' : 'a@exemple.test';
-  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'autres'].map((t) => [t, []]));
+  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'interac', 'autres'].map((t) => [t, []]));
   let etapes = [], preferences = null;
   const mettre = (t, x) => { const l = { id: x.id || id(t), compagnie_id: 'c1', ...x }; T[t].push(l); return l; };
   const compagnie = { id: 'c1', nom: 'Toitures Essai', couleur: '#26364a', accent: '#f2b04a', adresse: '1, rue Fictive, Longueuil', telephone: '450 555-0100', courriel: 'info@exemple.test', rbq: '0000-0000-00', production: true };
@@ -98,7 +98,7 @@ export function baseEssai(genre) {
     un: async (t, f) => copie(lignesDe(t).find((x) => colle(x, f)) || null), tous: async (t, f) => copie(lignesDe(t).filter((x) => colle(x, f))),
     maj: async (t, i, champs, f = {}) => { const l = lignesDe(t).find((x) => x.id === i && colle(x, f)); return l ? copie(Object.assign(l, copie(champs))) : null; },
     retirer: async (t, f) => { T[t] = T[t].filter((x) => !colle(x, f)); },
-    inserer: async (t, x) => { if (t === 'paiements' && x.reference && T.paiements.some((y) => y.reference === x.reference)) throw refus('23505', 'déjà inscrit'); return copie(mettre({ compagnies: 'autres', reglages: 'autres' }[t] || t, { ...DEFAUTS[t]?.(), ...copie(x) })); }, compter: async (cle, depuis) => T.essais.filter((x) => x.cle === cle && x.le >= depuis).length
+    inserer: async (t, x) => { if (t === 'paiements' && x.reference && T.paiements.some((y) => y.reference === x.reference)) throw refus('23505', 'déjà inscrit'); if (t === 'interac' && T.interac.some((y) => y.facture_id === x.facture_id && y.statut === 'attente')) throw refus('23505', 'une à la fois'); return copie(mettre({ compagnies: 'autres', reglages: 'autres' }[t] || t, { ...DEFAUTS[t]?.(), ...copie(x) })); }, compter: async (cle, depuis) => T.essais.filter((x) => x.cle === cle && x.le >= depuis).length
   };
   const poster = async (m) => { if (etat.courrielPanne) throw new Error('Panne du courriel simulée'); etat.courriels.push(m); return true; };
   // Faux Stripe, Twilio et Meta : allumés avec etat.services = true ; chaque appel est gardé dans etat.appels
@@ -156,9 +156,28 @@ export function baseEssai(genre) {
     justcall: async (methode, chemin, p, s) => { etat.appels.push({ nom: 'justcall', methode, chemin, p: copie(p ?? null) }); if (s.cle !== 'cle_jc' || s.jeton !== 'secret_jc') throw refusLigne(401); if (chemin === 'phone-numbers') return { status: 'success', data: [{ id: 7, justcall_number: '14505550166', justcall_line_name: 'Ventes', capabilities: { call: 'Yes', sms: 'Yes' } }] }; if (chemin === 'webhooks' && methode === 'POST') { const url_id = `u${++lignes.n}`; lignes.crochets.push({ ...p, url_id }); const v = (await etat.canal({ canal: 'ligne', query: new URL(p.webhook_url).searchParams, brut: JSON.stringify({ webhook_url: p.webhook_url, type: p.type }) })); if (v.statut !== 200) throw refusLigne(400); return { data: {} }; } if (chemin === 'webhooks') return { data: lignes.crochets.map((y) => ({ type: y.type, urls: [{ webhook_url: y.webhook_url, url_id: y.url_id }] })) }; if (methode === 'DELETE') { lignes.crochets = lignes.crochets.filter((y) => !chemin.endsWith(`/${y.url_id}`)); return {}; } return { data: { id: 1 } }; },
     crochet: async (u, p) => { etat.appels.push({ nom: 'crochet', u, p: copie(p) }); }
   };
+  // Zum Rails inventé : mêmes chemins et mêmes réponses que leur documentation
+  const zum = etat.zum = { transactions: {}, panne: '', n: 0 }, refusZum = (statut) => Object.assign(new Error(`Zum Rails ${statut}`), { statut });
+  const interac = async (methode, chemin, p, plus = {}) => {
+    etat.appels.push({ nom: 'interac', methode, chemin, p: copie(p ?? null), plus: copie(plus) });
+    if (chemin === 'authorize') { if (p.Username !== 'api_essai' || p.Password !== 'mdp_essai') throw refusZum(401); return { Token: 'jeton_zum' }; }
+    if (plus.jeton !== 'jeton_zum') throw refusZum(401);
+    if (chemin === 'wallet') return [{ Id: 'pf-us', Currency: 'USD' }, { Id: 'pf-ca', Type: 'Unified', Currency: 'CAD' }];
+    const id = chemin.split('/')[1];
+    if (methode === 'POST') {
+      if (zum.panne === 'refus') throw refusZum(400);
+      const deja = Object.values(zum.transactions).find((t) => t.cle === plus.cle);
+      const t = deja || (zum.transactions[`zt${++zum.n}`] = { Id: `zt${zum.n}`, Amount: p.Amount, TransactionStatus: 'InProgress', cle: plus.cle, p: copie(p) });
+      if (zum.panne === 'delai') throw new Error('délai dépassé');
+      return copie(t);
+    }
+    if (!zum.transactions[id]) throw refusZum(404);
+    if (methode === 'DELETE') { zum.transactions[id].TransactionStatus = 'Cancelled'; return {}; }
+    return copie(zum.transactions[id]);
+  };
   const deps = () => ({ db, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: '0.0.0.0', agent: 'essai', cron: false, membre: null,
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
-    ...(etat.services ? { stripe: faux('stripe', (c) => ({ id: 'acct_1', charges_enabled: true, url: `https://paiement.test/${c}` })), meta: faux('meta', () => ({ success: true })), intuit, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
+    ...(etat.services ? { stripe: faux('stripe', (c) => ({ id: 'acct_1', charges_enabled: true, url: `https://paiement.test/${c}` })), meta: faux('meta', () => ({ success: true })), intuit, interac, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
       config: { prix: 'price_1', inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', intuit_app: 'intuit_1' }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif' } } : {}) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;
@@ -179,6 +198,8 @@ export function baseEssai(genre) {
       return copie(mettre(t, { ...DEFAUTS[t]?.(), ...copie(x) }));
     },
     inserer: async (t, x) => { if (T[t].some((y) => y.id === x.id)) return null; return base.garder(t, x); },
+    insererTous: async (t, lignes) => { permis(t); ecrire(t); etat.lots = (etat.lots || 0) + 1; if (etat.coupureAuLot === etat.lots) throw new Error('Failed to fetch'); for (const x of lignes) if (!T[t].some((y) => y.id === x.id)) mettre(t, { ...DEFAUTS[t]?.(), ...copie(x) }); },
+    retirerTous: async (t, ids) => { permis(t); ecrire(t); T[t].splice(0, T[t].length, ...T[t].filter((x) => !ids.includes(x.id))); },
     garderTous: async (t, ids, champs) => { permis(t); ecrire(t); return copie(T[t].filter((x) => ids.includes(x.id)).map((x) => Object.assign(x, champs))); },
     retirer: async (t, i) => { permis(t); ecrire(t); const k = T[t].findIndex((x) => x.id === i); if (k < 0) throw new Error('absent'); T[t].splice(k, 1); },
     modifierSi: async (t, i, champs, lu) => { ecrire(t); const l = T[t].find((x) => x.id === i); if (!l || l.maj_le !== lu) return false; Object.assign(l, copie(champs)); return true; },

@@ -196,7 +196,9 @@ export async function suivreEquipes(...chantiers) {
 }
 // Un salaire ou une équipe a changé : seuls les chantiers pas encore commencés sont recalculés
 export const suivreSalaires = () => suivreEquipes(...S.chantiers.filter((c) => ['a_planifier', 'planifie'].includes(c.statut)));
-export const argentDe = (c, b = bilan(c)) => facturation(b.revenu, dans('factures', 'chantier_id', c.id), S.paiements);
+// La facture finale préparée dès le dépôt, pendant que les travaux continuent : elle ne compte pas encore comme facturée
+export const provisoire = (f, c = chantierDe(f.chantier_id)) => f.type === 'finale' && f.statut === 'brouillon' && Boolean(c) && (c.statut !== 'termine' || f.le < (c.fin_reelle || ''));
+export const argentDe = (c, b = bilan(c)) => facturation(b.revenu, dans('factures', 'chantier_id', c.id).filter((f) => !provisoire(f, c)), S.paiements);
 export const heuresTotales = (c) => dans('heures', 'chantier_id', c.id).reduce((t, h) => t + heuresDe(h), 0);
 
 // ---------- Étapes de la production ----------

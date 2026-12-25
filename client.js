@@ -8,6 +8,8 @@ import { $, appel, appeler, ecrire, habiller, fermer } from './public.js';
 // Au retour du paiement, la même fenêtre retrouve sa clé : elle n'est jamais confiée à Stripe
 const retour = new URLSearchParams(location.search).get('paye'), RANGE = 'cl_jeton';
 if (retour !== null && !location.hash) { const garde = sessionStorage.getItem(RANGE); if (garde) history.replaceState(null, '', `${location.pathname}?paye=${retour}#${garde}`); }
+// Signature sur place : le représentant prête son appareil, puis revient dans le CRM
+const place = /^[\w-]{1,64}$/.exec(new URLSearchParams(location.search).get('place') || '')?.[0], retourCrm = () => location.assign(`./#/soumissions/${place}`);
 const jeton = location.hash.slice(1), apercu = new URLSearchParams(location.search).has('apercu'), arrivee = Date.now();
 let D, cochees = [], surveille = false;
 
@@ -29,6 +31,7 @@ const CHANTIER = {
 function annonce() {
   const { genre, document: d, compagnie: c, echue, ouvert, chantier, etat, reglages: r } = D, payer = r.paiement_texte ? `<p class="cl-lignes">${e(r.paiement_texte)}</p>` : '<p>Appelez-nous pour convenir du paiement.</p>';
   if (genre === 'facture') return etat.solde > 0 ? carte('Montant à payer', `<p class="cl-gros">${argentCents(etat.solde)}</p>${d.echeance ? `<p>Payable au plus tard le ${dateEcrite(d.echeance)}.</p>` : ''}${retour === '1' ? '<p role="status"><b>Merci. Votre paiement est en cours de confirmation.</b> Cette page se met à jour toute seule.</p>' : etat.enLigne ? `${retour === '0' ? '<p>Le paiement a été annulé. Rien n’a été débité.</p>' : ''}<p class="no-print"><button type="button" class="cl-btn" data-action="payer"${apercu ? ' disabled' : ''}>Payer par carte</button></p><p class="cl-erreur no-print" role="alert" id="cl-payer"></p><details class="no-print"><summary>Payer autrement</summary>${payer}</details>` : payer}`, 'cl-fort') : carte('Facture payée', '<p>Merci. Cette facture est entièrement réglée.</p>');
+  if (accepte() && place) return carte('Merci, c’est signé.', '<p>Remettez l’appareil à votre représentant.</p><p class="no-print"><button type="button" class="cl-btn" data-action="crm">Continuer</button></p>', 'cl-fort');
   if (accepte()) {
     const depot = genre === 'soumission' ? montants().depot : 0;
     return carte(d.signature ? `Merci, c’est signé.` : 'Cette soumission est acceptée.', `${depot && !(chantier?.statut === 'termine') ? `<p>Dépôt à la signature</p><p class="cl-gros">${argentCents(depot)}</p>${payer}` : ''}<p>${chantier ? CHANTIER[chantier.statut]?.(chantier) || '' : genre === 'extra' ? 'Le changement est ajouté à votre contrat.' : 'Nous vous contactons pour fixer la date des travaux.'}</p>`, 'cl-fort');
@@ -46,7 +49,7 @@ function dessiner() {
   const { compagnie: c, ouvert, echue, genre } = D, signable = ouvert && !echue && genre !== 'facture';
   habiller(c);
   document.title = `${nom()} · ${c.nom}`;
-  document.querySelector('[data-action="imprimer"]').hidden = false;
+  document.querySelector('[data-action="imprimer"]').hidden = Boolean(place); document.querySelector('[data-action="crm"]').hidden = !place;
   $('cl-page').innerHTML = `<style>${styleDocument(c.couleur, c.accent, encre(c.couleur), encre(c.accent))}</style>${apercu ? '<p class="cl-apercu no-print">Aperçu : c’est ce que voit votre client. Votre visite n’est pas comptée et les boutons sont désactivés.</p>' : ''}
     ${annonce()}${documentHtml()}<i id="cl-fin"></i>${questions()}${signable ? '<p class="cl-rang no-print" style="justify-content:center;margin-top:18px"><button type="button" class="cl-lien" data-action="refuser">Refuser ce document</button></p>' : ''}`;
   if (apercu) for (const x of $('cl-page').querySelectorAll('form button, form textarea, [data-action="refuser"]')) x.disabled = true;
@@ -143,7 +146,7 @@ async function payer(bouton) {
   $('cl-payer').textContent = r.erreur;
   bouton.disabled = false;
 }
-const ACTIONS = { payer, imprimer: () => print(), signer: ouvrirSignature, refuser: () => { erreur($('cl-refuser'), ''); $('cl-refuser').showModal(); }, effacer, 'ecrire-nom': ecrireNom, fermer: (b) => b.closest('dialog').close() };
+const ACTIONS = { payer, crm: retourCrm, imprimer: () => print(), signer: ouvrirSignature, refuser: () => { erreur($('cl-refuser'), ''); $('cl-refuser').showModal(); }, effacer, 'ecrire-nom': ecrireNom, fermer: (b) => b.closest('dialog').close() };
 document.addEventListener('click', (ev) => { const b = ev.target.closest('[data-action]'); if (b) ACTIONS[b.dataset.action](b); });
 addEventListener('hashchange', () => location.reload());
 await relire();

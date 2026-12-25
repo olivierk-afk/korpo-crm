@@ -1,7 +1,7 @@
 // Pipeline : repris du portail Korpo (js/56-pipeline.js), un par entreprise cliente.
 // Valeur par colonne, prochaine activité sur chaque carte, barre d'étapes dans la
 // fiche, « Perdu » avec sa raison. Les données passent toutes par base.js.
-import { argent, argentCents, totauxSoumission, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead } from './calcul.js';
+import { argent, argentCents, totauxSoumission, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead, ancienClient } from './calcul.js';
 import { $, e, choix, champAdresse, dire as toast, essayer, ico, tel as chiffres } from './outils.js';
 import { S, relire, fichiers, avecProduction } from './donnees.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, traces, zoneEnvoi } from './envois.js';
@@ -66,6 +66,7 @@ function renommer(bouton) {
 }
 const ACTIVITES = ['Appel', 'Rencontre', 'Courriel', 'Relance'];
 const SOURCES = ['Publicité Meta', 'Publicité Google', 'Référence', 'Site web', 'Porte-à-porte', 'Appel direct', 'Autre'];
+const MAX_CARTES = 100; // au-delà, la recherche est plus utile qu'une longue colonne
 const INACTIF = 14; // jours sans modification avant de signaler la carte
 const jour = (d) => new Date(d).toLocaleDateString('fr-CA', { day: 'numeric', month: 'short' });
 const jours = (d) => Math.max(0, Math.floor((Date.now() - new Date(d || Date.now())) / 864e5));
@@ -81,7 +82,7 @@ let modele = null; // modèle de relance choisi sur la page
 // La prochaine activité : en retard, aujourd'hui, plus tard, ou aucune (à corriger)
 function activite(l) {
   if (l.etape === 'perdu') return ['aucune', l.perdu_raison || 'Raison non précisée'];
-  if (!l.relance_le) return l.etape === 'service' ? ['faite', 'Client en service'] : ['manque', 'Aucune activité prévue'];
+  if (!l.relance_le) return l.etape === 'service' ? ['faite', ancienClient(l) ? 'Ancien client' : 'Client en service'] : ['manque', 'Aucune activité prévue'];
   const aujourdhui = localYmd(new Date()), quoi = l.activite || 'Relance';
   if (l.relance_le < aujourdhui) return ['retard', `${quoi} en retard · ${jour(l.relance_le + 'T12:00:00')}`];
   if (l.relance_le === aujourdhui) return ['jour', `${quoi} aujourd’hui${heureDite(l.relance_heure)}`];
@@ -391,7 +392,7 @@ function page(l) {
   return `<div class="kx-pipe-entete">
       <button type="button" data-retour>← Clients</button>
       <div><h2>${e(l.entreprise)}</h2><p>Clients → ${e(nomEtape(l.etape))}${perdu ? ` · ${e(l.perdu_raison || 'raison non précisée')}` : ''}</p></div>
-      ${l.etape === 'service' ? `<strong class="gagne">Gagné</strong>${avecProduction() ? `<button type="button" class="ui-btn ui-btn-primary" data-chantier>${outils.chantierDuLead(l.id) ? 'Voir le chantier' : 'Planifier le chantier'}</button>` : ''}` : '<button type="button" class="gagne" data-gagne>Gagné</button>'}
+      ${l.etape === 'service' ? `<strong class="gagne">${ancienClient(l) ? 'Ancien client' : 'Gagné'}</strong>${avecProduction() && (!ancienClient(l) || outils.chantierDuLead(l.id)) ? `<button type="button" class="ui-btn ui-btn-primary" data-chantier>${outils.chantierDuLead(l.id) ? 'Voir le chantier' : 'Planifier le chantier'}</button>` : ''}` : '<button type="button" class="gagne" data-gagne>Gagné</button>'}
       ${perdu ? '' : '<button type="button" class="perdre" data-perdre>Perdu</button>'}
     </div>
     <nav class="kx-pipe-barre" aria-label="Étapes">${COLONNES.map(([c, n], i) => {
@@ -399,7 +400,7 @@ function page(l) {
       const dit = e(passe ? `${durees[c] ?? 0} j · ${n}` : n);
       return `<button type="button" data-aller="${c}" class="${!perdu && i <= rang ? 'faite' : ''}" title="${passe ? dit : `${e(n)} : pas encore passé par cette étape`}"${c === l.etape ? ' aria-current="step"' : ''}>${dit}</button>`;
     }).join('')}</nav>
-    <div class="kx-rapide">${tel ? `<a class="ui-btn ui-btn-outline" href="tel:${e(tel)}">${ico('telephone')} Appeler</a><a class="ui-btn ui-btn-outline" href="sms:${e(tel)}">${ico('bulle')} Texto</a>` : ''}${l.adresse ? `<a class="ui-btn ui-btn-outline" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${ico('epingle')} Itinéraire</a>` : ''}${['service', 'perdu'].includes(l.etape) ? '' : `<button type="button" class="ui-btn ui-btn-primary" data-soumission="nouvelle">${ico('fichier')} Soumission</button>`}</div>
+    <div class="kx-rapide">${tel ? `<a class="ui-btn ui-btn-outline" href="tel:${e(tel)}">${ico('telephone')} Appeler</a><a class="ui-btn ui-btn-outline" href="sms:${e(tel)}">${ico('bulle')} Texto</a>` : ''}${l.adresse ? `<a class="ui-btn ui-btn-outline" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${ico('epingle')} Itinéraire</a>` : ''}${['service', 'perdu'].includes(l.etape) && !ancienClient(l) ? '' : `<button type="button" class="ui-btn ui-btn-primary" data-soumission="nouvelle">${ico('fichier')} Soumission</button>`}</div>
     ${perte ? `<form class="kx-pipe-bloc" data-perte><label>Pourquoi cette vente est-elle perdue ?<input name="raison" maxlength="200" placeholder="Prix, délai, concurrent…"></label><button type="submit" class="perdre">Confirmer la perte</button></form>` : ''}
     <div class="kx-pipe-deux">
       <aside>
@@ -455,16 +456,18 @@ function dessiner() {
   const perdus = leads.filter((l) => l.etape === 'perdu').length, urgents = leads.filter(aFaire).length;
   $('pipe-resume').textContent = `${ouverts.length} en cours · ${montants(somme(ouverts), somme(ouverts, 'mensuel'))}${urgents ? ` · ${urgents} à faire` : ''}`;
   $('pipe-vue').textContent = vue === 'cours' ? `Perdus (${perdus})` : '← Retour aux clients en cours';
-  const colonnes = vue === 'cours' ? COLONNES : ETAPES.filter(([c]) => c === (vue === 'gagnes' ? 'service' : 'perdu')), parti = avecProduction() && vue === 'cours';
+  const anciens = vus.filter(ancienClient).length;
+  const colonnes = vue === 'cours' ? COLONNES : vue === 'anciens' ? [['service', 'Anciens clients']] : ETAPES.filter(([c]) => c === (vue === 'gagnes' ? 'service' : 'perdu')), parti = avecProduction() && vue === 'cours';
+  const versAnciens = anciens ? `<button type="button" class="ui-btn ui-btn-outline" data-anciens>Anciens clients (${anciens.toLocaleString('fr-CA')})</button>` : '';
   if (!renommage) $('pipe-kanban').innerHTML = colonnes.map(([cle, nom]) => {
     // Dans une colonne, ce qui presse passe devant
     const ordre = { retard: 0, jour: 1, manque: 2, prevue: 3 };
-    const dedans = vus.filter((l) => l.etape === cle).sort((a, b) => (ordre[activite(a)[0]] ?? 4) - (ordre[activite(b)[0]] ?? 4));
-    if (parti && cle === 'service') return `<section class="kx-pipe-col gagnes" data-etape="service"><header><h3><button type="button" data-renommer="service" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button></h3><p>${dedans.length} gagné${dedans.length > 1 ? 's' : ''}</p></header><p class="depot">Glissez ici un client qui a dit oui : son chantier se crée et se planifie tout de suite.</p>${dedans.length ? '<button type="button" class="ui-btn ui-btn-outline" data-gagnes>Voir les clients gagnés</button>' : ''}</section>`;
+    const dedans = vus.filter((l) => l.etape === cle && ancienClient(l) === (vue === 'anciens')).sort((a, b) => (ordre[activite(a)[0]] ?? 4) - (ordre[activite(b)[0]] ?? 4));
+    if (parti && cle === 'service') return `<section class="kx-pipe-col gagnes" data-etape="service"><header><h3><button type="button" data-renommer="service" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button></h3><p>${dedans.length} gagné${dedans.length > 1 ? 's' : ''}</p></header><p class="depot">Glissez ici un client qui a dit oui : son chantier se crée et se planifie tout de suite.</p>${dedans.length ? '<button type="button" class="ui-btn ui-btn-outline" data-gagnes>Voir les clients gagnés</button>' : ''}${versAnciens}</section>`;
     return `<section class="kx-pipe-col" data-etape="${cle}">
       <header><h3>${vue === 'cours' ? `<button type="button" data-renommer="${cle}" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button>` : e(nom)}${vue === 'cours' && ajoutee(cle) && !leads.some((l) => l.etape === cle) ? `<button type="button" data-retirer="${cle}" aria-label="Retirer la colonne ${e(nom)}" title="Retirer la colonne">✕</button>` : ''}</h3><p>${montants(somme(dedans), somme(dedans, 'mensuel'))} · ${dedans.length} client${dedans.length > 1 ? 's' : ''}</p></header>
-      ${dedans.map(carte).join('')}
-      ${cle === 'perdu' || vue === 'gagnes' ? '' : `<button type="button" class="kx-pipe-ajout" data-ajouter="${cle}" aria-label="Ajouter un client à ${e(nom)}">+</button>`}
+      ${dedans.slice(0, MAX_CARTES).map(carte).join('')}${dedans.length > MAX_CARTES ? `<p class="depot">${(dedans.length - MAX_CARTES).toLocaleString('fr-CA')} autres clients. Cherchez un nom, un téléphone ou un courriel en haut.</p>` : ''}${vue === 'cours' && cle === 'service' ? versAnciens : ''}
+      ${cle === 'perdu' || ['gagnes', 'anciens'].includes(vue) ? '' : `<button type="button" class="kx-pipe-ajout" data-ajouter="${cle}" aria-label="Ajouter un client à ${e(nom)}">+</button>`}
     </section>`;
   }).join('');
   $('pipe-colonne').hidden = vue !== 'cours';
@@ -720,6 +723,8 @@ if (zone) {
     if (ev.target.closest('#pipe-nouveau')) return fiche();
     if (ev.target.closest('#pipe-vue')) { vue = vue === 'cours' ? 'perdus' : 'cours'; return dessiner(); }
     if (ev.target.closest('[data-gagnes]')) { vue = 'gagnes'; return dessiner(); }
+    if (ev.target.closest('[data-anciens]')) { vue = 'anciens'; return dessiner(); }
+    if (ev.target.closest('#pipe-importer')) return outils.ouvrir('importer-clients');
     const ajout = ev.target.closest('[data-ajouter]');
     if (ajout) return fiche(null, ajout.dataset.ajouter);
     const c = ev.target.closest('[data-ouvrir]');
@@ -791,6 +796,7 @@ export const activiteDe = activite;
 export const aFaireLead = aFaire;
 export async function ouvrirLead(id) { await renderPipeline(); if (leads.some((l) => l.id === id)) ouvrir(id); }
 export const fermerLead = () => { ouvert = null; };
+export const voirClients = (anciens) => { ouvert = null; vue = anciens ? 'anciens' : 'cours'; $('pipe-recherche').value = ''; };
 // Une soumission vendue : le lead devient client, avec le montant de la soumission
 export async function noterVente(id, montant, texte) {
   if (!leads.some((l) => l.id === id)) await lire();

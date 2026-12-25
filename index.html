@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<script src="securite.js?v=11"></script>
+<script src="securite.js?v=12"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f1f0ea">
@@ -10,9 +10,9 @@
 <script>try { if (localStorage.getItem('crm_theme') === 'sombre') document.documentElement.classList.add('dark'); } catch (_e) { /* stockage refusé */ }</script>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="icon" href="img/logo.png">
-<link rel="stylesheet" href="style.css?v=11">
-<link rel="stylesheet" href="pipeline.css?v=11">
-<link rel="stylesheet" href="pages.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="pipeline.css?v=12">
+<link rel="stylesheet" href="pages.css?v=12">
 </head>
 <body>
 <div id="ecran-connexion" hidden>
@@ -30,6 +30,7 @@
       <div class="lg-row"><label class="lg-souvenir"><input id="c-souvenir" type="checkbox" checked><span>Se souvenir de mon courriel</span></label><button type="button" id="c-oublie">Mot de passe oublié ?</button></div>
       <button class="lg-submit" type="submit">Accéder au CRM</button>
       <a id="c-inscription" href="inscription.html" hidden>Créer un compte gratuitement</a>
+      <a id="c-decouvrir" href="decouvrir.html">Découvrir le CRM</a>
     </form>
   </div>
 </div>
@@ -64,6 +65,7 @@
           <input id="pipe-recherche" type="search" class="ui-input" placeholder="Chercher un client" aria-label="Chercher un client">
           <button type="button" id="pipe-vue" class="ui-btn ui-btn-outline">Perdus (0)</button>
           <button type="button" id="pipe-colonne" data-colonne class="ui-btn ui-btn-outline">+ Colonne</button>
+          <button type="button" id="pipe-importer" class="ui-btn ui-btn-outline">Importer</button>
           <button type="button" id="pipe-nouveau" class="ui-btn ui-btn-primary">+ Nouveau client</button>
         </div>
         <div id="pipe-kanban" class="kx-pipe"></div>
@@ -90,6 +92,6 @@
 <div id="toast-container" popover="manual"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p" crossorigin="anonymous"></script>
-<script type="module" src="app.js?v=11"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>

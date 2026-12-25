@@ -1,5 +1,5 @@
 // La même base que « base.js », mais sur un PostgreSQL temporaire dans le navigateur, avec les vrais fichiers SQL.
-// Les fichiers sont copiés dans tests/_sql (1 à 4, jamais publiés). Rien ne touche la vraie base ; aucun courriel ne part.
+// Les fichiers sont copiés dans tests/_sql (1 à 5, jamais publiés). Rien ne touche la vraie base ; aucun courriel ne part.
 import { traiter } from '../supabase/functions/crm-client/coeur.js';
 import { baseEssai } from './base-essai.js';
 const { PGlite } = await import('https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.2.17/dist/index.js');
@@ -13,7 +13,7 @@ await db.exec(`create role anon; create role authenticated; create role service_
   create function storage.foldername(n text) returns text[] language sql immutable as $$ select (string_to_array(n, '/'))[1:array_length(string_to_array(n, '/'), 1) - 1] $$;
   grant usage on schema auth, storage, public to anon, authenticated, service_role; grant all on storage.objects to authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const n of [1, 2, 3, 4]) await db.exec(await (await fetch(`_sql/${n}.sql`)).text());
+for (const n of [1, 2, 3, 4, 5]) await db.exec(await (await fetch(`_sql/${n}.sql`)).text());
 const colonnes = {};
 for (const x of (await db.query("select table_name t, column_name c from information_schema.columns where table_schema = 'public' and table_name like 'crm\\_%'")).rows) (colonnes[x.t.slice(4)] ??= new Set()).add(x.c);
 
@@ -66,6 +66,7 @@ export async function baseReelle(genre) {
     lire: async (t, id, f = {}) => { const p = [id]; let q = `select to_jsonb(z) l from ${table(t)} z where z.compagnie_id = $1`; if (f.champ) { p.push(f.depuis); q += ` and z."${f.champ}" >= $2`; } if (f.egal) { p.push(f.egal[1]); q += ` and z."${f.egal[0]}" = $${p.length}`; } return (await comme(moi, `${q} order by z.id`, p)).map((x) => x.l); },
     garder: async (t, { id, ...x }) => { const l = id ? (await maj(moi, t, x, { id })) : [await inserer(moi, t, x)]; if (l.length !== 1) { journal.push(`rien modifié : ${t}`); throw refus('PGRST116', 'aucune ligne'); } return l[0]; },
     inserer: async (t, x) => { try { return await inserer(moi, t, x); } catch (e) { if (e.code === '23505' && /_pkey/.test(e.message)) return null; throw e; } },
+    insererTous: async (t, l) => { const T = table(t), c = cols(t, l[0]).join(); await comme(moi, `insert into ${T} as z (${c}) select ${c} from jsonb_populate_recordset(null::${T}, $1::jsonb) on conflict (id) do nothing`, [JSON.stringify(l)]); }, retirerTous: async (t, ids) => { await effacer(moi, t, { id: ids }); },
     garderTous: (t, l, x) => maj(moi, t, x, { id: l }), retirer: async (t, id) => { if (!(await effacer(moi, t, { id })).length) { journal.push(`rien supprimé : ${t}`); throw new Error('Rien n’a été supprimé'); } },
     modifierSi: async (t, id, x, lu) => (await maj(moi, t, x, { id, maj_le: lu })).length === 1,
     etapes: (id) => lire(moi, 'etapes', { compagnie_id: id }), garderEtape: async (x) => { await upsert(moi, 'etapes', x); }, retirerEtape: async (id, etape) => { await effacer(moi, 'etapes', { compagnie_id: id, etape }); },

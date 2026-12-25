@@ -3,7 +3,7 @@ import { argent, argentCents, pourcent, heuresTexte, dateCourte, ymd, plusJours,
 import { $, e, ico, dire, essayer, confirmer, formulaire, poserChoix, fenetre, enTete, barre, vide, peindre, reduirePhoto, image, tel, kpi, onglets } from './outils.js';
 import { S, garder, retirer, creerNumerote, modifierChantier, completer, chantierDe, equipeDe, employeDe, leadDe, soumissionDe, dans, nomChantier, presents, bilan, argentDe, ETAPES_CHANTIER, nomStatut, estEquipe, fichiers, membresDe, relire, avecProduction, mainPrevue, budgetPour, suivreEquipes, equipesMaison, sousTraitants } from './donnees.js';
 import { extraHtml } from './doc/documents.js';
-import { depotDe, apercuSolde, inscrireDepot, depotNonPaye, facturerSolde, recevoirDepot, champsDepot, etapeArgent } from './factures.js';
+import { depotDe, apercuSolde, inscrireDepot, depotNonPaye, facturerSolde, recevoirDepot, champsDepot, etapeArgent, finaleEnPreparation } from './factures.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, zoneEnvoi } from './envois.js';
 
 export const tables = ['chantiers', 'affectations', 'equipes', 'employes', 'heures', 'depenses', 'photos', 'budgets', 'extras', 'taux', 'factures', 'paiements', 'soumissions', 'suivis'];
@@ -115,7 +115,7 @@ export async function finirChantier(id) {
     champs: [avis.length ? { html: `<div class="avis-fin">${avis.map((x) => `<p>${e(x)}</p>`).join('')}</div>` } : null, deja ? null : [{ type: 'date', nom: 'fin', titre: 'Terminé le', valeur: auj, requis: true }],
       ...(demande ? [{ type: 'pastilles', nom: 'depot', titre: `Le dépôt de ${argentCents(d.montant)} a-t-il été payé ?`, options: [['oui', 'Oui, payé'], ['non', 'Non']], requis: true }, [{ type: 'nombre', nom: 'depot_montant', titre: 'Montant reçu, taxes comprises ($)', valeur: d.montant }, champsDepot(recuLe ? ymd(new Date(recuLe)) : auj)[0]], champsDepot(auj)[1]] : []),
       b.revenu > 0 ? { html: '<div class="resume-fin" aria-live="polite"></div>' } : null].filter(Boolean),
-    autre: !deja && b.revenu > 0 && reste >= 0.01 ? ['Terminer sans créer de facture', async () => { await clore(auj); dire('Chantier terminé. La facture reste à créer.'); dessiner(); }] : null,
+    autre: !deja && b.revenu > 0 && reste >= 0.01 && !finaleEnPreparation(c) ? ['Terminer sans créer de facture', async () => { await clore(auj); dire('Chantier terminé. La facture reste à créer.'); dessiner(); }] : null,
     pret: (f) => {
       const suivre = () => {
         const choix = demande ? f.elements.depot.value : '', zoneResume = f.querySelector('.resume-fin');
@@ -157,7 +157,7 @@ function prochaineEtape(c, b) {
     }
   })[c.statut]();
   const d = bureau && c.statut !== 'termine' ? depotDe(c) : null;
-  const depot = d && d.montant > 0 ? `<div class="depot-suite"><span>${d.recu ? `✓ Dépôt de ${argentCents(d.montant)} reçu` : `Dépôt de ${argentCents(cent(d.montant - d.paye))} à recevoir`}</span>${d.recu ? '' : geste('data-action="depot"', 'Dépôt reçu', false)}</div>` : '';
+  const depot = d && d.montant > 0 ? `<div class="depot-suite"><span>${d.recu ? `✓ Dépôt de ${argentCents(d.montant)} reçu` : `Dépôt de ${argentCents(cent(d.montant - d.paye))} à recevoir`}${!d.recu && outils.etatDemande(c) ? `<small>${outils.etatDemande(c)}</small>` : ''}</span>${d.recu ? '' : `<div class="gestes">${geste('data-action="demander"', 'Demander le dépôt', false)}${geste('data-action="depot"', 'Dépôt reçu', false)}</div>`}</div>` : '';
   return `<section class="etape-suite" aria-label="Prochaine étape"><div><h3>${titre}</h3>${texte ? `<p>${texte}</p>` : ''}</div>${gestes.length ? `<div class="gestes">${gestes.join('')}</div>` : ''}${depot}</section>`;
 }
 // La barre : les vraies étapes du chantier, puis la facture et le paiement. « En pause » n'est qu'un arrêt pendant « En cours ».
@@ -323,11 +323,12 @@ const personnes = () => { const n = equipesMaison().length; return Math.max(1, n
 export const dureeSuggeree = (heures, equipe) => Math.max(1, Math.ceil(nombre(heures) / (8 * (equipe ? Math.max(1, membresDe(equipe).length) : personnes()))));
 
 // Une vente devient tout de suite un chantier « À planifier », puis l'équipe et les dates se choisissent
-async function creerPuisPlanifier(depart) {
+const creerPuisPlanifier = async (depart) => allerPlanifier(await creer(depart), depart.debut, depart);
+async function creer(depart) {
   const c = await creerNumerote('chantiers', { nom: depart.nom, client: { nom: depart.client?.nom || '', telephone: depart.client?.telephone || '', courriel: depart.client?.courriel || '' }, adresse: depart.client?.adresse || '', lat: depart.client?.lat ?? null, lng: depart.client?.lng ?? null, service: depart.service || '', statut: 'a_planifier', lead_id: depart.lead_id || null, soumission_id: depart.soumission_id || null, taches: depart.taches || [], notes: [], avancement: 0 }, 2000);
   // Équipe et jours déjà choisis dans la soumission : les heures suivront l'horaire. Sinon, celles des lignes tiennent.
   await garder('budgets', { ...budgetVide(), ...depart.budget, heures_auto: Boolean(depart.jours) || !nombre(depart.budget?.heures), chantier_id: c.id });
-  await allerPlanifier(c, depart.debut, depart);
+  return c;
 }
 async function allerPlanifier(c, debut, { equipe_id, jours } = {}) {
   await outils.ouvrirChantier(c.id);
@@ -338,14 +339,18 @@ async function allerPlanifier(c, debut, { equipe_id, jours } = {}) {
 // Deux touches rapprochées, ou la vente confirmée et le bouton en même temps : une seule création à la fois par soumission ou par lead
 const creations = new Map();
 const uneFois = (cle, faire) => { if (!creations.has(cle)) creations.set(cle, faire().finally(() => creations.delete(cle))); return creations.get(cle); };
-export const chantierDepuisSoumission = (s) => uneFois(`soumission:${s.id}`, () => depuisSoumission(s));
-async function depuisSoumission(s) {
+const obtenir = (s) => uneFois(`soumission:${s.id}`, () => creerDepuis(s));
+export const chantierDepuisSoumission = async (s) => { const { c, depart } = await obtenir(s); return allerPlanifier(c, depart?.debut, depart); };
+// Pour le dépôt : le chantier existe, « À planifier », sans changer de page
+export const assurerChantier = async (s) => (await obtenir(s)).c;
+async function creerDepuis(s) {
   await relire('chantiers', 'budgets');
   const deja = S.chantiers.find((c) => c.soumission_id === s.id);
-  if (deja) return allerPlanifier(deja);
+  if (deja) return { c: deja };
   const retenues = lignesRetenues(s), c = coutantPrevu(s, retenues, S.employes, S.taux), equipe_id = equipesMaison().some((q) => q.id === s.equipe_id) ? s.equipe_id : undefined, lead = s.lead_id && leadDe(s.lead_id);
-  await creerPuisPlanifier({ equipe_id, jours: equipe_id && c.compte ? Math.ceil(c.compte.jours) : undefined, soumission_id: s.id, lead_id: s.lead_id || null, client: { ...(lead ? { lat: lead.adresse === s.client?.adresse ? lead.lat : null, lng: lead.adresse === s.client?.adresse ? lead.lng : null } : {}), ...s.client }, nom: s.client?.nom || `Soumission ${s.numero}`, service: lead?.services_vendus?.[0] || lead?.services?.[0], debut: s.debut_prevu >= ymd() ? s.debut_prevu : '',
-    taches: retenues.map((l) => ({ id: crypto.randomUUID(), texte: l.nom, fait: false, ...(parSt(l) && l.st_id ? { st_id: l.st_id } : {}) })), budget: { contrat: totauxSoumission(s).net, heures: cent(c.heures), main_oeuvre: c.main_oeuvre, materiaux: c.materiaux, sous_traitance: c.sous_traitance } });
+  const depart = { equipe_id, jours: equipe_id && c.compte ? Math.ceil(c.compte.jours) : undefined, soumission_id: s.id, lead_id: s.lead_id || null, client: { ...(lead ? { lat: lead.adresse === s.client?.adresse ? lead.lat : null, lng: lead.adresse === s.client?.adresse ? lead.lng : null } : {}), ...s.client }, nom: s.client?.nom || `Soumission ${s.numero}`, service: lead?.services_vendus?.[0] || lead?.services?.[0], debut: s.debut_prevu >= ymd() ? s.debut_prevu : '',
+    taches: retenues.map((l) => ({ id: crypto.randomUUID(), texte: l.nom, fait: false, ...(parSt(l) && l.st_id ? { st_id: l.st_id } : {}) })), budget: { contrat: totauxSoumission(s).net, heures: cent(c.heures), main_oeuvre: c.main_oeuvre, materiaux: c.materiaux, sous_traitance: c.sous_traitance } };
+  return { c: await creer(depart), depart };
 }
 export const chantierDuLead = (id) => S.chantiers.filter((c) => c.lead_id === id && c.statut !== 'annule').sort((a, b) => b.numero - a.numero)[0];
 // Un lead gagné : par sa soumission s'il y en a une, sinon avec les renseignements de sa fiche
@@ -448,7 +453,7 @@ function avis(c) {
     essayer(async () => { await modifierChantier(c.id, (x) => ({ avis_le: new Date().toISOString(), notes: trace(x, 'Avis demandé au client', { type: 'etape' }) })); f.close(); dessiner(); });
   });
 }
-const actions = { modifier, avis, budget, planifier: (c) => planifier(c.id), depense: (c) => nouvelleDepense(c.id), extra: (c) => extra(c), facture: (c) => outils.nouvelleFacture(c.id), finir: (c) => finirChantier(c.id), depot: (c) => recevoirDepot(c, dessiner), photo: ajouterPhoto, pointer: (c) => outils.ouvrirPointage(c.id),
+const actions = { modifier, avis, budget, planifier: (c) => planifier(c.id), depense: (c) => nouvelleDepense(c.id), extra: (c) => extra(c), facture: (c) => outils.nouvelleFacture(c.id), finir: (c) => finirChantier(c.id), depot: (c) => recevoirDepot(c, dessiner), demander: (c) => outils.demanderDepot({ chantier: c }), photo: ajouterPhoto, pointer: (c) => outils.ouvrirPointage(c.id),
   annuler: async (c) => { if (await confirmer('Annuler ce chantier ?', 'Il quitte le tableau, le calendrier et la carte. Ses heures et ses dépenses restent.', 'Annuler le chantier')) changerStatut(c, 'annule'); } };
 export function demarrer(fournis) {
   outils = fournis;

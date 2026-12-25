@@ -15,16 +15,31 @@ const ABONNEMENTS = { offert: 'Inclus', essai: 'Essai gratuit', actif: 'Actif', 
 
 export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Services branchés</h2><div>${etat ? contenu() : '<p class="aide">Lecture…</p>'}</div></section>`;
 function contenu() {
-  const { stripe, textos, meta, lead, quickbooks, abonnement: a } = etat, t = S.reglages.textos || {};
+  const { stripe, textos, meta, lead, quickbooks, interac, abonnement: a } = etat, t = S.reglages.textos || {};
   const message = (cle, titre) => `<label class="case"><input type="checkbox" name="${cle}"${t[cle] ? ' checked' : ''}> ${titre}</label><label>Texte envoyé<textarea name="${cle}_texte" rows="3" maxlength="480">${e(t[`${cle}_texte`] || TEXTOS[cle])}</textarea></label>`;
   return [
     avecProduction() && bloc('QuickBooks', quickbooks.entreprise ? e(quickbooks.entreprise) : '', !quickbooks.offert ? BIENTOT : blocReglages(b)),
     avecProduction() && bloc('Paiement des factures par carte', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', !stripe.offert ? BIENTOT : stripe.etat === 'actif' ? '<p class="aide">Vos clients voient « Payer par carte » sur leur facture. L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">L’argent va directement dans votre propre compte Stripe. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`),
+    avecProduction() && interacHtml(interac),
     ligneHtml(textos, message),
     bloc('Clients de vos publicités Facebook et Instagram', meta.page ? e(meta.page) : '', !meta.offert ? BIENTOT : meta.page ? `<p class="aide">Chaque formulaire rempli sur Facebook ou Instagram arrive dans vos clients.</p><div class="kx-pipe-avenir">${b('meta', 'Changer de page')}${b('meta-retirer', 'Débrancher')}</div>` : `<p class="aide">Branchez votre page : les formulaires remplis arrivent dans vos clients en quelques secondes.</p><div class="kx-pipe-avenir">${b('meta', 'Brancher ma page Facebook', true)}</div>`),
     bloc('Clients d’un autre outil', lead.existe ? 'Activé' : '', `<p class="aide">Une adresse secrète que Zapier, Make ou votre site peuvent appeler pour ajouter un client. ${lead.existe ? 'Une nouvelle adresse remplace l’ancienne, qui cesse de fonctionner.' : ''}</p><div class="kx-pipe-avenir">${b('lead', lead.existe ? 'Créer une nouvelle adresse' : 'Créer mon adresse')}</div>`),
     bloc('Votre abonnement au CRM', `${ABONNEMENTS[a.etat]}${a.etat === 'essai' && a.fin ? ` jusqu’au ${dateCourte(a.fin)}` : ''}`, a.etat === 'offert' ? '<p class="aide">Votre accès est inclus.</p>' : ['essai', 'fini'].includes(a.etat) ? (a.offert ? `<p class="aide">Vos données restent à vous, même après la fin.</p><div class="kx-pipe-avenir">${b('abonner', 'M’abonner', true)}</div>` : '<p class="aide">L’abonnement en ligne ouvrira bientôt. Vos données restent à vous.</p>') : a.gerable && a.offert ? `<div class="kx-pipe-avenir">${b('gerer', 'Gérer ma carte et mes factures')}</div>` : '')
   ].filter(Boolean).join('');
+}
+// ---------- Dépôts par Interac ----------
+function interacHtml(i) {
+  const adresse = `<form data-interac class="champs"><label>Courriel où vous recevez vos virements<input type="email" name="interac_courriel" maxlength="160" placeholder="paiements@votre-entreprise.ca" value="${e(S.reglages.interac_courriel || '')}"></label><button type="submit" class="ui-btn ui-btn-outline">Enregistrer</button></form>`;
+  const texte = '<p class="aide">Dès que le client signe, « Demander le dépôt » prépare le message : montant, courriel Interac et numéro de soumission. Vous l’envoyez de votre téléphone.</p>';
+  if (i?.actif) return bloc('Dépôts par Interac', 'Automatique', `<p class="aide">Le client reçoit la demande de fonds et la paie. Le dépôt s’inscrit tout seul dans son dossier, déduit de la facture finale.</p>${adresse}<div class="kx-pipe-avenir">${b('interac-retirer', 'Débrancher Zum Rails')}</div>`);
+  return bloc('Dépôts par Interac', '', `${texte}${adresse}${i?.offert ? `<p class="aide">Pour que la demande parte et s’inscrive toute seule, il faut un compte chez Zum Rails, un service relié à Interac. Votre banque ne le permet pas à un autre logiciel. Demandez-leur leurs frais avant de vous engager.</p><div class="kx-pipe-avenir">${b('interac', 'Brancher Zum Rails')}</div>` : ''}`);
+}
+function brancherInterac() {
+  formulaire({ titre: 'Brancher Zum Rails', bouton: 'Brancher', aide: 'Dans votre compte Zum Rails, ouvrez « Settings », puis « Webhook & API Settings ». Copiez les deux clés ici : elles sont gardées chiffrées.', champs: [{ nom: 'utilisateur', titre: 'API Username', requis: true }, { nom: 'mdp', titre: 'API Password', type: 'password', requis: true }], envoyer: async (v) => {
+    const r = await appeler({ action: 'interac_relier', ...v });
+    if (!r.ok) { dire(r.erreur, 'error'); return false; }
+    dire('Zum Rails est branché.'); await lireServices(outils.zone); montrerAdresse('interac', r.url);
+  } });
 }
 // ---------- Ma ligne téléphonique : celle que l'entreprise a déjà ----------
 function ligneHtml(t, message) {
@@ -64,7 +79,7 @@ function choisirNumero(par, cles, numeros) {
   } });
 }
 function montrerAdresse(par, url) {
-  const etapes = par === 'onoff' ? ['Dans la console On/Off Business, ouvrez « Integrations & API ».', 'Ouvrez « Onoff Call Webhook » et collez l’adresse.', 'Faites la même chose dans « Onoff SMS Webhook ».'] : ['Dans Zapier ou Make, choisissez votre application, puis l’événement « appel manqué » ou « texto reçu ».', 'Ajoutez l’action « Webhooks » (méthode POST) et collez l’adresse.', 'Envoyez ces champs : telephone, nom, texte. Sans « texte », le CRM comprend que c’est un appel manqué.'];
+  const etapes = par === 'interac' ? ['Dans Zum Rails, retournez dans « Settings », puis « Webhook & API Settings ».', 'Collez l’adresse dans « Webhook URL » et choisissez les avis de transactions (Transaction).', 'Enregistrez. Sans cette étape, le dépôt s’inscrit quand même, mais quelques minutes plus tard, pendant que le CRM est ouvert.'] : par === 'onoff' ? ['Dans la console On/Off Business, ouvrez « Integrations & API ».', 'Ouvrez « Onoff Call Webhook » et collez l’adresse.', 'Faites la même chose dans « Onoff SMS Webhook ».'] : ['Dans Zapier ou Make, choisissez votre application, puis l’événement « appel manqué » ou « texto reçu ».', 'Ajoutez l’action « Webhooks » (méthode POST) et collez l’adresse.', 'Envoyez ces champs : telephone, nom, texte. Sans « texte », le CRM comprend que c’est un appel manqué.'];
   const f = fenetre(`<div class="kx-pipe-fiche">${enTete('Dernière étape')}<p>Copiez l’adresse maintenant : elle ne sera plus affichée. Gardez-la secrète.</p><label>Votre adresse<input readonly value="${e(url)}"></label><button type="button" class="ui-btn ui-btn-primary" data-copie>Copier</button><ol class="etapes-simples">${etapes.map((x) => `<li>${x}</li>`).join('')}</ol></div>`);
   f.querySelector('[data-copie]').onclick = () => navigator.clipboard.writeText(url).then(() => dire('Adresse copiée.'), () => dire('La copie est bloquée. Sélectionnez l’adresse et copiez-la.', 'error'));
 }
@@ -85,6 +100,8 @@ const GESTES = {
   ligne: async () => { brancherLigne(); return null; },
   'ligne-retirer': async () => ((await confirmer('Débrancher votre ligne ?', 'Votre numéro continue de fonctionner. Les textos reçus et les appels manqués n’arriveront plus dans le CRM.', 'Débrancher')) ? appeler({ action: 'ligne_retirer' }) : null),
   ...GESTES_QB,
+  interac: async () => { brancherInterac(); return null; },
+  'interac-retirer': async () => ((await confirmer('Débrancher Zum Rails ?', 'Les prochaines demandes de dépôt se feront par un message envoyé de votre téléphone.', 'Débrancher')) ? appeler({ action: 'interac_retirer' }) : null),
   stripe: async () => { const r = await appeler({ action: 'stripe_relier' }); if (r.ok) partir(r.url); return r; }, meta: async () => { const r = await appeler({ action: 'meta_relier' }); if (r.ok) partir(r.url); return r; },
   'meta-retirer': async () => ((await confirmer('Débrancher votre page ?', 'Les prochains formulaires Facebook n’arriveront plus dans le CRM.', 'Débrancher')) ? appeler({ action: 'meta_retirer' }) : null),
   abonner: async () => { const r = await appeler({ action: 'abonner' }); if (r.ok) partir(r.url); return r; }, gerer: async () => { const r = await appeler({ action: 'abonnement' }); if (r.ok) partir(r.url); return r; },
@@ -108,8 +125,9 @@ export function demarrerServices(fournis, zone) {
   });
   // En phase de capture : ce formulaire n'est pas un de ceux de la page
   zone.addEventListener('submit', async (ev) => {
-    if (!('textos' in ev.target.dataset)) return;
+    if (!('textos' in ev.target.dataset) && !('interac' in ev.target.dataset)) return;
     ev.preventDefault(); ev.stopImmediatePropagation();
+    if ('interac' in ev.target.dataset) { const adresse = ev.target.elements.interac_courriel.value.trim(); if (await essayer(() => garderReglages({ interac_courriel: adresse }))) dire('Réglages enregistrés.'); return; }
     const d = new FormData(ev.target), t = {};
     for (const k of ['manque', 'demande']) { t[k] = d.has(k); t[`${k}_texte`] = d.get(`${k}_texte`).trim(); }
     if (['manque', 'demande'].some((k) => t[k] && !/ARR[EÊ]T/i.test(t[`${k}_texte`]))) return dire('Gardez « ARRET » dans chaque texte envoyé.', 'error');

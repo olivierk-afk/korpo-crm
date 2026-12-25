@@ -270,19 +270,22 @@ export function decaler(affectations, jour, equipes) {
 // ---------- Ventes ----------
 export const CHANCES = { nouveau: 10, appele: 25, rendez_vous: 45, formation: 60, service: 100, perdu: 0 };
 export const chance = (etape) => CHANCES[etape] ?? 50; // les colonnes ajoutées par l'entreprise
+// Un client venu d'une liste importée : ni une demande reçue, ni une vente, tant qu'il n'a rien acheté dans le CRM
+export const importe = (l) => (l.historique || []).some((h) => h.importe);
+export const ancienClient = (l) => l.etape === 'service' && importe(l) && !l.historique.some((h) => h.etape === 'service');
 // Une soumission vendue fait du lead un client : les mêmes champs, depuis le CRM ou depuis la signature en ligne
 export function venteLead(l, montant, texte, par, client = 'Client', le = new Date().toISOString()) {
   const historique = [...(l.historique || []), { le, par, texte, type: 'modif' }], services = l.services || [];
   return { valeur: nombre(montant), relance_le: null, relance_heure: '', activite: '', ...(services.length === 1 && !(l.services_vendus || []).length ? { services_vendus: services } : {}),
-    ...(l.etape === 'service' ? { historique } : { etape: 'service', etape_depuis: le, perdu_raison: '', historique: [...historique, { le, par, texte: `Déplacé vers « ${client} »`, type: 'etape', etape: 'service' }] }) };
+    ...(l.etape === 'service' && !ancienClient(l) ? { historique } : { etape: 'service', etape_depuis: le, perdu_raison: '', historique: [...historique, { le, par, texte: `Déplacé vers « ${client} »`, type: 'etape', etape: 'service' }] }) };
 }
 export const jourVente = (l) => ymd(new Date((l.historique || []).filter((h) => h.etape === 'service').pop()?.le || l.etape_depuis));
 const jourPerte = (l) => ymd(new Date((l.historique || []).filter((h) => h.etape === 'perdu').pop()?.le || l.etape_depuis));
 // Le montant unique seulement : le montant mensuel n'est jamais additionné avec lui
 export function bilanVentes(leads, de, a) {
   const dans = (jour) => jour >= de && jour <= a;
-  const gagnes = leads.filter((l) => l.etape === 'service' && dans(jourVente(l))), perdus = leads.filter((l) => l.etape === 'perdu' && dans(jourPerte(l)));
-  const recus = leads.filter((l) => dans(ymd(new Date(l.cree_le))));
+  const gagnes = leads.filter((l) => l.etape === 'service' && !ancienClient(l) && dans(jourVente(l))), perdus = leads.filter((l) => l.etape === 'perdu' && dans(jourPerte(l)));
+  const recus = leads.filter((l) => !importe(l) && dans(ymd(new Date(l.cree_le))));
   const cycle = gagnes.map((l) => Math.max(0, ecartJours(ymd(new Date(l.cree_le)), jourVente(l))));
   const montant = somme(gagnes, 'valeur'), decides = gagnes.length + perdus.length;
   return { gagnes, perdus, recus, montant, taux: decides ? (gagnes.length / decides) * 100 : null, cycle: cycle.length ? somme(cycle, (x) => x) / cycle.length : null, moyenne: gagnes.length ? montant / gagnes.length : null };

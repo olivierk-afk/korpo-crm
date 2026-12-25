@@ -3,7 +3,8 @@ import { baseSupabase } from './base.js';
 import { encre, contraste, argent, totauxSoumission, STATUTS } from './calcul.js';
 import { $, e, ico, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
 import { S, ouvrirDonnees, relire, toutRelire, estEquipe, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
-import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, noterEnvoi } from './pipeline.js';
+import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, noterEnvoi, voirClients } from './pipeline.js';
+import * as importer from './importer.js';
 import { styleDocument, marque } from './doc/documents.js';
 import { demarrerEnvois } from './envois.js';
 import * as soumissions from './soumissions.js';
@@ -14,6 +15,7 @@ import * as carte from './carte.js';
 import * as heures from './heures.js';
 import * as rentabilite from './rentabilite.js';
 import * as factures from './factures.js';
+import * as depot from './depot.js';
 import * as equipe from './equipe.js';
 import * as reglages from './reglages.js';
 import { alertes } from './alertes.js';
@@ -160,7 +162,7 @@ function dessinerAlertes() {
   $('menu-alertes').innerHTML = `<header><b>À faire et alertes</b><small>${liste.length ? `${liste.length} à regarder` : 'Rien ne presse.'}</small></header><hr><ul>${liste.map((a, k) => `<li><button type="button" data-k="${k}">${ico(a.icone, `kx-ico ${a.niveau === 'grave' ? 'mal' : ''}`)}<span>${e(a.titre)}<small>${e(a.detail)}</small></span></button></li>`).join('')}</ul>`;
   $('menu-alertes').onclick = (ev) => { const b = ev.target.closest('[data-k]'); if (b) { $('menu-alertes').hidePopover(); ouvrir(...liste[b.dataset.k].vers); } };
 }
-export const ouvrir = (genre, id) => (genre === 'nouveau-client' ? nouveauLead() : genre === 'nouvelle-soumission' ? soumissions.preparerSoumission() : genre === 'nouvelle-facture' ? factures.nouvelleFacture() : genre === 'lead' ? aller('tab-pipeline', id) : genre === 'soumission' ? aller('p-soumissions', id) : genre === 'chantier' ? aller('p-chantiers', id) : genre === 'facture' ? aller('p-factures', id) : genre === 'vente' ? essayer(() => chantiers.chantierDepuisSoumission(S.soumissions.find((x) => x.id === id))) : genre === 'gagne' ? essayer(() => chantiers.planifierLead(id)) : aller(genre, id));
+export const ouvrir = (genre, id) => (genre === 'nouveau-client' ? nouveauLead() : genre === 'importer-clients' ? importer.importerClients() : genre === 'nouvelle-soumission' ? soumissions.preparerSoumission() : genre === 'nouvelle-facture' ? factures.nouvelleFacture() : genre === 'lead' ? aller('tab-pipeline', id) : genre === 'soumission' ? aller('p-soumissions', id) : genre === 'chantier' ? aller('p-chantiers', id) : genre === 'facture' ? aller('p-factures', id) : genre === 'vente' ? essayer(() => chantiers.chantierDepuisSoumission(S.soumissions.find((x) => x.id === id))) : genre === 'gagne' ? essayer(() => chantiers.planifierLead(id)) : aller(genre, id));
 
 // ---------- Recherche partout (Ctrl K) ----------
 function chercher() {
@@ -247,15 +249,15 @@ async function demarrerEnLigne() {
   const profil = await base.profil(compagnie.id, session.user.email);
   await ouvrirApplication(compagnie, profil, async () => { await toutRelire(); garderInstantane(); });
   envoyerFile().then(() => { if (page && !enSaisie()) rafraichir(); });
-  if (!estEquipe()) await apresOuverture();
+  if (!estEquipe()) { await apresOuverture(); depot.auRetour(); depot.verifierDepots(); }
 }
 async function ouvrirApplication(compagnie, profil, charger) {
   ouvrirDonnees(base, compagnie, profil);
   brancherAdresses(base.chercherAdresse);
   const outils = { base, compagnie, profil: S.profil, aller, adresse, ouvrir, noterVente, noterEnvoi, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
-    creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
+    creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, demanderDepot: depot.demanderDepot, depotAttendu: depot.depotAttendu, etatDemande: depot.etatDemande, signerSurPlace: depot.signerSurPlace, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
   habiller(); dessinerMenus(); dessinerCompte();
-  demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils);
+  demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils); depot.demarrer(outils); importer.demarrer({ ...outils, voirClients: (anciens) => { voirClients(anciens); return aller('tab-pipeline'); } });
   for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages]) m.demarrer(outils);
   await charger();
   $('app').hidden = false;

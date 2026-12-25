@@ -1,5 +1,5 @@
 // Tableau de bord sur mesure : chaque personne choisit ses cartes et leur ordre.
-import { ymd, plusJours, ecartJours, midi, argent, pourcent, nombre, somme, heuresTexte, heuresDe, bilanVentes, premierContact, chance, jourVente, totauxSoumission, dateCourte, sousCible, semaineDe, ferme, travaille } from './calcul.js';
+import { ymd, plusJours, ecartJours, midi, argent, pourcent, nombre, somme, heuresTexte, heuresDe, bilanVentes, premierContact, chance, jourVente, totauxSoumission, dateCourte, sousCible, semaineDe, ferme, travaille, ancienClient } from './calcul.js';
 import { $, e, ico, essayer, dire, peindre, vide, barre } from './outils.js';
 import { S, avecProduction, preferences, leadDe, chantierDe, employeDe, equipeDe, nomChantier, bilan, presents, enCours, equipesMaison } from './donnees.js';
 import { etapesPipeline, aFaireLead } from './pipeline.js';
@@ -30,7 +30,7 @@ export function bornes(cle = periode, auj = ymd()) {
 }
 // Toutes les ventes : les leads devenus clients, et les soumissions vendues sans lead
 export function ventes() {
-  return [...S.leads.filter((l) => l.etape === 'service').map((l) => ({ nom: l.entreprise, vers: `lead|${l.id}`, jour: jourVente(l), montant: nombre(l.valeur), mensuel: nombre(l.mensuel), source: l.source || 'Sans source', services: l.services_vendus?.length ? l.services_vendus : l.services || [], vendeur: l.responsable || 'Sans responsable' })),
+  return [...S.leads.filter((l) => l.etape === 'service' && !ancienClient(l)).map((l) => ({ nom: l.entreprise, vers: `lead|${l.id}`, jour: jourVente(l), montant: nombre(l.valeur), mensuel: nombre(l.mensuel), source: l.source || 'Sans source', services: l.services_vendus?.length ? l.services_vendus : l.services || [], vendeur: l.responsable || 'Sans responsable' })),
     ...S.soumissions.filter((x) => decidee(x) && !leadDe(x.lead_id)).map((x) => ({ nom: x.client?.nom || 'Sans nom', vers: `soumission|${x.id}`, jour: ymd(new Date(x.vendue_le || x.acceptee_le || x.cree_le)), montant: totauxSoumission(x).net, mensuel: 0, source: 'Sans source', services: [], vendeur: 'Sans responsable' }))];
 }
 const entre = (liste, de, a) => liste.filter((v) => v.jour >= de && v.jour <= a);

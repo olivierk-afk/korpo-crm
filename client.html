@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<script src="securite.js?v=11"></script>
+<script src="securite.js?v=12"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https: data: blob:; connect-src 'self' https://fdxqmmudhhofvtuxntqu.supabase.co https://geoegl.msp.gouv.qc.ca; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex, nofollow">
@@ -12,10 +12,10 @@
 <title>Votre document</title>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="public.css?v=11">
+<link rel="stylesheet" href="public.css?v=12">
 </head>
 <body>
-<header class="cl-tete no-print"><span id="cl-marque"></span><button type="button" class="cl-btn petit" data-action="imprimer" hidden>Imprimer</button></header>
+<header class="cl-tete no-print"><span id="cl-marque"></span><button type="button" class="cl-btn petit" data-action="imprimer" hidden>Imprimer</button><button type="button" class="cl-btn petit creux" data-action="crm" hidden>Retour au CRM</button></header>
 <main id="cl-page"><p class="cl-attente" role="status">Ouverture du document…</p></main>
 <p id="cl-avis" class="no-print" role="status" hidden></p>
 <div id="cl-barre" class="cl-barre no-print" hidden></div>
@@ -40,6 +40,6 @@
   <p class="cl-erreur" role="alert"></p>
   <p class="cl-rang"><button class="cl-btn fonce">Refuser</button><button type="button" class="cl-btn creux" data-action="fermer">Revenir au document</button></p>
 </form></dialog>
-<script type="module" src="client.js?v=11"></script>
+<script type="module" src="client.js?v=12"></script>
 </body>
 </html>
