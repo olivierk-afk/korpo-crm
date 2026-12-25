@@ -11,6 +11,9 @@ let w, d, T, etat, partie = '';
 const verifier = (vrai, quoi, plus = '') => resultats.push(`${vrai ? '✓' : '✗'} ${partie}${quoi}${vrai || plus === '' ? '' : ` (${JSON.stringify(plus)})`}`);
 async function charger(genre, page = '') {
   const x = baseEssai(genre); etat = x.etat; T = etat.tables; window.CRM_ESSAI = x.base;
+  await ouvrirPage(genre, page);
+}
+async function ouvrirPage(genre = 'vide', page = '') {
   await new Promise((r) => { cadre.onload = r; cadre.src = `../index.html?essai=${genre}${Date.now()}${page}`; });
   w = cadre.contentWindow; d = cadre.contentDocument;
   w.addEventListener('error', (e) => resultats.push('✗ erreur : ' + e.message)); w.addEventListener('unhandledrejection', (e) => resultats.push('✗ promesse : ' + e.reason));
@@ -223,6 +226,21 @@ async function services() {
   // Tout éteint
   etat.services = false; r = await api({ action: 'branchements', compagnie: 'c1' }); const o = await api({ action: 'ouvrir', jeton }), i = await api(ins); verifier(r.ok && !r.stripe.offert && !o.etat.enLigne && !i.ok && (await stripe(ev)).statut === 400 && (await twilio('texto', { From: De, To: A, Body: 'x' })).statut === 404, 'sans clés, tout reste éteint et le CRM fonctionne');
 }
+// Un compte neuf : « Enregistrer » dit ce qui manque, puis mène à l'étape suivante
+async function guide() {
+  partie = 'Guide de départ : '; await charger('vide'); Object.assign(etat.compagnie, { adresse: '', telephone: '' }); await ouvrirPage();
+  const z = $('p-reglages'), fo = (n) => z.querySelector(`[data-form=${n}]`), msg = () => [...d.querySelectorAll('#toast-container .sn-msg')].at(-1)?.textContent || '', enr = async (n) => { fo(n).requestSubmit(); await attendre(500); };
+  await clic('[data-vers=p-reglages]', $('p-tableau'), 500); await enr('compagnie');
+  verifier(/manque encore l’adresse et le téléphone/.test(msg()) && d.activeElement === fo('compagnie').elements.adresse, 'coordonnées vides : le CRM dit ce qui manque et y mène', msg());
+  await enr('services'); verifier(/Aucun service/.test(msg()) && d.activeElement?.id === 'metier-depart' && !vus('#p-tableau').length, 'aucun service : le CRM le dit', msg());
+  taper(fo('compagnie').elements.adresse, '1, rue Fictive'); await enr('compagnie'); verifier(/manque encore le téléphone/.test(msg()) && etat.compagnie.adresse === '1, rue Fictive', 'il ne manque plus que le téléphone', msg());
+  taper(fo('compagnie').elements.telephone, '450 555-0100'); await enr('compagnie'); verifier(/Choisissez maintenant vos services/.test(msg()) && z.checkVisibility(), 'coordonnées complètes : on passe aux services', msg());
+  taper($('metier-depart'), 'toiture'); await attendre(500); await enr('services'); verifier(/prochaine étape/.test(msg()) && $('p-tableau').checkVisibility(), 'services choisis : retour au guide', msg());
+  verifier(vus('#p-tableau .depart li.fait').length === 2 && /équipe/i.test($('p-tableau').querySelector('.depart li.ici')?.textContent || ''), 'deux étapes cochées, l’équipe est la suivante');
+  await aller('reglages/argent', 500); const b = fo('conditions').querySelector('[type=submit]'); await enr('conditions'); verifier(b.textContent === 'Enregistré ✓' && z.checkVisibility(), 'ailleurs : le bouton confirme, la page reste'); await attendre(2600); verifier(b.textContent === 'Enregistrer', 'puis il reprend son nom');
+  await charger('toiture'); await aller('reglages', 600); d.querySelector('[data-form=compagnie]').requestSubmit(); await attendre(500); verifier($('p-reglages').checkVisibility() && /Réglages enregistrés/.test(msg()), 'entreprise déjà active : aucun détour', msg());
+}
+
 async function sansDepot() {
   partie = 'Dépôt au choix : '; await charger('toiture', '#/reglages/argent'); await attendre(300); const z = $('p-reglages'), fo = () => z.querySelector('[data-form=conditions]'), zs = $('p-soumissions'), enr = async () => { fo().requestSubmit(); await attendre(400); }, cocher = async (el, v) => { if (el.checked !== v) el.click(); await attendre(60); }, neuve = async () => { await fermer(); await aller('tableau', 200); await aller('soumissions/nouvelle', 500); };
   verifier(fo().elements.avec_depot.checked && !fo().elements.depot.closest('label').hidden && Number(fo().elements.depot.value) === 20, 'réglages : la case est cochée, avec son pourcentage'); taper(fo().elements.depot, 35); await enr(); verifier(etat.reglages.depot === 35 && !('avec_depot' in etat.reglages), 'le pourcentage est au choix'); taper(fo().elements.depot, 0); await enr(); verifier(etat.reglages.depot === 35, 'case cochée sans pourcentage : refusé'); taper(fo().elements.depot, 35);
@@ -496,6 +514,6 @@ async function importation() {
   await charger('vide'); await clic('[data-vers=importer-clients]', $('p-tableau')); verifier(ouverte() && /Importer mes clients/.test(fen().textContent), 'le guide de départ offre l’import'); const dt = new w.DataTransfer(); dt.items.add(new w.File([classeur], 'c.xlsx')); const champ = fen().querySelector('[type=file]'); champ.files = dt.files; champ.dispatchEvent(new w.Event('change', { bubbles: true })); await attendre(500); verifier(/1 client à ajouter/.test(fen().textContent) && /450 555-0142/.test(fen().textContent), 'un fichier Excel choisi s’affiche', fen().innerText); await envoyer(600); verifier(T.leads.length === 1 && T.leads[0].entreprise === 'Éva Fictive', 'et s’ajoute');
 }
 
-for (const f of (new URLSearchParams(location.search).get('parties') || 'pipeline,production,finir,depot,sansDepot,gagne,metier,client,chantier,comptable,services,abonnement,lignes,livres,importation,horsLigne').split(',').map((n) => ({ pipeline, production, finir, depot, sansDepot, gagne, metier, client, chantier, comptable, services, abonnement, lignes, livres, importation, horsLigne })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
+for (const f of (new URLSearchParams(location.search).get('parties') || 'pipeline,production,finir,depot,sansDepot,guide,gagne,metier,client,chantier,comptable,services,abonnement,lignes,livres,importation,horsLigne').split(',').map((n) => ({ pipeline, production, finir, depot, sansDepot, guide, gagne, metier, client, chantier, comptable, services, abonnement, lignes, livres, importation, horsLigne })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
 document.getElementById('resume').textContent = (resultats.every((r) => r[0] === '✓') ? `✓ Tout passe (${resultats.length})\n` : `✗ ${resultats.filter((r) => r[0] === '✗').length} échec(s) sur ${resultats.length}\n`) + resultats.join('\n'); window.fini = true;
 </script></body></html>

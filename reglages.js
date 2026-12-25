@@ -4,6 +4,7 @@ import { $, e, dire, essayer, confirmer, peindre, image, imageEnTexte, choix, on
 import { S, garderReglages, avecProduction, demandeDepot } from './donnees.js';
 import { servicesValides } from './pipeline.js';
 import { METIERS, departMetier } from './metiers.js';
+import { etapesDepart, compteNeuf } from './depart.js';
 import { servicesHtml, lireServices, demarrerServices } from './services.js';
 export { finirMeta } from './services.js';
 export { finirQb } from './quickbooks.js';
@@ -62,6 +63,23 @@ export function dessiner() {
     ${volet('services', servicesHtml())}`);
   apercu(); part(); lireServices(zone);
   if (viser) { viser = false; zone.querySelector('[data-form=services]').scrollIntoView({ block: 'start' }); }
+}
+// Après « Enregistrer » : dire ce qui manque et, dans un compte neuf, mener à l'étape suivante du guide
+function suite(nom, f, b) {
+  const c = S.compagnie, neuf = compteNeuf() && etapesDepart().some((x) => !x[0]);
+  if (nom === 'services') dessiner();
+  if (neuf && nom === 'compagnie') {
+    const manque = [['adresse', 'l’adresse'], ['telephone', 'le téléphone']].filter(([k]) => !c[k]);
+    if (manque.length) { dire(`Enregistré. Il manque encore ${manque.map((m) => m[1]).join(' et ')}.`); return f.elements[manque[0][0]].focus(); }
+    if (!(S.reglages.services || []).length) { dire('Enregistré. Choisissez maintenant vos services.'); return zone.querySelector('[data-form=services]').scrollIntoView({ block: 'start' }); }
+  }
+  if (neuf && nom === 'services' && !(S.reglages.services || []).length) { dire('Aucun service pour le moment. Partez d’une liste déjà prête ou ajoutez le vôtre.', 'error'); return $('metier-depart').focus(); }
+  if (neuf && ['compagnie', 'services'].includes(nom)) { dire('Enregistré. Voici la prochaine étape.'); return outils.aller('p-tableau'); }
+  dire('Réglages enregistrés.');
+  if (!b.isConnected) return;
+  const texte = b.dataset.texte ||= b.textContent;
+  b.textContent = 'Enregistré ✓';
+  setTimeout(() => { b.textContent = texte; }, 2500);
 }
 function apercu() {
   const f = zone.querySelector('[data-form=compagnie]'), a = f.elements.couleur.value, b = f.elements.accent.value, logo = image(f.elements.logo.value);
@@ -146,6 +164,6 @@ export function demarrer(fournis) {
     let garde;
     const ok = await essayer(async () => { garde = await envois[nom](new FormData(ev.target)); });
     b.disabled = false;
-    if (ok && garde !== false) { dire('Réglages enregistrés.'); if (nom === 'services') dessiner(); }
+    if (ok && garde !== false) suite(nom, ev.target, b);
   });
 }

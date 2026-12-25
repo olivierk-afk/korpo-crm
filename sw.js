@@ -1,6 +1,6 @@
 // Garde une copie de l'application sur l'appareil, pour pointer sans réseau.
 // Le réseau passe toujours d'abord : la copie ne sert que s'il ne répond pas. Aucune donnée d'entreprise n'est gardée ici.
-const COPIE = 'crm-8';
+const COPIE = 'crm-9';
 const FICHIERS = ['./', 'style.css', 'pipeline.css', 'pages.css', 'img/logo.png', 'securite.js',
   ...['app', 'base', 'donnees', 'calcul', 'outils', 'photo', 'pipeline', 'importer', 'soumissions', 'envois', 'tableau', 'chantiers', 'calendrier', 'carte', 'heures', 'rentabilite', 'factures', 'depot', 'comptable', 'quickbooks', 'equipe', 'reglages', 'metiers', 'depart', 'services', 'forfaits', 'alertes', 'graphiques', 'doc/documents', 'doc/texte', 'doc/messages', 'doc/logo', 'doc/illustrations'].map((n) => `${n}.js`)];
 const AILLEURS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
