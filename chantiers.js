@@ -335,7 +335,11 @@ async function allerPlanifier(c, debut, { equipe_id, jours } = {}) {
   if (optionsEquipes().length) return planifier(c.id, null, { ...(debut ? { debut } : {}), equipe_id, jours });
   dire('Chantier créé. Ajoutez une équipe dans « Équipe » pour le planifier.');
 }
-export async function chantierDepuisSoumission(s) {
+// Deux touches rapprochées, ou la vente confirmée et le bouton en même temps : une seule création à la fois par soumission ou par lead
+const creations = new Map();
+const uneFois = (cle, faire) => { if (!creations.has(cle)) creations.set(cle, faire().finally(() => creations.delete(cle))); return creations.get(cle); };
+export const chantierDepuisSoumission = (s) => uneFois(`soumission:${s.id}`, () => depuisSoumission(s));
+async function depuisSoumission(s) {
   await relire('chantiers', 'budgets');
   const deja = S.chantiers.find((c) => c.soumission_id === s.id);
   if (deja) return allerPlanifier(deja);
@@ -353,7 +357,7 @@ export async function planifierLead(id, sansSoumission = false) {
   if (deja) return allerPlanifier(deja);
   const s = !sansSoumission && S.soumissions.filter((x) => x.lead_id === id && x.statut !== 'refusee' && (x.lignes || []).length).sort((a, b) => ['acceptee', 'vendue'].includes(b.statut) - ['acceptee', 'vendue'].includes(a.statut) || b.numero - a.numero)[0];
   if (s) return ['acceptee', 'vendue'].includes(s.statut) ? chantierDepuisSoumission(s) : outils.vendreSoumission(s.id, () => planifierLead(id, true));
-  await creerPuisPlanifier({ lead_id: id, nom: lead.entreprise, client: { nom: lead.entreprise, telephone: lead.telephone, courriel: lead.courriel, adresse: lead.adresse, lat: lead.lat, lng: lead.lng }, service: lead.services_vendus?.[0] || lead.services?.[0], budget: { contrat: nombre(lead.valeur) } });
+  await uneFois(`lead:${id}`, () => creerPuisPlanifier({ lead_id: id, nom: lead.entreprise, client: { nom: lead.entreprise, telephone: lead.telephone, courriel: lead.courriel, adresse: lead.adresse, lat: lead.lat, lng: lead.lng }, service: lead.services_vendus?.[0] || lead.services?.[0], budget: { contrat: nombre(lead.valeur) } }));
 }
 function modifier(c) {
   formulaire({ titre: 'Modifier le chantier', champs: [{ nom: 'nom', titre: 'Nom du chantier', valeur: c.nom, requis: true }, [{ nom: 'client', titre: 'Client', valeur: c.client?.nom }, { nom: 'telephone', titre: 'Téléphone', type: 'tel', valeur: c.client?.telephone }], { nom: 'courriel', titre: 'Courriel', type: 'email', valeur: c.client?.courriel }, { type: 'adresse', nom: 'adresse', valeur: c }, optionsServices().length && { type: 'liste', nom: 'service', titre: 'Service', options: optionsServices(), vide: true, valeur: c.service }],
