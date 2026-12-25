@@ -11,8 +11,8 @@ const section = (fond, html) => `<section class="d-${fond}">${html}</section>`;
 const titre = (debut, fin) => `<h2 class="d-grand"><span>${e(debut)}</span><em>${e(fin)}</em></h2><i class="d-trait"></i>`;
 const compte = (n) => Number(n).toLocaleString('fr-CA', { maximumFractionDigits: 2 });
 
-const couverture = (c, { debut, fin, pastille, pour }) => section('soleil', `<div class="d-couv"><div><div class="d-marque">${marque(c)}</div>
-  <h1 class="d-grand"><span>${e(debut)}</span><em>${e(fin)}</em></h1><p class="d-pastille">${e(pastille)}</p>${pour ? `<p class="d-pour">Préparé pour : ${e(pour)}</p>` : ''}</div>
+const couverture = (c, { debut, fin, pastille, pour, avant = 'Préparé pour' }) => section('soleil', `<div class="d-couv"><div><div class="d-marque">${marque(c)}</div>
+  <h1 class="d-grand"><span>${e(debut)}</span><em>${e(fin)}</em></h1><p class="d-pastille">${e(pastille)}</p>${pour ? `<p class="d-pour">${avant} : ${e(pour)}</p>` : ''}</div>
   <div>${image(c.photo) ? `<div class="d-image"><img src="${e(c.photo)}" alt=""></div>` : ''}<i class="d-trait"></i><div class="d-contact">${[c.adresse, [c.telephone, c.site].filter(Boolean).join(' · '), c.courriel, c.rbq && `RBQ ${c.rbq}`].filter(Boolean).map((x) => `<div>${e(x)}</div>`).join('')}</div></div></div>`);
 
 const travaux = (lignes) => `<div class="d-prix">${lignes.map((l) => `<div><b>${e(l.nom)}</b>${l.description ? `<p>${e(l.description)}</p>` : ''}<span>${argentCents(cent(l.quantite * l.prix))}</span>${Number(l.quantite) === 1 ? '' : `<small>${compte(l.quantite)} × ${argentCents(l.prix)}</small>`}</div>`).join('')}</div>`;
@@ -48,16 +48,18 @@ export function extraHtml(x, c, { chantier = {}, client = {}, preuve = false } =
     ${signee(x.signature, 'ce changement', preuve)}</article>`;
 }
 
-// Une facture. t : les montants calculés par etatFacture
+// Une facture, dans le même style que la soumission. t : les montants calculés par etatFacture
+const FACTURES = { depot: ['Votre dépôt,', 'pour réserver.', 'Dépôt', 'à la signature.'], progressive: ['Votre projet,', 'il avance.', 'Vos', 'travaux.'], finale: ['Votre projet,', 'bien terminé.', 'Vos', 'travaux.'], retenue: ['Votre projet,', 'dernière étape.', 'Retenue', 'à libérer.'] };
 export function factureHtml(f, t, c, { reglages: r = {}, chantier = null } = {}) {
-  const ligne = (a, b, classe = '') => `<tr class="${classe}"><td>${a}</td><td>${b}</td></tr>`, lieu = chantier && [chantier.nom, chantier.adresse].filter(Boolean).map(e).join(', ');
-  return `<article class="papier"><header><div class="papier-marque">${marque(c)}</div><div><h2>Facture</h2><p>N° ${e(f.numero)}</p></div></header>
-    <div class="papier-deux"><div><small>De</small><b>${e(c.nom)}</b>${[c.adresse, c.telephone, c.courriel, c.rbq && `RBQ ${c.rbq}`].filter(Boolean).map((x) => `<p>${e(x)}</p>`).join('')}</div><div><small>À</small><b>${e(f.client?.nom || '')}</b>${[f.client?.adresse, f.client?.courriel, f.client?.telephone].filter(Boolean).map((x) => `<p>${e(x)}</p>`).join('')}</div>
-      <div><small>Date</small><p>${dateEcrite(f.le)}</p></div><div><small>Payable au plus tard le</small><p>${dateEcrite(f.echeance)}</p></div></div>
-    <p class="papier-objet">${TYPES_FACTURE[f.type] || 'Facture'}${lieu ? ` · ${lieu}` : ''}</p>
-    <table><thead><tr><th>Description</th><th>Montant</th></tr></thead><tbody>${(f.lignes || []).map((l) => ligne(e(l.nom), argentCents(l.montant))).join('')}</tbody>
-      <tfoot>${ligne('Sous-total', argentCents(t.sous))}${t.retenue ? ligne(`Retenue de ${compte(f.retenue_pct)} %, facturée plus tard`, `− ${argentCents(t.retenue)}`) : ''}${ligne(`TPS (5 %)${r.no_tps ? ` · ${e(r.no_tps)}` : ''}`, argentCents(t.tps))}${ligne(`TVQ (9,975 %)${r.no_tvq ? ` · ${e(r.no_tvq)}` : ''}`, argentCents(t.tvq))}${ligne('Total', argentCents(t.total), 'total')}${t.paye ? ligne('Payé', `− ${argentCents(t.paye)}`) + ligne('Solde à payer', argentCents(t.solde), 'total') : ''}</tfoot></table>
-    ${f.note ? `<p class="papier-note">${e(f.note)}</p>` : ''}${r.paiement_texte ? `<p class="papier-note">${e(r.paiement_texte)}</p>` : ''}</article>`;
+  const [debut, fin, quoi, suite] = FACTURES[f.type] || FACTURES.finale, lignes = (f.lignes || []).map((l) => ({ ...l, montant: Number(l.montant) || 0 })), plus = lignes.filter((l) => l.montant >= 0), moins = lignes.filter((l) => l.montant < 0);
+  // La quantité ne s'écrit que si elle donne bien le montant de la ligne
+  const vues = plus.map((l) => (nombre(l.quantite) && cent(l.quantite * l.prix) === l.montant ? l : { ...l, quantite: 1, prix: l.montant }));
+  const total = `<div class="d-totaux">${moins.length ? rang('Total des travaux', argentCents(cent(plus.reduce((s, l) => s + l.montant, 0)))) + moins.map((l) => rang(e(l.nom).replace(/n° /g, 'n°&nbsp;'), `− ${argentCents(-l.montant)}`, 'd-moins')).join('') : ''}${rang(moins.length ? 'Reste avant taxes' : 'Sous-total', argentCents(t.sous))}${t.retenue ? rang(`Retenue de ${compte(f.retenue_pct)} %, facturée plus tard`, `− ${argentCents(t.retenue)}`, 'd-moins') : ''}${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'd-total')}${t.paye ? rang('Payé', `− ${argentCents(t.paye)}`) + rang('Solde à payer', argentCents(t.solde), 'd-total') : ''}</div>`;
+  const lieu = chantier && [chantier.nom, chantier.adresse].filter(Boolean).join(', ');
+  const regles = [['Date', dateEcrite(f.le)], f.echeance && ['À payer au plus tard le', dateEcrite(f.echeance)], lieu && ['Chantier', lieu], r.paiement_texte && ['Comment payer', r.paiement_texte], (r.no_tps || r.no_tvq) && ['Numéros de taxes', [r.no_tps && `TPS ${r.no_tps}`, r.no_tvq && `TVQ ${r.no_tvq}`].filter(Boolean).join('\n')]].filter(Boolean);
+  return `<article class="doc">${couverture(c, { debut, fin, pastille: `Facture n° ${f.numero}`, pour: [f.client?.nom, f.client?.adresse].filter(Boolean).join(', '), avant: 'Facturé à' })}
+    ${section('creme', `${titre(quoi, suite)}${travaux(vues)}${total}${f.note ? `<div class="d-note">${enHtml(f.note)}</div>` : ''}`)}
+    ${section('clair', `${titre('Paiement', 'et détails.')}<div class="d-regles">${regles.map(([n, x]) => `<div><h3>${n}</h3><p>${e(x)}</p></div>`).join('')}</div>`)}</article>`;
 }
 
 // Le style de l'entente, aux couleurs de l'entreprise
@@ -65,6 +67,6 @@ export function styleDocument(fonce, accent, surFonce, surAccent) {
   const peindre = (t) => t.replace(/#ffd65a|#ffe07a|#f7c733/gi, accent).replace(/#242426|#343437/gi, fonce);
   return `${peindre(STYLE_DOC)}.doc .d-prix{grid-template-columns:1fr}.doc .d-prix>div{text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px}.doc .d-prix>div>*{grid-column:1}.doc .d-prix b{min-height:0}.doc .d-prix p{margin:0;font-size:.82rem;white-space:pre-line}.doc .d-prix span{grid-column:2;grid-row:1;justify-self:end;align-self:start;margin:0;color:${surFonce}}.doc .d-prix small{color:#66635a}.doc .d-option small{white-space:pre-line}.doc .d-option em{color:${surFonce}}
 .doc .d-soleil{background:${fonce};color:${surFonce}}.doc .d-soleil .d-grand em{background:none;color:${accent}}.doc .d-soleil .d-pastille{background:${accent};color:${surAccent}}.doc .d-soleil .d-trait{background:${accent}}.doc .d-marque img{width:auto;max-width:190px;height:auto;max-height:84px;object-fit:contain}.doc .d-marque b{font-size:1.2rem}
-.doc .d-regles{display:grid;gap:16px 28px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.doc .d-regles h3{font-size:.9rem;margin:0 0 .15em}.doc .d-regles p{margin:0;font-size:.88rem}.doc .d-conditions{margin-top:22px;padding-top:16px;border-top:1px solid #e4dec9;font-size:.8rem}.doc .d-conditions>:first-child{margin-top:0}
+.doc .d-regles{display:grid;gap:16px 28px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.doc .d-regles h3{font-size:.9rem;margin:0 0 .15em}.doc .d-regles p{margin:0;font-size:.88rem;white-space:pre-line}.doc .d-totaux span:last-child{white-space:nowrap}.doc .d-moins{color:#66635a}.doc .d-conditions{margin-top:22px;padding-top:16px;border-top:1px solid #e4dec9;font-size:.8rem}.doc .d-conditions>:first-child{margin-top:0}
 .doc .d-depot{font-weight:600}.doc .d-note{margin-top:14px}.doc .d-signature{display:block;width:min(320px,100%);height:auto;background:#fff;border-radius:18px;margin-top:10px}.doc .d-preuve{font-size:.72rem;color:#66635a;word-break:break-word}`;
 }

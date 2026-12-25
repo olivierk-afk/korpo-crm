@@ -3,6 +3,7 @@ import { argent, argentCents, pourcent, heuresTexte, dateCourte, ymd, plusJours,
 import { $, e, ico, dire, essayer, confirmer, formulaire, poserChoix, fenetre, enTete, barre, vide, peindre, reduirePhoto, image, tel, kpi, onglets } from './outils.js';
 import { S, garder, retirer, creerNumerote, modifierChantier, completer, chantierDe, equipeDe, employeDe, leadDe, soumissionDe, dans, nomChantier, presents, bilan, argentDe, ETAPES_CHANTIER, nomStatut, estEquipe, fichiers, membresDe, relire, avecProduction, mainPrevue, budgetPour, suivreEquipes, equipesMaison, sousTraitants } from './donnees.js';
 import { extraHtml } from './doc/documents.js';
+import { depotDe, apercuSolde, inscrireDepot, depotNonPaye, facturerSolde, recevoirDepot, champsDepot, etapeArgent } from './factures.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, zoneEnvoi } from './envois.js';
 
 export const tables = ['chantiers', 'affectations', 'equipes', 'employes', 'heures', 'depenses', 'photos', 'budgets', 'extras', 'taux', 'factures', 'paiements', 'soumissions', 'suivis'];
@@ -31,12 +32,14 @@ function carte(c) {
   return `<article class="kx-pipe-carte" draggable="true" data-id="${e(c.id)}"><button type="button" data-ouvrir="${e(c.id)}"><b>${e(nomChantier(c))}</b><small>${e(c.adresse || 'Aucune adresse')}</small>
     <span class="bas"><strong>${b ? argent(b.revenu) : `N° ${e(c.numero)}`}</strong><small>${p ? `${dateCourte(p.debut)}${p.fin !== p.debut ? ` au ${dateCourte(p.fin)}` : ''}` : 'Sans date'}</small></span>
     ${q.length ? `<span class="equipes">${q.map(pastilleEquipe).join('')}</span>` : ''}${c.statut === 'en_cours' ? barre(c.avancement, `Avancement ${c.avancement} %`) : ''}
-    ${sur.length ? `<em class="jour">${sur.length} sur place</em>` : ''}${alerte ? `<em class="${alerte[0] === 'grave' ? 'retard' : 'manque'}">${e(alerte[1])}</em>` : c.statut === 'a_planifier' ? '<em class="manque">Aucune équipe prévue</em>' : ''}</button>
+    ${sur.length ? `<em class="jour">${sur.length} sur place</em>` : ''}${b && c.statut === 'termine' ? etiquetteArgent(c, b) : ''}${alerte ? `<em class="${alerte[0] === 'grave' ? 'retard' : 'manque'}">${e(alerte[1])}</em>` : c.statut === 'a_planifier' ? '<em class="manque">Aucune équipe prévue</em>' : ''}</button>
     <select aria-label="Changer l’étape de ${e(nomChantier(c))}">${ETAPES_CHANTIER.map(([s, n]) => `<option value="${s}"${s === c.statut ? ' selected' : ''}>${n}</option>`).join('')}</select></article>`;
 }
+const ARGENT = { sans_prix: ['Aucun prix inscrit', 'manque'], a_facturer: ['À facturer', 'retard'], a_envoyer: ['Facture à envoyer', 'manque'], a_recevoir: ['À recevoir', 'manque'], retenue: ['Retenue à facturer', 'manque'], paye: ['Payé au complet', 'jour'] };
+const etiquetteArgent = (c, b) => { const x = etapeArgent(c, b), [nom, classe] = ARGENT[x.etat]; return `<em class="${x.retard ? 'retard' : classe}">${nom}${x.montant ? ` · ${argent(x.montant)}` : ''}</em>`; };
 const cherche = (c) => { const q = recherche.toLowerCase(); return !q || `${c.numero} ${nomChantier(c)} ${c.adresse} ${c.client?.nom} ${c.client?.telephone}`.toLowerCase().includes(q); };
-// Les chantiers terminés quittent le tableau après deux mois ; ils restent dans la liste
-const recent = (c) => c.statut !== 'termine' || (c.fin_reelle || ymd(new Date(c.maj_le))) >= plusJours(ymd(), -60);
+// Les chantiers terminés et payés quittent le tableau après deux mois ; ils restent dans la liste
+const recent = (c) => c.statut !== 'termine' || (!estEquipe() && !['paye', 'sans_prix'].includes(etapeArgent(c).etat)) || (c.fin_reelle || ymd(new Date(c.maj_le))) >= plusJours(ymd(), -60);
 
 function listeChantiers(vus) {
   if (!vus.length) return vide(S.chantiers.length ? 'Aucun chantier ne correspond.' : 'Aucun chantier. Le premier se crée ici, ou en un clic depuis une soumission vendue.');
@@ -48,7 +51,13 @@ function listeChantiers(vus) {
 
 export function dessiner() {
   const c = ouvert && chantierDe(ouvert);
-  if (c) return peindre(zone, pageChantier(c)), chargerPhotos(c);
+  if (c) {
+    peindre(zone, pageChantier(c));
+    // Au téléphone, la barre d'étapes défile : on montre l'étape rendue
+    const barreE = zone.querySelector('.kx-pipe-barre'), ici = [...barreE.querySelectorAll('.faite')].at(-1);
+    if (ici) barreE.scrollLeft = ici.offsetLeft - barreE.offsetLeft - (barreE.clientWidth - ici.offsetWidth) / 2;
+    return chargerPhotos(c);
+  }
   ouvert = null;
   const vivants = S.chantiers.filter((x) => x.statut !== 'annule'), vus = vivants.filter(cherche), enCours = vivants.filter((x) => x.statut === 'en_cours').length, attente = vivants.filter((x) => ['a_planifier', 'planifie'].includes(x.statut));
   const garde = document.activeElement?.id === 'chantier-recherche';
@@ -72,25 +81,100 @@ export async function ouvrir(id) {
 async function changerStatut(c, statut) {
   if (!c || c.statut === statut) return;
   if (statut === 'planifie' && !affectationsDe(c).length) return planifier(c.id);
-  if (statut === 'termine' && !(await confirmer('Terminer ce chantier ?', `« ${nomChantier(c)} » passe à 100 %. Les pointages encore ouverts sur ce chantier restent à arrêter dans « Heures ».`, 'Terminer'))) return dessiner();
+  if (statut === 'termine') { dessiner(); return finirChantier(c.id); }
   const auj = ymd();
   await essayer(async () => {
     await modifierChantier(c.id, (x) => ({ statut, notes: trace(x, `Étape : ${nomStatut(statut)}`, { type: 'etape' }),
-      ...(statut === 'en_cours' && !x.debut_reel ? { debut_reel: auj } : {}), ...(statut === 'termine' ? { avancement: 100, fin_reelle: auj } : x.statut === 'termine' ? { fin_reelle: null } : {}) }));
+      ...(statut === 'en_cours' && !x.debut_reel ? { debut_reel: auj } : {}), ...(x.statut === 'termine' ? { fin_reelle: null } : {}) }));
     dire(`${nomChantier(c)} : ${nomStatut(statut).toLowerCase()}`);
-    if (statut === 'termine' && !estEquipe() && argentDe(chantierDe(c.id)).reste > 0) dire(`Reste à facturer : ${argent(argentDe(chantierDe(c.id)).reste)}`);
   });
   dessiner();
+}
+
+// ---------- Finir : la date, le dépôt, et la facture finale se crée toute seule ----------
+const ouvertsSur = (c) => dans('heures', 'chantier_id', c.id).filter((h) => !h.fin).length;
+const encorePointes = (n) => (n ? `${n} personne${n > 1 ? 's sont encore pointées' : ' est encore pointée'} sur ce chantier : arrêtez leur temps dans « Heures ».` : '');
+export async function finirChantier(id) {
+  if (!estEquipe()) await essayer(async () => { await completer(chantierDe(id)); await relire('factures', 'paiements', 'extras', 'budgets'); });
+  const c = chantierDe(id), deja = c?.statut === 'termine', auj = ymd();
+  if (!c) return;
+  const clore = (fin) => modifierChantier(c.id, (x) => ({ statut: 'termine', avancement: 100, fin_reelle: fin, debut_reel: x.debut_reel && x.debut_reel <= fin ? x.debut_reel : [periode(c)?.debut, fin].filter(Boolean).sort()[0], notes: trace(x, `Étape : Terminé`, { type: 'etape' }) }));
+  if (estEquipe()) {
+    if (!(await confirmer('Les travaux sont finis ?', `« ${nomChantier(c)} » passe à « Terminé ». Le bureau verra qu’il est prêt à facturer. ${encorePointes(ouvertsSur(c))}`, 'Oui, c’est fini'))) return dessiner();
+    await essayer(async () => { await clore(auj); dire('Chantier terminé. Le bureau peut facturer.'); });
+    return dessiner();
+  }
+  const d = depotDe(c), b = bilan(c), reste = argentDe(c, b).reste, demande = d.montant > 0 && !d.recu && !d.paye && b.revenu > 0, attente = dans('extras', 'chantier_id', c.id).filter((x) => x.statut === 'propose').length;
+  const avis = [encorePointes(ouvertsSur(c)), attente && `${attente} extra${attente > 1 ? 's attendent' : ' attend'} encore la réponse du client : ${attente > 1 ? 'ils ne seront pas facturés' : 'il ne sera pas facturé'}.`, !(b.revenu > 0) && 'Aucun prix n’est inscrit pour ce chantier : aucune facture ne sera créée. Inscrivez le prix dans « Coûts et profit ».'].filter(Boolean);
+  const vente = soumissionDe(c.soumission_id), recuLe = vente?.acceptee_le || vente?.vendue_le;
+  const resume = (paye, recu) => {
+    const t = apercuSolde(c, paye, recu), rang = (n, v, gras = '') => `<div class="rang ${gras}"><span>${n}</span><b>${argentCents(v)}</b></div>`, plus = cent(somme(t.lignes.filter((l) => l.montant > 0), 'montant'));
+    return t.sous <= 0 ? '<p>Tout est déjà facturé : aucune nouvelle facture.</p>' : `${rang('Travaux et extras', plus)}${t.lignes.filter((l) => l.montant < 0).map((l) => rang(e(l.nom), l.montant)).join('')}${t.retenue ? rang('Retenue, facturée plus tard', -t.retenue) : ''}${rang('Taxes', cent(t.tps + t.tvq))}${rang('Facture finale', t.total, 'gros')}`;
+  };
+  formulaire({ titre: deja ? 'Facture finale' : 'Les travaux sont finis ?', bouton: b.revenu > 0 && (apercuSolde(c).sous >= 0.01 || demande) ? (deja ? 'Créer la facture finale' : 'Terminer et créer la facture') : 'Terminer le chantier', classe: 'fin-chantier',
+    champs: [avis.length ? { html: `<div class="avis-fin">${avis.map((x) => `<p>${e(x)}</p>`).join('')}</div>` } : null, deja ? null : [{ type: 'date', nom: 'fin', titre: 'Terminé le', valeur: auj, requis: true }],
+      ...(demande ? [{ type: 'pastilles', nom: 'depot', titre: `Le dépôt de ${argentCents(d.montant)} a-t-il été payé ?`, options: [['oui', 'Oui, payé'], ['non', 'Non']], requis: true }, [{ type: 'nombre', nom: 'depot_montant', titre: 'Montant reçu, taxes comprises ($)', valeur: d.montant }, champsDepot(recuLe ? ymd(new Date(recuLe)) : auj)[0]], champsDepot(auj)[1]] : []),
+      b.revenu > 0 ? { html: '<div class="resume-fin" aria-live="polite"></div>' } : null].filter(Boolean),
+    autre: !deja && b.revenu > 0 && reste >= 0.01 ? ['Terminer sans créer de facture', async () => { await clore(auj); dire('Chantier terminé. La facture reste à créer.'); dessiner(); }] : null,
+    pret: (f) => {
+      const suivre = () => {
+        const choix = demande ? f.elements.depot.value : '', zoneResume = f.querySelector('.resume-fin');
+        if (demande) for (const n of ['depot_montant', 'depot_le', 'depot_moyen']) { const x = f.elements[n]; (x instanceof RadioNodeList ? x[0] : x).closest('fieldset, .kx-choix, label').hidden = choix !== 'oui'; }
+        if (zoneResume) zoneResume.innerHTML = demande && !choix ? '<p>Répondez à la question sur le dépôt pour voir le montant de la facture.</p>' : resume(choix ? choix === 'oui' : undefined, choix === 'oui' && Number(f.elements.depot_montant.value));
+      };
+      f.addEventListener('input', suivre); f.addEventListener('change', suivre); suivre();
+    },
+    envoyer: async (v) => {
+      if (v.depot === 'oui' && !(nombre(v.depot_montant) > 0 && v.depot_montant <= d.montant + 0.005 || (!d.f && nombre(v.depot_montant) > 0 && v.depot_montant <= apercuSolde(c).total))) { dire('Vérifiez le montant du dépôt : il dépasse ce qui est à payer.', 'error'); return false; }
+      if (v.fin > auj) { dire('La date de fin ne peut pas être dans le futur.', 'error'); return false; }
+      if (v.depot === 'oui') await inscrireDepot(c, { montant: v.depot_montant, le: v.depot_le, moyen: v.depot_moyen });
+      if (v.depot === 'non') await depotNonPaye(c);
+      if (!deja) await clore(v.fin);
+      const f = b.revenu > 0 ? await facturerSolde(chantierDe(c.id)) : null;
+      if (!f) { dessiner(); return dire(b.revenu > 0 ? 'Chantier terminé. Tout était déjà facturé.' : 'Chantier terminé.'); }
+      dire(`${deja ? '' : 'Chantier terminé. '}Vérifiez la facture finale, puis envoyez-la.`);
+      setTimeout(() => outils.ouvrir('facture', f.id));
+    } });
+}
+
+// Toujours la même question au même endroit : où en est-on, et quoi faire ensuite ?
+function prochaineEtape(c, b) {
+  if (c.statut === 'annule') return '';
+  const p = periode(c), auj = ymd(), bureau = !estEquipe(), geste = (attribut, texte, fort = true) => `<button type="button" class="ui-btn ${fort ? 'ui-btn-primary' : 'ui-btn-outline'}" ${attribut}>${texte}</button>`;
+  const dates = p && (p.debut === p.fin ? `le ${dateCourte(p.debut)}` : `du ${dateCourte(p.debut)} au ${dateCourte(p.fin)}`);
+  const [titre, texte, gestes] = ({
+    a_planifier: () => ['Aucune date prévue', bureau ? 'Choisissez l’équipe et les jours.' : 'Le bureau choisit la date.', bureau ? [geste('data-action="planifier"', 'Planifier les travaux'), geste('data-statut="en_cours"', 'Commencer maintenant', false)] : []],
+    planifie: () => [p && p.debut < auj ? `Devait commencer le ${dateCourte(p.debut)}` : `Prévu ${dates || 'bientôt'}`, 'Le premier pointage sur place le met « En cours » tout seul.', [geste('data-statut="en_cours"', 'Commencer les travaux')]],
+    en_cours: () => [`Commencé le ${dateCourte(c.debut_reel || p?.debut || auj)}`, p && p.fin < auj ? `La fin était prévue le ${dateCourte(p.fin)}` : p ? `Fin prévue le ${dateCourte(p.fin)}` : '', [geste('data-statut="termine"', 'Les travaux sont finis'), geste('data-statut="en_pause"', 'Mettre en pause', false)]],
+    en_pause: () => ['En pause', 'Reprenez quand l’équipe retourne sur place.', [geste('data-statut="en_cours"', 'Reprendre les travaux'), geste('data-statut="termine"', 'Les travaux sont finis', false)]],
+    termine: () => {
+      const fin = `Terminé le ${dateCourte(c.fin_reelle || auj)}`, rouvrir = geste('data-statut="en_cours"', 'Rouvrir le chantier', false);
+      if (!bureau) return [fin, 'Le bureau s’occupe de la facture.', []];
+      const x = etapeArgent(c, b), voir = (t) => geste(`data-facture="${e(x.f?.id)}"`, t);
+      return { sans_prix: [fin, 'Aucun prix n’est inscrit pour ce chantier.', [geste('data-action="budget"', 'Inscrire le prix'), rouvrir]], a_facturer: [`${fin}, pas encore facturé`, `Il reste ${argent(x.montant)} à facturer, avant taxes.`, [geste('data-action="finir"', 'Créer la facture finale'), rouvrir]],
+        a_envoyer: [`${fin}, facture à envoyer`, `La facture n° ${e(x.f?.numero)} de ${argentCents(x.montant || 0)} est prête.`, [voir('Vérifier et envoyer la facture'), rouvrir]], a_recevoir: [x.retard ? 'Paiement en retard' : 'En attente du paiement', `${argentCents(x.montant || 0)} à recevoir${x.nb > 1 ? `, sur ${x.nb} factures` : `, facture n° ${e(x.f?.numero)}`}.`, [voir('Voir la facture'), rouvrir]],
+        retenue: ['Il reste la retenue', `${argent(x.montant)} avant taxes, à facturer quand le client la libère.`, [geste('data-action="facture"', 'Facturer la retenue')]], paye: ['Terminé et payé au complet', 'Il ne reste rien à faire.', []] }[x.etat];
+    }
+  })[c.statut]();
+  const d = bureau && c.statut !== 'termine' ? depotDe(c) : null;
+  const depot = d && d.montant > 0 ? `<div class="depot-suite"><span>${d.recu ? `✓ Dépôt de ${argentCents(d.montant)} reçu` : `Dépôt de ${argentCents(cent(d.montant - d.paye))} à recevoir`}</span>${d.recu ? '' : geste('data-action="depot"', 'Dépôt reçu', false)}</div>` : '';
+  return `<section class="etape-suite" aria-label="Prochaine étape"><div><h3>${titre}</h3>${texte ? `<p>${texte}</p>` : ''}</div>${gestes.length ? `<div class="gestes">${gestes.join('')}</div>` : ''}${depot}</section>`;
+}
+// La barre : les vraies étapes du chantier, puis la facture et le paiement. « En pause » n'est qu'un arrêt pendant « En cours ».
+function barreEtapes(c, b) {
+  const etapes = ETAPES_CHANTIER.filter(([s]) => s !== 'en_pause'), ici = c.statut === 'en_pause' ? 'en_cours' : c.statut, rang = etapes.findIndex(([s]) => s === ici), x = !estEquipe() && c.statut === 'termine' ? etapeArgent(c, b).etat : '';
+  const facture = ['a_recevoir', 'retenue', 'paye'].includes(x), paye = x === 'paye';
+  return `<nav class="kx-pipe-barre" aria-label="Étapes du chantier">${etapes.map(([s, n], i) => `<button type="button" data-statut="${s}" class="${i <= rang ? 'faite' : ''}"${s === ici ? ' aria-current="step"' : ''}>${c.statut === 'en_pause' && s === 'en_cours' ? 'En pause' : n}</button>`).join('')}${estEquipe() ? '' : `<button type="button" data-onglet="factures" class="${facture ? 'faite' : ''}">Facturé</button><button type="button" data-onglet="factures" class="${paye ? 'faite' : ''}">Payé</button>`}</nav>`;
 }
 
 // ---------- Page d'un chantier ----------
 const ONGLETS = () => [['suivi', 'Suivi'], ...(estEquipe() ? [] : [['coutant', 'Coûts et profit'], ['extras', 'Extras'], ['factures', 'Facturation']]), ['heures', 'Heures'], ['photos', 'Photos']];
 function pageChantier(c) {
   const p = periode(c), info = (n, v) => (v ? `<div><dt>${n}</dt><dd>${v}</dd></div>` : ''), numero = tel(c.client?.telephone), b = estEquipe() ? null : bilan(c);
-  const rang = ETAPES_CHANTIER.findIndex(([s]) => s === c.statut), sur = presents(c.id), lie = c.soumission_id && soumissionDe(c.soumission_id), lead = c.lead_id && leadDe(c.lead_id);
+  const sur = presents(c.id), lie = c.soumission_id && soumissionDe(c.soumission_id), lead = c.lead_id && leadDe(c.lead_id);
   return `<div class="kx-pipe-entete"><button type="button" data-retour>← Chantiers</button><div><h2>${e(nomChantier(c))}</h2><p>Chantier n° ${e(c.numero)}${rangJour(c) && c.statut === 'en_cours' ? ` · ${rangJour(c)}` : ''}${sur.length ? ` · ${sur.length} sur place` : ''}</p></div>
       ${c.adresse ? `<a class="ui-btn ui-btn-outline" href="${lienItineraire(c)}" target="_blank" rel="noopener">${ico('boussole')} Itinéraire</a>` : ''}${estEquipe() ? '' : '<button type="button" data-action="modifier">Modifier</button>'}</div>
-    <nav class="kx-pipe-barre" aria-label="Étapes du chantier">${ETAPES_CHANTIER.map(([s, n], i) => `<button type="button" data-statut="${s}" class="${i <= rang ? 'faite' : ''}"${s === c.statut ? ' aria-current="step"' : ''}>${n}</button>`).join('')}</nav>
+    ${barreEtapes(c, b)}${prochaineEtape(c, b)}
     ${c.statut === 'annule' ? '<p class="bandeau">Ce chantier est annulé.</p>' : ''}
     <div class="kx-pipe-deux"><aside>
       <section class="kx-pipe-bloc"><h3>Avancement<em>${Number(c.avancement) || 0} %</em></h3><input type="range" style="--p:${Number(c.avancement) || 0}%" min="0" max="100" step="5" value="${Number(c.avancement) || 0}" data-avancement aria-label="Avancement du chantier en pourcentage">
@@ -360,7 +444,7 @@ function avis(c) {
     essayer(async () => { await modifierChantier(c.id, (x) => ({ avis_le: new Date().toISOString(), notes: trace(x, 'Avis demandé au client', { type: 'etape' }) })); f.close(); dessiner(); });
   });
 }
-const actions = { modifier, avis, budget, planifier: (c) => planifier(c.id), depense: (c) => nouvelleDepense(c.id), extra: (c) => extra(c), facture: (c) => outils.nouvelleFacture(c.id), photo: ajouterPhoto, pointer: (c) => outils.ouvrirPointage(c.id),
+const actions = { modifier, avis, budget, planifier: (c) => planifier(c.id), depense: (c) => nouvelleDepense(c.id), extra: (c) => extra(c), facture: (c) => outils.nouvelleFacture(c.id), finir: (c) => finirChantier(c.id), depot: (c) => recevoirDepot(c, dessiner), photo: ajouterPhoto, pointer: (c) => outils.ouvrirPointage(c.id),
   annuler: async (c) => { if (await confirmer('Annuler ce chantier ?', 'Il quitte le tableau, le calendrier et la carte. Ses heures et ses dépenses restent.', 'Annuler le chantier')) changerStatut(c, 'annule'); } };
 export function demarrer(fournis) {
   outils = fournis;

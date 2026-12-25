@@ -162,6 +162,24 @@ export function totauxFacture(f) {
   const sous = cent(somme(f.lignes || [], 'montant')), retenue = cent(sous * Math.min(100, nombre(f.retenue_pct)) / 100), net = cent(sous - retenue);
   return { sous, retenue, net, ...taxes(net) };
 }
+// Le montant avant taxes d'un dépôt reçu taxes comprises. Jamais plus que ce qui a été reçu : au pire, un ou deux cents de moins.
+export function netDe(total) {
+  const autour = cent(total / 1.14975);
+  return [2, 1, 0, -1, -2, -3].map((k) => cent(autour + k / 100)).find((n) => taxes(n).total <= cent(total)) ?? autour;
+}
+// La facture finale : tout ce qui a été vendu, puis ce qui a déjà été facturé en moins. Son sous-total est exactement ce qui reste.
+export function lignesFinales({ contrat, soumission = null, extras = [], factures = [], payee = () => false }) {
+  const t = soumission && totauxSoumission(soumission), lignes = [];
+  if (t && Math.abs(t.net - contrat) < 0.01) {
+    for (const l of lignesRetenues(soumission)) lignes.push({ nom: l.nom, description: l.description || '', quantite: Number(l.quantite), prix: Number(l.prix), montant: cent(l.quantite * l.prix) });
+    if (t.rabais) lignes.push({ nom: 'Rabais', montant: -t.rabais });
+    const ecart = cent(contrat - somme(lignes, 'montant'));
+    if (ecart && lignes.length) { const l = lignes[0]; lignes[0] = { nom: l.nom, description: l.description, montant: cent(l.montant + ecart) }; }
+  } else if (contrat) lignes.push({ nom: 'Travaux selon le contrat', montant: cent(contrat) });
+  for (const x of extras.filter((y) => y.statut === 'accepte')) lignes.push({ nom: `Extra : ${x.titre}`, description: x.description || '', montant: cent(Number(x.montant)) });
+  for (const f of factures.filter((y) => y.statut !== 'annulee' && y.type !== 'retenue').sort((a, b) => a.numero - b.numero)) lignes.push({ nom: `${f.type === 'depot' ? 'Dépôt' : 'Montant'} déjà ${payee(f) ? 'payé' : 'facturé'} (facture n° ${f.numero})`, montant: -totauxFacture(f).sous });
+  return lignes;
+}
 // QuickBooks refuse les montants négatifs : une facture avec un escompte ou une retenue y entre en une seule ligne, au montant net
 export function lignesNettes(f) {
   const t = totauxFacture(f), lignes = (f.lignes || []).filter((l) => Number(l.montant));

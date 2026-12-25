@@ -191,3 +191,9 @@ html body .kx-pipe-fiche.comptable .resultat { display: flex; flex-direction: co
 .interne .par-unite { grid-column: 1 / -1; margin: 0; } .interne .par-unite[hidden] { display: none; }
 
 [data-form=services] { scroll-margin-top: 6rem; }
+
+/* ---------- Chantier : où en est-on, et quoi faire ensuite ---------- */
+.etape-suite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .9rem 1.4rem; margin: 1rem 0; padding: 1.15rem 1.35rem; border-radius: 1.5rem; background: var(--bg-card); border: 1px solid var(--border-strong); } .etape-suite h3 { margin: 0; font-size: 1.15rem; font-weight: 600; } .etape-suite p { margin: .15rem 0 0; font-size: .86rem; color: var(--text-muted); }
+.etape-suite .gestes { display: flex; flex-wrap: wrap; gap: .55rem; } .depot-suite { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; padding-top: .85rem; border-top: 1px solid var(--border-strong); font-size: .88rem; font-weight: 500; }
+@media (max-width: 640px) { .etape-suite .gestes, .etape-suite .gestes button { width: 100%; } .etape-suite .gestes button { min-height: 3rem; } }
+.resume-fin, .avis-fin { padding: .9rem 1.05rem; border-radius: 1.1rem; background: var(--bg-muted); font-size: .88rem; } .kx-pipe-fiche > .resume-fin, .kx-pipe-fiche > .avis-fin { display: block; } .resume-fin .rang { display: flex; justify-content: space-between; gap: 1rem; padding: .16rem 0; } .resume-fin .rang b { white-space: nowrap; font-weight: 500; } .resume-fin .gros { margin-top: .35rem; padding-top: .5rem; border-top: 1px solid var(--border-strong); font-size: 1.02rem; font-weight: 600; } .resume-fin .gros b { font-weight: 700; } .resume-fin p, .avis-fin p { margin: 0; } .avis-fin p + p { margin-top: .4rem; } .avis-fin { border-left: 4px solid var(--accent, #f2b04a); }

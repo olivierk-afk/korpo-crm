@@ -238,6 +238,10 @@ async function demarrerEnLigne() {
   $('ecran-connexion').hidden = Boolean(session);
   if (!session) return;
   compagnies = await base.compagnies();
+  // Au retour d'une inscription, c'est la nouvelle entreprise qui s'ouvre, même si la personne en avait déjà une
+  const neuve = localStorage.getItem('crm_nouvelle'), venue = neuve && compagnies.findLast((c) => c.nom === neuve);
+  if (venue) localStorage.setItem('crm_compagnie', venue.id);
+  localStorage.removeItem('crm_nouvelle');
   const compagnie = compagnies.find((c) => c.id === localStorage.getItem('crm_compagnie')) || compagnies[0];
   if (!compagnie) { await base.deconnecter(); $('ecran-connexion').hidden = false; return dire('Ce compte n’est relié à aucune entreprise.', 'error'); }
   const profil = await base.profil(compagnie.id, session.user.email);
@@ -249,7 +253,7 @@ async function ouvrirApplication(compagnie, profil, charger) {
   ouvrirDonnees(base, compagnie, profil);
   brancherAdresses(base.chercherAdresse);
   const outils = { base, compagnie, profil: S.profil, aller, adresse, ouvrir, noterVente, noterEnvoi, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
-    creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, nouvelleFacture: factures.nouvelleFacture, ligneFacture: factures.ligneFacture, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
+    creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
   habiller(); dessinerMenus(); dessinerCompte();
   demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils);
   for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages]) m.demarrer(outils);

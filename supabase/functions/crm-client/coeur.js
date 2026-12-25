@@ -37,7 +37,7 @@ const DOCS = {
   facture: {
     table: 'factures', nom: (d) => `Facture n° ${d.numero}`, bouton: 'Voir ma facture', depart: ['brouillon'], ouverts: ['envoyee'], page: 'factures',
     premier: (d) => d.statut === 'brouillon', envoi: (le) => ({ statut: 'envoyee', envoyee_le: le }), motif: (d) => (totauxFacture(d).total > 0 ? '' : 'Le total doit être plus grand que zéro.'),
-    contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { numero: d.numero, type: d.type, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ nom: l.nom, montant: Number(l.montant) })), retenue_pct: nombre(d.retenue_pct), le: d.le, echeance: d.echeance, note: d.note || '', chantier: c && { nom: c.nom || '', adresse: c.adresse || '' } }; }
+    contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { numero: d.numero, type: d.type, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ nom: l.nom, montant: Number(l.montant), ...(l.description ? { description: l.description } : {}), ...(l.quantite ? { quantite: Number(l.quantite), prix: Number(l.prix) } : {}) })), retenue_pct: nombre(d.retenue_pct), le: d.le, echeance: d.echeance, note: d.note || '', chantier: c && { nom: c.nom || '', adresse: c.adresse || '' } }; }
   }
 };
 const vitrine = (c) => Object.fromEntries(['nom', 'logo', 'photo', 'adresse', 'telephone', 'courriel', 'site', 'rbq'].map((k) => [k, c[k] || '']).concat([['couleur', couleur(c.couleur, '#242426')], ['accent', couleur(c.accent, '#ffd65a')]]));
