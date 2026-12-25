@@ -216,3 +216,10 @@ html body .kx-pipe-fiche.comptable .resultat { display: flex; flex-direction: co
 .demande-depot .doc-lien em { font-style: normal; font-size: .78rem; font-weight: 600; } .demande-depot .doc-lien small { display: block; } .demande-depot .doc-lien b { overflow-wrap: anywhere; } .demande-depot .ui-btn { justify-content: center; text-align: center; }
 .demande-depot .regle { font-size: .75rem; line-height: 1.45; color: var(--text-secondary); } .demande-depot .regle a { text-decoration: underline; }
 .depot-suite > span small { display: block; margin-top: .15rem; font-weight: 400; color: var(--text-secondary); }
+
+/* Choisir un forfait : trois cartes, une seule cochée */
+.forfaits { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: .5rem; margin: 0; padding: 0; border: 0; } .forfaits .cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+html body .forfaits label { position: relative; display: block; margin: 0; cursor: pointer; } html body .forfaits input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; opacity: 0; }
+.forfaits span { display: grid; gap: .1rem; height: 100%; padding: .9rem 1rem; border: 2px solid var(--border-strong); border-radius: 1rem; } .forfaits b { font-size: .82rem; font-weight: 600; } .forfaits strong { font-size: 1.5rem; font-weight: 600; line-height: 1.2; } .forfaits small { font-size: .72rem; }
+.forfaits input:checked + span { border-color: var(--or); background: var(--or); color: var(--sur-or); } .forfaits input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 2px; } .forfaits input:disabled + span { opacity: .45; cursor: not-allowed; }
+html body .champs .forfaits label small, html body .forfaits small { color: inherit; opacity: .8; } html body .forfaits input:checked + span small { opacity: 1; }

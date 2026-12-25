@@ -23,3 +23,7 @@ export async function garderBranchement(x, compagnie_id, genre, champs) {
   const deja = await x.db.un('branchements', { compagnie_id, genre });
   return deja ? x.db.maj('branchements', deja.id, champs) : x.db.inserer('branchements', { compagnie_id, genre, donnees: {}, actif: false, ...champs });
 }
+// Une clé de test accepte de fausses cartes : elle ne sert qu'aux entreprises d'essai nommées dans le serveur.
+// null : vraie clé, ouverte à toutes. Tout ce qui n'est pas clairement une vraie clé est traité comme un essai.
+export const entreprisesEssai = (cle, liste) => (/^(sk|rk)_live_/.test(cle) ? null : String(liste || '').split(',').map((y) => y.trim()).filter(Boolean));
+export const stripePour = (x, compagnie_id) => { const essai = x.deps.config?.stripe_essai; return x.deps.stripe && (!essai || essai.includes(String(compagnie_id))) ? x.deps.stripe : null; };

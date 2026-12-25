@@ -105,6 +105,22 @@ export function baseEssai(genre) {
   const site = new URL('..', location.href).href.replace(/\/$/, '');
   etat.services = demo; etat.appels = []; etat.reponses = {}; etat.comptes = [];
   const faux = (nom, defaut) => async (methode, chemin, p, plus = {}) => { etat.appels.push({ nom, methode, chemin, p, plus }); const r = Object.entries(etat.reponses).find(([k]) => chemin.startsWith(k))?.[1]; if (r instanceof Error) throw r; return copie(r ?? defaut(chemin, p)); };
+  // Faux Stripe : garde ses prix, ses clients et ses abonnements ; mettre etat.stripe.taxes = [] pour une TPS/TVQ oubliée
+  const st = etat.stripe = { prix: [], abonnements: [], sessions: [], taxes: [{ country: 'CA', country_options: { ca: { type: 'standard' } } }, { country: 'CA', country_options: { ca: { type: 'province_standard', province_standard: { province: 'QC' } } } }] };
+  const fauxStripe = faux('stripe', (c, p) => {
+    const q = new URLSearchParams(c.split('?')[1] || ''), abo = /^subscriptions\/(.+)$/.exec(c), ses = /^checkout\/sessions\/(.+)\/expire$/.exec(c);
+    if (c === 'tax/settings') return { status: 'active' };
+    if (c.startsWith('tax/registrations?')) return { data: st.taxes };
+    if (c.startsWith('prices?')) return { data: st.prix.filter((x) => x.lookup_key === q.get('lookup_keys[]')) };
+    if (c === 'prices') { const x = { id: `price_${st.prix.length + 1}`, ...p }; st.prix.push(x); return x; }
+    if (c === 'customers') return { id: 'cus_1' };
+    if (c.startsWith('subscriptions?')) return { data: st.abonnements.filter((x) => x.customer === q.get('customer')) };
+    if (abo) { const x = st.abonnements.find((y) => y.id === abo[1]); if (p?.items) x.items.data = [{ id: p.items[0].id, price: st.prix.find((y) => y.id === p.items[0].price) }]; return x; }
+    if (c.startsWith('checkout/sessions?')) return { data: st.sessions.filter((x) => x.status === 'open' && x.customer === q.get('customer')) };
+    if (ses) { st.sessions.find((x) => x.id === ses[1]).status = 'expired'; return {}; }
+    if (c === 'checkout/sessions' && p.mode === 'subscription') st.sessions.push({ id: `cs_${st.sessions.length + 1}`, status: 'open', customer: p.customer });
+    return { id: 'acct_1', charges_enabled: true, url: `https://paiement.test/${c}` };
+  });
   // Faux QuickBooks : garde ses fiches, refuse les doublons et les vieux jetons, calcule ses taxes comme le vrai
   const refusQb = (statut, code, Detail = code) => Object.assign(new Error(Detail), { statut, code }), coffreEssai = coffre('phrase d’essai'), rond = (v) => Math.round(v * 100 + 1e-6) / 100;
   const qb = etat.qb = { jeton: 0, n: 100, panne: null, arrondi: 0, demandes: new Map(), Customer: [], Vendor: [], Invoice: [], Payment: [], Item: [], CompanyInfo: [{ CompanyName: 'Livres de Toitures Essai' }], Preferences: [{ SalesFormsPrefs: { CustomTxnNumbers: true }, CurrencyPrefs: { HomeCurrency: { value: 'CAD' }, MultiCurrencyEnabled: false } }],
@@ -177,8 +193,8 @@ export function baseEssai(genre) {
   };
   const deps = () => ({ db, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: '0.0.0.0', agent: 'essai', cron: false, membre: null,
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
-    ...(etat.services ? { stripe: faux('stripe', (c) => ({ id: 'acct_1', charges_enabled: true, url: `https://paiement.test/${c}` })), meta: faux('meta', () => ({ success: true })), intuit, interac, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
-      config: { prix: 'price_1', inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', intuit_app: 'intuit_1' }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif' } } : {}) });
+    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, interac, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
+      config: { stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', intuit_app: 'intuit_1' }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif' } } : {}) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;
   // Les relances automatiques, à l'heure voulue

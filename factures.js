@@ -146,11 +146,13 @@ export function etapeArgent(c, b = bilan(c)) {
 
 // ---------- Préparer : le montant se propose tout seul ----------
 export function proposer(c, type) {
-  const b = bilan(c), a = argentDe(c, b), depot = nombre(soumissionDe(c.soumission_id)?.depot_pct ?? S.reglages.depot ?? 15), retenue = nombre(dans('budgets', 'chantier_id', c.id)[0]?.retenue);
+  const b = bilan(c), a = argentDe(c, b), depot = pctDepot(c), retenue = nombre(dans('budgets', 'chantier_id', c.id)[0]?.retenue);
   return { depot: { nom: `Dépôt de ${depot.toLocaleString('fr-CA')} % à la signature`, montant: Math.min(a.reste, cent(b.revenu * depot / 100)), retenue: 0 }, progressive: { nom: `Travaux exécutés à ${b.avance} %, moins les montants déjà facturés`, montant: Math.max(0, cent(b.revenu * b.avance / 100 - a.facture)), retenue },
     finale: { nom: 'Solde du contrat et des extras acceptés', montant: a.reste, retenue }, retenue: { nom: 'Libération de la retenue', montant: a.retenue, retenue: 0 } }[type];
 }
-const typeProbable = (c) => { const a = argentDe(c); return !a.facture && c.statut !== 'termine' ? 'depot' : c.statut === 'termine' ? (a.reste > 0 ? 'finale' : a.retenue > 0 ? 'retenue' : 'finale') : 'progressive'; };
+const pctDepot = (c) => nombre(soumissionDe(c.soumission_id)?.depot_pct ?? S.reglages.depot ?? 15);
+// Sans dépôt au contrat : ce qui est exécuté, sinon le solde
+const typeProbable = (c) => { const a = argentDe(c); return !a.facture && c.statut !== 'termine' ? (pctDepot(c) ? 'depot' : bilan(c).avance > 0 ? 'progressive' : 'finale') : c.statut === 'termine' ? (a.reste > 0 ? 'finale' : a.retenue > 0 ? 'retenue' : 'finale') : 'progressive'; };
 export function nouvelleFacture(chantier = null) {
   const choix = S.chantiers.filter((c) => c.statut !== 'annule').sort((a, b) => b.numero - a.numero);
   if (!choix.length) return dire('Créez d’abord un chantier : la facture en part.', 'error');
@@ -162,6 +164,7 @@ export function nouvelleFacture(chantier = null) {
     const s = proposer(c, form.elements.type.value), a = argentDe(c);
     // La retenue ne se propose que s'il y en a une à libérer
     form.querySelector('[name=type][value=retenue]').closest('label').hidden = !(a.retenue > 0 || form.elements.type.value === 'retenue');
+    form.querySelector('[name=type][value=depot]').closest('label').hidden = !(pctDepot(c) || form.elements.type.value === 'depot');
     form.elements.nom.value = s.nom; form.elements.montant.value = s.montant; form.elements.retenue_pct.value = s.retenue || '';
     form.querySelector('.resume').textContent = `Contrat et extras : ${argent(bilan(c).revenu)} · déjà facturé : ${argent(a.facture)} · reste : ${argent(a.reste)}${a.retenue ? ` · retenue à libérer : ${argent(a.retenue)}` : ''}`;
   };

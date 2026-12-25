@@ -204,3 +204,5 @@ export const heuresTotales = (c) => dans('heures', 'chantier_id', c.id).reduce((
 // ---------- Étapes de la production ----------
 export const ETAPES_CHANTIER = [['a_planifier', 'À planifier'], ['planifie', 'Planifié'], ['en_cours', 'En cours'], ['en_pause', 'En pause'], ['termine', 'Terminé']];
 export const nomStatut = (s) => ETAPES_CHANTIER.find(([c]) => c === s)?.[1] || 'Annulé';
+// L'entreprise demande-t-elle un dépôt à la signature ? 0 % veut dire non
+export const demandeDepot = (r = S.reglages) => Number(r.depot ?? 15) > 0;

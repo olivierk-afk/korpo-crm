@@ -1,5 +1,5 @@
 // La même base que « base.js », mais sur un PostgreSQL temporaire dans le navigateur, avec les vrais fichiers SQL.
-// Les fichiers sont copiés dans tests/_sql (1 à 5, jamais publiés). Rien ne touche la vraie base ; aucun courriel ne part.
+// Les fichiers sont copiés dans tests/_sql (1 à 6, jamais publiés). Rien ne touche la vraie base ; aucun courriel ne part.
 import { traiter } from '../supabase/functions/crm-client/coeur.js';
 import { baseEssai } from './base-essai.js';
 const { PGlite } = await import('https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.2.17/dist/index.js');
@@ -13,7 +13,7 @@ await db.exec(`create role anon; create role authenticated; create role service_
   create function storage.foldername(n text) returns text[] language sql immutable as $$ select (string_to_array(n, '/'))[1:array_length(string_to_array(n, '/'), 1) - 1] $$;
   grant usage on schema auth, storage, public to anon, authenticated, service_role; grant all on storage.objects to authenticated;
   alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
-for (const n of [1, 2, 3, 4, 5]) await db.exec(await (await fetch(`_sql/${n}.sql`)).text());
+for (const n of [1, 2, 3, 4, 5, 6]) await db.exec(await (await fetch(`_sql/${n}.sql`)).text());
 const colonnes = {};
 for (const x of (await db.query("select table_name t, column_name c from information_schema.columns where table_schema = 'public' and table_name like 'crm\\_%'")).rows) (colonnes[x.t.slice(4)] ??= new Set()).add(x.c);
 

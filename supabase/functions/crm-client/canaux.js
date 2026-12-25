@@ -4,7 +4,8 @@
 import { nombre, cent, argentCents, etatFacture } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { METIERS, departMetier } from '../../../metiers.js';
-import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer } from './commun.js';
+import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement.js';
+import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
 import { ACTIONS_INTERAC, etatInterac, interacRecu, preparerFinale } from './interac.js';
 import { ACTIONS_LIGNE, envoyerTexto, etatLigne, ligneRecue, textoAuto } from './lignes.js';
 import { ACTIONS_QB, etatQuickBooks, synchroniser } from './quickbooks.js';
@@ -23,18 +24,19 @@ export const ACTIONS = {
   ...ACTIONS_QB,
   ...ACTIONS_LIGNE,
   ...ACTIONS_INTERAC,
+  ...ACTIONS_ABONNEMENT,
   branchements: async (x, corps) => {
     const { c } = await membreDe(x, corps.compagnie), l = await x.db.tous('branchements', { compagnie_id: c.id }), g = (genre) => l.find((y) => y.genre === genre), { deps } = x;
     return x.bien({
-      stripe: { offert: Boolean(deps.stripe), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
+      stripe: { offert: Boolean(stripePour(x, c.id)), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
       meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), interac: etatInterac(x, g('interac')),
-      abonnement: { etat: c.abonnement || 'offert', fin: c.essai_fin || null, offert: Boolean(deps.stripe && deps.config?.prix), gerable: Boolean(c.stripe_client) }
+      abonnement: await etatAbonnement(x, c)
     });
   },
 
   // --- Paiement en ligne : l'argent va directement au compte Stripe de l'entreprise ---
   stripe_relier: async (x, corps) => {
-    const { c, m } = await patron(x, corps.compagnie), { stripe } = x.deps;
+    const { c, m } = await patron(x, corps.compagnie), stripe = stripePour(x, c.id);
     x.exiger(stripe, 'Le paiement en ligne n’est pas encore offert.');
     let b = await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe' });
     if (!b) { const compte = await stripe('POST', 'accounts', { type: 'standard', country: 'CA', email: m.courriel, business_profile: { name: c.nom }, metadata: { compagnie: c.id } }, { cle: `compte-${c.id}` }); b = await garderBranchement(x, c.id, 'stripe', { cle: compte.id }); }
@@ -43,9 +45,9 @@ export const ACTIONS = {
   },
   // Au retour de Stripe : le compte peut-il encaisser ?
   stripe_verifier: async (x, corps) => {
-    const { c } = await membreDe(x, corps.compagnie), b = await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe' });
-    if (!b || !x.deps.stripe) return x.bien({ actif: false });
-    const compte = await x.deps.stripe('GET', `accounts/${b.cle}`);
+    const { c } = await membreDe(x, corps.compagnie), b = await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe' }), stripe = stripePour(x, c.id);
+    if (!b || !stripe) return x.bien({ actif: false });
+    const compte = await stripe('GET', `accounts/${b.cle}`);
     await x.db.maj('branchements', b.id, { actif: compte.charges_enabled === true });
     return x.bien({ actif: compte.charges_enabled === true });
   },
@@ -98,22 +100,6 @@ export const ACTIONS = {
     if (b.actif && x.deps.meta) await x.essayer(() => x.deps.meta('DELETE', `${b.cle}/subscribed_apps`, { access_token: b.donnees.jeton }));
     await x.db.maj('branchements', b.id, { cle: `attente:${c.id}`, actif: false, donnees: {} });
     return x.bien();
-  },
-
-  // --- Abonnement au CRM, payé à Korpo ---
-  abonner: async (x, corps) => {
-    const { c, m } = await patron(x, corps.compagnie), { stripe, config } = x.deps;
-    x.exiger(stripe && config?.prix, 'L’abonnement en ligne n’est pas encore offert.');
-    x.exiger(!['offert', 'actif'].includes(c.abonnement || 'offert'), 'Votre abonnement est déjà actif.');
-    // Un essai entamé se termine : la carte n'est facturée qu'à la fin (Stripe exige au moins deux jours)
-    const reste = c.abonnement === 'essai' && c.essai_fin ? Math.ceil((new Date(`${c.essai_fin}T23:59:59Z`) - x.maintenant) / 864e5) : 0;
-    const s = await stripe('POST', 'checkout/sessions', { mode: 'subscription', line_items: [{ price: config.prix, quantity: 1 }], ...(c.stripe_client ? { customer: c.stripe_client } : { customer_email: m.courriel }), client_reference_id: c.id, metadata: { compagnie: c.id }, subscription_data: { metadata: { compagnie: c.id }, ...(reste >= 2 ? { trial_period_days: reste } : {}) }, locale: 'fr-CA', success_url: `${x.site}/?retour=abonnement`, cancel_url: `${x.site}/#/reglages` });
-    return x.bien({ url: s.url });
-  },
-  abonnement: async (x, corps) => {
-    const { c } = await patron(x, corps.compagnie);
-    x.exiger(x.deps.stripe && c.stripe_client, 'Aucun abonnement en ligne pour ce compte.');
-    return x.bien({ url: (await x.deps.stripe('POST', 'billing_portal/sessions', { customer: c.stripe_client, return_url: `${x.site}/#/reglages` })).url });
   },
 
   // --- Création de compte, sans intervention de Korpo ---
@@ -182,13 +168,13 @@ export const ACTIONS = {
 const ouvertes = (x) => Boolean(x.deps.creerCompte && x.deps.config?.inscriptions && x.deps.config?.conditions);
 
 // ---------- Payer une facture : depuis la page du client ----------
-export const paiementOffert = async (x, c) => Boolean(x.deps.stripe && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })));
+export const paiementOffert = async (x, c) => Boolean(stripePour(x, c.id) && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })));
 export async function payer(x, { d, c, titre, client }) {
-  const b = x.deps.stripe && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })), { solde } = etatFacture(d, await x.db.tous('paiements', { facture_id: d.id }), x.auj);
+  const stripe = stripePour(x, c.id), b = stripe && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })), { solde } = etatFacture(d, await x.db.tous('paiements', { facture_id: d.id }), x.auj);
   x.exiger(b, 'Le paiement en ligne n’est pas offert par cette entreprise.');
   x.exiger(solde >= 0.5, 'Cette facture est déjà payée.', 409);
   await x.limiter(`payer:${d.id}`, 20, 1, 'Trop d’essais. Appelez-nous plutôt.');
-  const s = await x.deps.stripe('POST', 'checkout/sessions', { mode: 'payment', locale: 'fr-CA', line_items: [{ quantity: 1, price_data: { currency: 'cad', unit_amount: Math.round(solde * 100), product_data: { name: titre, description: c.nom } } }], ...(x.courrielValide(client.courriel || '') ? { customer_email: client.courriel } : {}), metadata: { facture: d.id }, payment_intent_data: { description: `${titre} · ${c.nom}`, metadata: { facture: d.id } },
+  const s = await stripe('POST', 'checkout/sessions', { mode: 'payment', locale: 'fr-CA', line_items: [{ quantity: 1, price_data: { currency: 'cad', unit_amount: Math.round(solde * 100), product_data: { name: titre, description: c.nom } } }], ...(x.courrielValide(client.courriel || '') ? { customer_email: client.courriel } : {}), metadata: { facture: d.id }, payment_intent_data: { description: `${titre} · ${c.nom}`, metadata: { facture: d.id } },
     expires_at: Math.floor(+x.maintenant / 1000) + 1860, success_url: `${x.site}/client.html?paye=1`, cancel_url: `${x.site}/client.html?paye=0` }, { compte: b.cle });
   return x.bien({ url: s.url });
 }
@@ -198,9 +184,11 @@ const rep = (statut, texte = '') => ({ statut, type: 'text/plain; charset=utf-8'
 
 async function evenementStripe(x, ev) {
   const o = ev.data?.object || {}, { db, deps } = x;
+  // Un avis d'essai ne compte jamais avec une vraie clé, et l'inverse non plus
+  if (ev.livemode !== !deps.config?.stripe_essai) return;
   if (ev.account) {
     const b = await db.un('branchements', { genre: 'stripe', cle: ev.account });
-    if (!b) return;
+    if (!b || !stripePour(x, b.compagnie_id)) return;
     if (ev.type === 'account.updated') { await db.maj('branchements', b.id, { actif: o.charges_enabled === true }); return; }
     if (!['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(ev.type) || o.payment_status !== 'paid' || o.currency !== 'cad') return;
     const f = o.metadata?.facture && (await db.un('factures', { id: String(o.metadata.facture) })), reference = `stripe:${o.payment_intent || o.id}`, montant = cent(Number(o.amount_total) / 100);
@@ -214,12 +202,7 @@ async function evenementStripe(x, ev) {
     await x.prevenir(c, `Paiement reçu : ${argentCents(montant)}`, `${f.client?.nom || 'Votre client'} vient de payer ${argentCents(montant)} en ligne pour la facture n° ${f.numero}.`, `/#/factures/${f.id}`);
     return;
   }
-  const abo = ev.type === 'checkout.session.completed' && o.mode === 'subscription' ? o.subscription : /^customer\.subscription\./.test(ev.type) ? o.id : null;
-  if (!abo || !deps.stripe) return;
-  // Les avis peuvent arriver dans le désordre : l'état vient toujours de Stripe
-  const s = await deps.stripe('GET', `subscriptions/${abo}`), c = await db.un('compagnies', { id: String(s.metadata?.compagnie || '') });
-  if (!c || (c.stripe_abonnement && c.stripe_abonnement !== s.id && !['active', 'trialing'].includes(s.status))) return;
-  await db.maj('compagnies', c.id, { stripe_client: String(s.customer), stripe_abonnement: s.id, abonnement: ['active', 'trialing'].includes(s.status) ? 'actif' : s.status === 'past_due' ? 'retard' : 'fini' });
+  await avisAbonnement(x, ev);
 }
 
 async function leadMeta(x, v) {

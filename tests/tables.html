@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><title>Tables et accès du CRM</title><style>body{font:14px system-ui;margin:16px}pre{white-space:pre-wrap}</style></head><body><h1>Tables et accès du CRM</h1>
-<p>Choisissez les quatre fichiers SQL du dossier <code>korpo-ventes/supabase/sql</code>. Tout se passe dans une base PostgreSQL temporaire de ce navigateur : la vraie base n’est jamais appelée.</p>
+<p>Choisissez les six fichiers SQL du dossier <code>korpo-ventes/supabase/sql</code>. Tout se passe dans une base PostgreSQL temporaire de ce navigateur : la vraie base n’est jamais appelée.</p>
 <input type="file" id="fichiers" multiple accept=".sql"><pre id="resume">En attente des fichiers…</pre>
 <script type="module">
 const resume = document.getElementById('resume'), r = [];
-document.getElementById('fichiers').onchange = async (ev) => { const f = [...ev.target.files]; const lire = async (nom) => f.find((x) => x.name.includes(nom)).text(); await essayer([await lire('crm_soumissions'), await lire('crm_pipeline'), await lire('crm_chantiers'), await lire('crm_services')]); };
+document.getElementById('fichiers').onchange = async (ev) => { const f = [...ev.target.files]; const lire = async (nom) => f.find((x) => x.name.includes(nom)).text(); await essayer([await lire('crm_soumissions'), await lire('crm_pipeline'), await lire('crm_chantiers'), await lire('crm_services'), await lire('crm_depot_interac'), await lire('crm_forfaits')]); };
 window.essayer = essayer;
 export async function essayer(sql) {
   const { PGlite } = await import('https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.2.17/dist/index.js');
@@ -81,11 +81,12 @@ export async function essayer(sql) {
   await oui('serveur', `insert into crm_branchements(compagnie_id, genre, cle, donnees) values ('${A}', 'meta', '99', '{"jeton":"secret"}') returning id`, 'serveur : branche un service');
   for (const t of ['branchements', 'textos_refus', 'inscriptions']) for (const q of ['alex', 'anonyme']) await non(q, `select * from crm_${t}`, `crm_${t} fermé (${q})`);
   await non('serveur', `insert into crm_branchements(compagnie_id, genre, cle) values ('${B}', 'meta', '99') returning id`, 'une page ne sert qu’à une entreprise');
-  for (const x of [`abonnement = 'actif'`, `essai_fin = '2099-01-01'`, `stripe_client = 'x'`]) await non('alex', C(x), `propriétaire : ne change pas ${x.split(' ')[0]}`);
+  for (const x of [`abonnement = 'actif'`, `essai_fin = '2099-01-01'`, `stripe_client = 'x'`, `forfait = 'petit'`]) await non('alex', C(x), `propriétaire : ne change pas ${x.split(' ')[0]}`);
   await non('bureau', `insert into crm_paiements(compagnie_id, facture_id, montant, reference) values ('${A}', '${u(30)}', 1, 'stripe:faux') returning id`, 'bureau : pas de faux paiement en ligne');
   await oui('serveur', `insert into crm_paiements(id, compagnie_id, facture_id, montant, reference) values ('${u(60)}', '${A}', '${u(30)}', 5, 'stripe:1') returning id`, 'serveur : inscrit un paiement'); await non('serveur', `insert into crm_paiements(compagnie_id, facture_id, montant, reference) values ('${A}', '${u(30)}', 5, 'stripe:1') returning id`, 'le même paiement ne compte qu’une fois');
   await oui('bureau', `update crm_paiements set note = 'ok' where id = '${u(60)}' returning id`, 'bureau : note un paiement'); await non('bureau', `update crm_paiements set reference = null where id = '${u(60)}' returning id`, 'bureau : ne change pas la référence');
   await oui('serveur', `insert into crm_suivis(compagnie_id, genre, cible, type) values ('${A}', 'facture', '${u(30)}', 'paiement') returning id`, 'suivi « paiement » accepté');
+  await oui('serveur', C(`forfait = 'moyen'`), 'serveur : inscrit le forfait'); await non('serveur', C(`forfait = 'gratuit'`), 'un forfait inconnu est refusé');
   const neuf = (n) => `insert into crm_leads(compagnie_id, entreprise) values ('${A}', '${n}') returning id`;
   await oui('serveur', C(`abonnement = 'essai', essai_fin = current_date + 3`), 'serveur : essai en cours'); await oui('bureau', neuf('E1'), 'essai : le bureau écrit');
   await oui('serveur', C(`essai_fin = current_date - 3`), 'essai terminé'); await non('bureau', neuf('E2'), 'essai terminé : rien ne s’ajoute'); await non('bureau', `update crm_leads set entreprise = 'X' where entreprise = 'E1' returning id`, 'essai terminé : rien ne se modifie'); await non('bureau', `delete from crm_leads where entreprise = 'E1' returning id`, 'essai terminé : rien ne se supprime'); await non('karim', `insert into crm_heures(compagnie_id, employe_id, debut) values ('${A}', '${u(12)}', now()) returning id`, 'essai terminé : pas de pointage'); await non('karim', `insert into storage.objects(bucket_id, name) values ('crm-photos', '${A}/chantiers/x/9.jpg') returning id`, 'essai terminé : pas de photo'); await oui('bureau', 'select * from crm_leads', 'essai terminé : tout reste lisible');

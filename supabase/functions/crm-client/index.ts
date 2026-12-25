@@ -3,7 +3,8 @@
 // « envoyer » exige la session d'un membre de l'entreprise ; « relances », le secret de l'horloge.
 // Stripe, Meta et la ligne téléphonique de l'entreprise appellent ?canal=… : chaque avis est vérifié dans canaux.js et lignes.js.
 // Secrets facultatifs ; sans eux, le service reste éteint :
-//   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRETS (séparés par une virgule), STRIPE_PRIX_CRM
+//   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRETS (séparés par une virgule). Les prix sont dans forfaits.js
+//   STRIPE_ESSAI_COMPAGNIES : avec une clé de test, les seules entreprises qui voient Stripe (identifiants séparés par une virgule)
 //   META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN
 //   CRM_CHIFFRE (longue phrase au hasard, à ne plus changer) : suffit pour brancher les lignes téléphoniques et les comptes Zum Rails des entreprises
 //   ZUM_ESSAI=oui pour le bac à sable de Zum Rails
@@ -12,6 +13,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { traiter } from "./coeur.js";
 import { coffre } from "./quickbooks.js";
+import { entreprisesEssai } from "./commun.js";
 
 function serverKey(): string {
   try {
@@ -48,8 +50,10 @@ async function lireJson(nom: string, res: Response) {
   if (!res.ok) { console.error(nom, res.status, r?.error?.code || r?.code, r?.error?.message || r?.message); throw new Error(`${nom} ${res.status}`); }
   return r;
 }
+// Version fixe : Stripe ne change pas la forme de ses réponses sans qu'on l'ait essayé
+const STRIPE_VERSION = "2026-12-16.endive";
 const stripe = env("STRIPE_SECRET_KEY") && ((methode: string, chemin: string, corps?: any, plus: any = {}) => fetch(`https://api.stripe.com/v1/${chemin}`, {
-  method: methode, headers: { Authorization: `Bearer ${env("STRIPE_SECRET_KEY")}`, "Content-Type": "application/x-www-form-urlencoded", ...(plus.compte ? { "Stripe-Account": plus.compte } : {}), ...(plus.cle ? { "Idempotency-Key": plus.cle } : {}) },
+  method: methode, headers: { Authorization: `Bearer ${env("STRIPE_SECRET_KEY")}`, "Stripe-Version": STRIPE_VERSION, "Content-Type": "application/x-www-form-urlencoded", ...(plus.compte ? { "Stripe-Account": plus.compte } : {}), ...(plus.cle ? { "Idempotency-Key": plus.cle } : {}) },
   body: corps ? champs(corps) : undefined, signal: AbortSignal.timeout(20000),
 }).then((r) => lireJson("Stripe", r)));
 // La ligne de chaque entreprise, avec ses propres clés : rien n'appartient à Korpo
@@ -147,7 +151,7 @@ Deno.serve(async (req: Request) => {
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },
-    config: { prix: env("STRIPE_PRIX_CRM"), inscriptions: env("CRM_INSCRIPTIONS") !== "non", conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID") },
+    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID") },
     secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN") },
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim(), agent: req.headers.get("user-agent") || "",
   });

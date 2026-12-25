@@ -32,7 +32,7 @@ const GABARIT = `<div id="soum-liste">
           <details class="ui-card pli" id="soum-client"><summary><h2 class="ui-title">Client</h2><span id="soum-client-nom"></span></summary><div class="champs"><div class="rang-champs"><label>Nom<input id="nom" maxlength="160"></label><label>Courriel<input id="courriel" type="email" maxlength="160"></label><label>Téléphone<input id="telephone" type="tel" maxlength="40"></label></div><div id="soum-adresse"></div></div></details>
           <section class="ui-card champs"><div class="titre-ligne"><h2 class="ui-title">Travaux</h2><button type="button" class="ui-btn ui-btn-outline" id="vierge">+ Ligne</button></div><div id="lignes"></div></section>
           <section class="ui-card champs" id="soum-equipe" hidden></section>
-          <section class="ui-card champs"><h2 class="ui-title">Conditions</h2><div class="rang-champs"><label>Dépôt à la signature (%)<input id="depot" type="number" min="0" max="100" step="any" inputmode="decimal"></label><label>Rabais ($)<input id="rabais" type="number" min="0" step="any" inputmode="decimal"></label></div><div class="rang-champs" id="soum-dates"></div><details class="plus-loin" id="soum-textes"><summary>Note et conditions générales</summary><label>Note au client<textarea id="note" rows="3" maxlength="2000"></textarea></label><label>Conditions générales<textarea id="conditions" rows="5" maxlength="6000" placeholder="Garantie, accès au terrain, imprévus, annulation…"></textarea></label></details></section>
+          <section class="ui-card champs"><h2 class="ui-title">Conditions</h2><label class="case"><input type="checkbox" id="avec-depot"> Demander un dépôt à la signature</label><div class="rang-champs"><label id="pct-depot">Dépôt (% du total)<input id="depot" type="number" min="0" max="100" step="any" inputmode="decimal"></label><label>Rabais ($)<input id="rabais" type="number" min="0" step="any" inputmode="decimal"></label></div><div class="rang-champs" id="soum-dates"></div><details class="plus-loin" id="soum-textes"><summary>Note et conditions générales</summary><label>Note au client<textarea id="note" rows="3" maxlength="2000"></textarea></label><label>Conditions générales<textarea id="conditions" rows="5" maxlength="6000" placeholder="Garantie, accès au terrain, imprévus, annulation…"></textarea></label></details></section>
         </div>
         <div id="document"></div>
       </div>
@@ -70,6 +70,7 @@ function charger(x, garderVue = false) {
   if (!garderVue) vue = fige() ? 'apercu' : 'editeur';
   for (const [id, k] of Object.entries(CHAMPS)) $(id).value = s.client[k] || '';
   for (const [id, k] of Object.entries(CONDITIONS)) $(id).value = s[k] ?? '';
+  $('avec-depot').checked = s.depot_pct > 0; $('pct-depot').hidden = !(s.depot_pct > 0);
   $('soum-adresse').innerHTML = champAdresse(s.client);
   $('soum-dates').innerHTML = choix('date', 'valide_jusqua', 'Valide jusqu’au', s.valide_jusqua, true) + choix('date', 'debut_prevu', 'Début prévu', s.debut_prevu, true);
   $('soum-client').open = !s.client.nom; $('soum-client-nom').textContent = s.client.nom || ''; $('soum-textes').open = fige();
@@ -167,7 +168,7 @@ function calculer() {
     if (m) m.textContent = c.total && prix && !(p.compte && !parSt(l) && !nombre(l.heures)) ? `Marge ${pourcent(margeDe(prix, c.total))}` : '';
   });
   const t = totaux(), rang = (a, b, c = '') => `<div class="rang ${c}"><span>${a}</span><b>${b}</b></div>`;
-  $('totaux').innerHTML = `${!decidee(s) && s.lignes.some((l) => l.optionnel) ? `<p>${cochees.length ? 'Avec les options cochées dans l’aperçu' : 'Sans les options'}</p>` : ''}${rang('Sous-total', argentCents(t.sous))}${t.rabais ? rang('Rabais', '− ' + argentCents(t.rabais)) : ''}${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'gros')}${rang('Dépôt à la signature', argentCents(t.depot))}`;
+  $('totaux').innerHTML = `${!decidee(s) && s.lignes.some((l) => l.optionnel) ? `<p>${cochees.length ? 'Avec les options cochées dans l’aperçu' : 'Sans les options'}</p>` : ''}${rang('Sous-total', argentCents(t.sous))}${t.rabais ? rang('Rabais', '− ' + argentCents(t.rabais)) : ''}${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'gros')}${t.depot ? rang('Dépôt à la signature', argentCents(t.depot)) : ''}`;
   dessinerCoutant(t, p, rang);
 }
 // La marge avant de vendre : c'est ici qu'elle se décide
@@ -277,6 +278,7 @@ export function demarrer(fournis) {
   zone.innerHTML = GABARIT;
   for (const [id, k] of Object.entries(CHAMPS)) $(id).addEventListener('input', () => { s.client[k] = $(id).value; change(); });
   for (const [id, k] of Object.entries(CONDITIONS)) $(id).addEventListener('input', () => { s[k] = ['note', 'conditions'].includes(id) ? $(id).value : nombre($(id).value); change(); calculer(); });
+  $('avec-depot').addEventListener('change', (ev) => { s.depot_pct = ev.target.checked ? nombre(S.reglages.depot) || 15 : 0; $('depot').value = s.depot_pct; $('pct-depot').hidden = !ev.target.checked; change(); calculer(); });
   const adresse = () => { const b = $('soum-adresse'), n = (c) => b.querySelector(`[name=${c}]`).value; Object.assign(s.client, { adresse: n('adresse'), lat: n('lat') ? Number(n('lat')) : null, lng: n('lng') ? Number(n('lng')) : null }); change(); };
   $('soum-adresse').addEventListener('input', adresse);
   $('soum-adresse').addEventListener('click', (ev) => { if (ev.target.closest('.suggestions button')) setTimeout(adresse); });

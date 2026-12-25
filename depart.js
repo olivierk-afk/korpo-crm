@@ -12,7 +12,7 @@ export function etapesDepart() {
     [S.leads.length > 0, 'Votre premier client', 'Un nom et un téléphone suffisent. Le CRM vous rappelle quand le relancer.', 'Ajouter un client', 'nouveau-client', ['Importer ma liste (Excel)', 'importer-clients']],
     [S.soumissions.length > 0, 'Votre première soumission', 'Choisissez un modèle, mettez vos prix, envoyez. Le client signe en ligne.', 'Préparer une soumission', 'nouvelle-soumission'],
     prod && [S.affectations.length > 0, 'Votre premier chantier au calendrier', S.chantiers.length ? 'Choisissez l’équipe et les dates.' : 'Quand un client dit oui, appuyez sur « Gagné » dans sa fiche : le chantier se crée et vous choisissez l’équipe.', S.chantiers.length ? 'Ouvrir le calendrier' : 'Voir mes clients', S.chantiers.length ? 'p-calendrier' : 'tab-pipeline'],
-    prod && [S.factures.length > 0, 'Votre première facture', 'Dépôt, avancement ou solde : elle se remplit avec le chantier.', 'Faire une facture', 'nouvelle-facture']
+    prod && [S.factures.length > 0, 'Votre première facture', 'Elle se remplit toute seule avec le chantier.', 'Faire une facture', 'nouvelle-facture']
   ].filter(Boolean);
 }
 // Rien d'autre à montrer tant que l'entreprise n'a ni client, ni soumission, ni chantier
