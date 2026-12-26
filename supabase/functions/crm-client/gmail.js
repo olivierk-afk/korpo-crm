@@ -72,7 +72,7 @@ export const ACTIONS_GMAIL = {
     x.exiger(offert(x, c.id), 'La connexion à Gmail n’est pas encore offerte.');
     const etat = `gm-${x.hasard(24)}`, b = await boiteDe(x, c.id, x.membre), champs = { etat, etat_le: x.le };
     if (b) await db.maj('boites', b.id, champs); else await db.inserer('boites', { compagnie_id: c.id, courriel: x.membre, adresse: '', jeton: '', acces: '', acces_fin: null, actif: false, ...champs });
-    return x.bien({ url: `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: x.deps.config.gmail_app, response_type: 'code', scope: `openid email ${DROIT}`, redirect_uri: `${x.site}/`, access_type: 'offline', prompt: 'consent', login_hint: b?.adresse || x.membre, state: etat })}` });
+    return x.bien({ url: `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: x.deps.config.gmail_app, response_type: 'code', scope: `openid email ${DROIT}`, redirect_uri: `${x.site}/`, access_type: 'offline', prompt: 'select_account consent', state: etat })}` });
   },
   gmail_finir: async (x, corps) => {
     const { c } = await membreDe(x, corps.compagnie, true), { db, deps } = x, b = await boiteDe(x, c.id, x.membre);
