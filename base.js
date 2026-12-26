@@ -1,13 +1,13 @@
 // Accès aux données. La clé est la clé publique : l'isolation vient des règles de la base.
-export const URL_BASE = 'https://fdxqmmudhhofvtuxntqu.supabase.co';
-export const CLE = 'sb_publishable_3O9kZKQw37CbTWvqM__9Rw_EneiNPpo';
+export const URL_BASE = 'https://omdpayumodhxqgnwltpx.supabase.co';
+export const CLE = 'sb_publishable_9TEJ-OAs37EqNIJAdF5o9w_aavDGy8V';
 const PAGE = 1000; // la base ne renvoie jamais plus de 1000 lignes à la fois
 
 // Un vendeur passe par des fonctions de la base : ses lignes de soumission arrivent sans aucun coût
 let vendeur = false;
 const VENTES = ['soumissions', 'articles'];
 export function baseSupabase() {
-  const sb = window.supabase.createClient(URL_BASE, CLE, { auth: { storageKey: 'crm-korpo' } });
+  const sb = window.supabase.createClient(URL_BASE, CLE, { auth: { storageKey: 'crm-korpo-ca' } });
   const ok = ({ data, error }) => { if (error) throw error; return data; };
   const table = (t) => sb.from(`crm_${t}`);
   const dossier = sb.storage.from('crm-photos');
