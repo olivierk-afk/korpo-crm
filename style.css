@@ -136,11 +136,13 @@ main#pages { padding: 2rem 1.5rem 3rem; max-width: 1480px; margin: 0 auto; }
 @media (max-width: 1023px) {
   #entete { height: 4rem; padding: 0 .75rem; } .entete-boutons { gap: .375rem; }
   .rond.large { width: 36px; padding: 0; } .rond.large :is(span, kbd), #b-relire, #b-creer { display: none; }
-  main#pages { padding: 1rem .75rem calc(7rem + env(safe-area-inset-bottom)); }
-  #barre-bas { position: fixed; left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 30; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 66px minmax(0,1fr) minmax(0,1fr); align-items: center; max-width: 34rem; margin: 0 auto; padding: .4rem; border-radius: 999px; background: rgba(36,36,38,.93); box-shadow: 0 12px 28px -12px rgba(0,0,0,.6); }
-  #barre-bas button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; width: 100%; height: 50px; border-radius: 999px; font-size: 10px; font-weight: 500; letter-spacing: -.01em; color: rgba(255,255,255,.6); }
-  #barre-bas button svg { width: 21px; height: 21px; } #barre-bas button.on { color: #ffd65a; color: var(--barre-actif, #ffd65a); background: rgba(255,255,255,.1); }
-  #barre-bas button.kx-plus { width: 58px; height: 58px; margin: 0 auto; background: var(--or); color: var(--sur-or); } #barre-bas .kx-plus svg { width: 26px; height: 26px; }
+  main#pages { padding: 1rem .75rem calc(5.5rem + env(safe-area-inset-bottom)); }
+  /* Collée au bas de l'écran : claire, l'onglet ouvert en foncé avec un trait de la couleur de l'entreprise */
+  #barre-bas { position: fixed; inset: auto 0 0; z-index: 30; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; padding: 0 max(6px, calc((100vw - 34rem) / 2)) env(safe-area-inset-bottom); background: var(--bg-card); border-top: 1px solid var(--border-strong); }
+  #barre-bas button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .2rem; width: 100%; height: 58px; font-size: 11px; font-weight: 500; color: var(--text-secondary); }
+  #barre-bas button svg { width: 22px; height: 22px; } #barre-bas button.on { color: var(--text-primary); font-weight: 700; }
+  #barre-bas button.on::before { content: ''; position: absolute; top: -1px; width: 32px; height: 3px; border-radius: 0 0 3px 3px; background: var(--or); }
+  #barre-bas button.kx-plus { width: 46px; height: 46px; margin: 0 auto; border-radius: 14px; background: var(--or); color: var(--sur-or); } #barre-bas .kx-plus svg { width: 24px; height: 24px; }
 }
 
 /* ---------- Composants du portail ---------- */
