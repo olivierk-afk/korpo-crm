@@ -5,15 +5,15 @@ import { S, garderConsignes, garderReglages, avecProduction, demandeDepot } from
 import { servicesValides } from './pipeline.js';
 import { METIERS, departMetier } from './metiers.js';
 import { compteNeuf, noterEtape, pretePourVendre } from './depart.js';
-import { servicesHtml, lireServices, demarrerServices } from './services.js';
+import { servicesHtml, abonnementCarte, lireServices, demarrerServices } from './services.js';
 export { finirMeta } from './services.js';
 export { finirQb } from './quickbooks.js';
 
 export const tables = ['reglages'], fixe = true; // jamais redessiné tout seul : la saisie resterait en plan
 const zone = $('p-reglages');
 let viser = null; // la carte à montrer en arrivant : [onglet, formulaire]
-// Quatre onglets : tout reste dans la page, un seul groupe se montre
-const ONGLETS = [['entreprise', 'Entreprise'], ['soumissions', 'Soumissions'], ['argent', 'Argent'], ['services', 'Services branchés']];
+// Cinq onglets : tout reste dans la page, un seul groupe se montre
+const ONGLETS = [['entreprise', 'Entreprise'], ['soumissions', 'Soumissions'], ['argent', 'Argent'], ['services', 'Options'], ['abonnement', 'Abonnement']];
 let outils = {}, services = null, onglet = 'entreprise';
 const volet = (nom, ...piles) => `<div class="${piles.length > 1 ? 'deux-colonnes egales' : 'pile etroite'}" data-volet="${nom}"${nom === onglet ? '' : ' hidden'}>${piles.length > 1 ? piles.map((p) => `<div class="pile">${p}</div>`).join('') : piles[0]}</div>`;
 const champ = (nom, titre, valeur, type = 'text', aide = '', plus = '') => `<label>${titre}<input name="${nom}" type="${type}" value="${e(valeur ?? '')}"${type === 'number' ? ' min="0" step="any" inputmode="decimal"' : ' maxlength="200"'}${plus}>${aide ? `<small>${aide}</small>` : ''}</label>`;
@@ -60,7 +60,7 @@ export function dessiner() {
       <div class="rang-champs couleurs-marque"><label>Couleur principale<input name="couleur" type="color" value="${e(c.couleur)}"></label><label>Couleur d’accent<input name="accent" type="color" value="${e(c.accent)}"></label></div><div class="essai-marque"></div>${bouton}</fieldset></form>`, `<form class="ui-card champs" data-form="services"><h2 class="ui-title">Services offerts</h2><p class="aide">Ils servent partout : clients, chantiers, rentabilité.</p><div id="services">${services.map((s, i) => `<div class="ligne-service"><input value="${e(s.nom)}" maxlength="60" data-i="${i}" aria-label="Nom du service"><button type="button" data-retirer="${i}" aria-label="Retirer ${e(s.nom)}">✕</button></div>`).join('') || '<p class="aide">Aucun service pour le moment.</p>'}</div>${listePrete()}<div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" id="service-plus">+ Service</button><button type="submit" class="ui-btn ui-btn-primary" id="services-garder">Enregistrer</button></div></form>${prod ? congesHtml(r.conges) : ''}`)}
     ${volet('soumissions', soumissionsHtml(r), modelesHtml(r.modeles) + formulaireWeb())}
     ${volet('argent', `<form class="ui-card champs" data-form="objectifs"><h2 class="ui-title">Objectifs${prod ? ' et frais' : ''}</h2>${champ('objectif_ventes', 'Objectif de ventes par mois ($)', nombre(r.objectif_ventes) || '', 'number')}${prod ? `${champ('frais_generaux', 'Frais généraux par mois ($)', nombre(r.frais_generaux) || '', 'number', 'Ce que vous payez même sans chantier : loyer, camions, assurances, bureau, téléphone, publicité, votre salaire.')}<div class="rang-champs">${champ('marge_cible', 'Marge brute visée (%)', nombre(r.marge_cible) || '', 'number')}${champ('commission', 'Commission de vente (%)', nombre(r.commission) || '', 'number')}</div><p class="aide" data-part></p>` : ''}${bouton}</form>`, prod ? `<form class="ui-card champs" data-form="conditions"><h2 class="ui-title">Facturation et heures</h2><div class="rang-champs">${champ('no_tps', 'N° de TPS', r.no_tps)}${champ('no_tvq', 'N° de TVQ', r.no_tvq)}</div><label class="case"><input type="checkbox" name="avec_depot"${demandeDepot(r) ? ' checked' : ''}> Je demande un dépôt à la signature</label><label data-pct-depot${demandeDepot(r) ? '' : ' hidden'}>Dépôt (% du total)<input name="depot" type="number" min="0" max="100" step="any" inputmode="decimal" value="${nombre(r.depot ?? 15) || 15}"><small>Proposé sur chaque nouvelle soumission. Vous pouvez le changer pour un client.</small></label>${champ('delai_paiement', 'Délai de paiement (jours)', r.delai_paiement ?? 30, 'number')}<div class="rang-champs">${champ('retenue', 'Retenue sur les factures (%)', nombre(r.retenue) || '', 'number', 'Seulement si vos contrats en prévoient une.')}${champ('charges', 'Charges de l’employeur (%)', nombre(r.charges) || '', 'number', 'Proposées pour chaque nouvel employé. À valider avec votre comptable.')}</div>${champ('heures_semaine', 'Signaler au-delà de (heures par semaine)', nombre(r.heures_semaine) || 40, 'number')}<label>Comment vous payer<textarea name="paiement_texte" rows="2" maxlength="500" placeholder="Virement à…, chèque au nom de…"${peut}>${e(r.paiement_texte || '')}</textarea><small>${peut ? 'Seul le propriétaire peut le changer.' : 'Imprimé sur vos factures. Un courriel vous avertit à chaque changement.'}</small></label>${bouton}</form>` : '')}
-    ${volet('services', servicesHtml())}`);
+    ${volet('services', servicesHtml())}${volet('abonnement', abonnementCarte())}`);
   apercu(); part(); lireServices(zone);
   if (viser) { const f = zone.querySelector(`[data-form=${viser[1]}]`); viser = null; f.scrollIntoView({ block: 'start' }); }
 }

@@ -1,50 +1,57 @@
-// Réglages, partie « services branchés » : paiement en ligne, textos, leads Meta, autre outil, abonnement.
+// Réglages : l’abonnement au CRM, et les options facultatives (Interac, carte, textos, QuickBooks, Facebook, autre outil).
 import { e, dire, essayer, formulaire, confirmer, fenetre, enTete } from './outils.js';
 import { S, garderConsignes, garderReglages, avecProduction, demandeDepot } from './donnees.js';
 import { dateCourte, ymd } from './calcul.js';
 import { TEXTOS } from './doc/messages.js';
 import { GESTES_QB, blocReglages } from './quickbooks.js';
-import { FORFAITS, forfaitDe, forfaitPour } from './forfaits.js';
+import { FORFAITS, forfaitDe, forfaitPour, prixDe } from './forfaits.js';
 
 let outils = {}, etat = null;
 const appeler = (corps) => outils.base.appelClient({ compagnie: S.compagnie.id, ...corps });
 const patron = () => S.profil.role === 'proprietaire';
 const b = (geste, texte, plein, tous) => `<button type="button" class="ui-btn ${plein ? 'ui-btn-primary' : 'ui-btn-outline'}" data-geste="${geste}"${tous || patron() ? '' : ' disabled'}>${texte}</button>`;
 const bloc = (titre, mot, corps) => `<div class="branchement"><h3>${titre}<small>${mot}</small></h3>${corps}</div>`;
-const BIENTOT = '<p class="aide">Pas encore offert. Il apparaîtra ici dès que ce sera prêt.</p>';
+// Une option se présente par ce qu'elle fait ; les détails s'ouvrent au toucher et restent ouverts
+const ouvertes = new Set();
+const option = (cle, titre, but, mot, corps, attention) => `<details class="option" data-option="${cle}"${ouvertes.has(cle) || attention ? ' open' : ''}><summary><span><b>${titre}</b><small>${but}</small></span><i${mot ? ` class="${attention ? 'a-faire' : 'oui'}"` : ''}>${mot || 'Facultatif'}</i></summary><div class="option-corps">${corps}</div></details>`;
 const ABONNEMENTS = { offert: 'Inclus', essai: 'Essai gratuit', actif: 'Actif', retard: 'Paiement en retard', fini: 'Terminé' };
 
-export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Services branchés</h2><div>${etat ? contenu() : '<p class="aide">Lecture…</p>'}</div></section>`;
+const attendre = '<p class="aide">Lecture…</p>';
+export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Options</h2><p class="aide">Rien n’est obligatoire ici : le CRM fonctionne déjà. Touchez une option quand vous en avez besoin.</p><div>${etat ? contenu() : attendre}</div></section>`;
+export const abonnementCarte = () => `<section class="ui-card champs" id="abonnement-crm"><div>${etat ? abonnementHtml(etat.abonnement) : attendre}</div></section>`;
 function contenu() {
-  const { stripe, textos, meta, lead, quickbooks, virements, abonnement: a } = etat, t = S.reglages.textos || {};
+  const { stripe, textos, meta, lead, quickbooks, virements } = etat, t = S.reglages.textos || {}, prod = avecProduction(), bientot = [];
   const message = (cle, titre) => `<label class="case"><input type="checkbox" name="${cle}"${t[cle] ? ' checked' : ''}> ${titre}</label><label>Texte envoyé<textarea name="${cle}_texte" rows="3" maxlength="480">${e(t[`${cle}_texte`] || TEXTOS[cle])}</textarea></label>`;
-  return [
-    abonnementHtml(a),
-    avecProduction() && bloc('QuickBooks', quickbooks.entreprise ? e(quickbooks.entreprise) : '', !quickbooks.offert ? BIENTOT : blocReglages(b)),
-    avecProduction() && bloc('Paiement des factures par carte', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', !stripe.offert ? BIENTOT : stripe.etat === 'actif' ? '<p class="aide">Vos clients voient « Payer par carte » sur leur facture. L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">L’argent va directement dans votre propre compte Stripe. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`),
-    avecProduction() && (demandeDepot() || virements?.offert) && interacHtml(virements),
+  const siOffert = (offert, nom, html) => { if (offert) return html(); bientot.push(nom); return ''; };
+  const liste = [
+    prod && (demandeDepot() || virements?.offert) && interacHtml(virements),
+    prod && siOffert(stripe.offert, 'le paiement des factures par carte', () => option('carte', 'Être payé par carte', 'Un bouton « Payer par carte » apparaît sur vos factures.', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', stripe.etat === 'actif' ? '<p class="aide">L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">Le paiement passe par Stripe, une entreprise spécialisée. L’argent va dans votre propre compte. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`, stripe.etat === 'incomplet')),
     ligneHtml(textos, message),
-    bloc('Clients de vos publicités Facebook et Instagram', meta.page ? e(meta.page) : '', !meta.offert ? BIENTOT : meta.page ? `<p class="aide">Chaque formulaire rempli sur Facebook ou Instagram arrive dans vos clients.</p><div class="kx-pipe-avenir">${b('meta', 'Changer de page')}${b('meta-retirer', 'Débrancher')}</div>` : `<p class="aide">Branchez votre page : les formulaires remplis arrivent dans vos clients en quelques secondes.</p><div class="kx-pipe-avenir">${b('meta', 'Brancher ma page Facebook', true)}</div>`),
-    bloc('Clients d’un autre outil', lead.existe ? 'Activé' : '', `<p class="aide">Une adresse secrète que Zapier, Make ou votre site peuvent appeler pour ajouter un client. ${lead.existe ? 'Une nouvelle adresse remplace l’ancienne, qui cesse de fonctionner.' : ''}</p><div class="kx-pipe-avenir">${b('lead', lead.existe ? 'Créer une nouvelle adresse' : 'Créer mon adresse')}</div>`)
+    prod && siOffert(quickbooks.offert, 'QuickBooks', () => option('quickbooks', 'Envoyer mes factures à QuickBooks', 'Pour ne pas les taper deux fois.', quickbooks.probleme ? 'À vérifier' : e(quickbooks.entreprise || ''), blocReglages(b), Boolean(quickbooks.probleme))),
+    siOffert(meta.offert, 'les demandes de vos publicités Facebook et Instagram', () => option('facebook', 'Recevoir mes clients de Facebook et Instagram', 'Pour ceux qui font de la publicité avec un formulaire.', e(meta.page || ''), meta.page ? `<p class="aide">Chaque formulaire rempli arrive dans vos clients.</p><div class="kx-pipe-avenir">${b('meta', 'Changer de page')}${b('meta-retirer', 'Débrancher')}</div>` : `<p class="aide">Choisissez votre page Facebook : les formulaires remplis arrivent dans vos clients en quelques secondes.</p><div class="kx-pipe-avenir">${b('meta', 'Choisir ma page Facebook', true)}</div>`)),
+    option('autre', 'Recevoir des clients d’un autre outil', 'Pour la personne qui s’occupe de votre site web ou de votre publicité.', lead.existe ? 'Activé' : '', `<p class="aide">Donnez-lui cette adresse secrète : elle ajoute un client dans le CRM à partir de Zapier, de Make ou de votre site. ${lead.existe ? 'Une nouvelle adresse remplace l’ancienne, qui cesse de fonctionner.' : 'Si ces noms ne vous disent rien, vous n’en avez pas besoin.'}</p><div class="kx-pipe-avenir">${b('lead', lead.existe ? 'Créer une nouvelle adresse' : 'Créer mon adresse')}</div>`)
   ].filter(Boolean).join('');
+  return `${liste}${bientot.length ? `<p class="aide bientot"><b>Bientôt :</b> ${bientot.join(', ').replace(/, ([^,]*)$/, ' et $1')}.</p>` : ''}`;
 }
 // ---------- L'abonnement au CRM ----------
 const equipe = (n) => `${n} employé${n > 1 ? 's' : ''}`, joursAvant = (jour) => Math.round((new Date(`${jour}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5);
 const GRANDE = `<p class="aide">Pour plus de ${FORFAITS.at(-1).max} employés, le prix se fait sur demande. <a href="decouvrir.html#contact">Écrivez-nous</a>.</p>`;
+const argentRond = (n) => `${n.toLocaleString('fr-CA')} $`;
 function abonnementHtml(a) {
   const f = forfaitDe(a.forfait), juste = forfaitPour(a.taille), attente = a.etat === 'essai' && a.fin && joursAvant(a.fin) >= 2, essai = a.essai ? '<p class="aide">Mode essai de Stripe : aucune vraie carte n’est facturée.</p>' : '';
   const mot = `${ABONNEMENTS[a.etat]}${a.etat === 'essai' && a.fin ? ` jusqu’au ${dateCourte(a.fin)}` : ['actif', 'retard'].includes(a.etat) && f ? ` · ${f.nom}` : ''}`;
   if (a.etat === 'offert') return bloc('Votre abonnement au CRM', mot, '<p class="aide">Votre accès est inclus.</p>');
   if (!a.offert) return bloc('Votre abonnement au CRM', mot, ['essai', 'fini'].includes(a.etat) ? '<p class="aide">L’abonnement en ligne ouvrira bientôt. Vos données restent à vous.</p>' : '');
   if (['essai', 'fini'].includes(a.etat)) return bloc('Votre abonnement au CRM', mot, !juste ? GRANDE : `<p class="aide">Toutes les fonctions sont dans chaque forfait. Votre équipe compte ${equipe(a.taille)}.</p>
-    <fieldset class="forfaits"><legend class="cache">Forfait</legend>${FORFAITS.map((y) => `<label><input type="radio" name="forfait" value="${y.cle}"${y === juste ? ' checked' : ''}${a.taille > y.max ? ' disabled' : ''}><span><b>${y.nom}</b><strong>${y.prix} $</strong><small>par mois, plus taxes</small></span></label>`).join('')}</fieldset>
-    <p class="aide">${attente ? 'Votre essai continue : la carte n’est pas facturée avant la fin.' : 'Le premier mois est facturé à l’inscription.'} Sans engagement : vous arrêtez quand vous voulez, et vos données restent à vous.</p>${essai}<div class="kx-pipe-avenir">${b('abonner', 'M’abonner', true)}</div>`);
+    <div class="choix-forfait"><fieldset class="forfaits rythme"><legend class="cache">Paiement</legend><label><input type="radio" name="rythme" value="mois" checked><span><b>Par mois</b><small>Sans engagement</small></span></label><label><input type="radio" name="rythme" value="an"><span><b>Par année</b><small>11 mois payés pour 12</small></span></label></fieldset>
+    <fieldset class="forfaits"><legend class="cache">Forfait</legend>${FORFAITS.map((y) => `<label><input type="radio" name="forfait" value="${y.cle}"${y === juste ? ' checked' : ''}${a.taille > y.max ? ' disabled' : ''}><span><b>${y.nom}</b><span class="au-mois"><strong>${argentRond(prixDe(y, 'mois'))}</strong><small>par mois, plus taxes</small></span><span class="a-lan"><strong>${argentRond(prixDe(y, 'an'))}</strong><small>par année, plus taxes</small></span></span></label>`).join('')}</fieldset>
+    <p class="aide au-mois">${attente ? 'Votre essai continue : la carte n’est pas facturée avant la fin.' : 'Le premier mois est facturé à l’inscription.'} Sans engagement : vous arrêtez quand vous voulez, et vos données restent à vous.</p><p class="aide a-lan">${attente ? 'Votre essai continue : la carte n’est pas facturée avant la fin.' : 'L’année est facturée à l’inscription.'} Le paiement se renouvelle chaque année. Si vous arrêtez avant la fin, vous gardez votre accès jusqu’au bout de l’année payée, sans remboursement.</p></div>${essai}<div class="kx-pipe-avenir">${b('abonner', 'M’abonner', true)}</div>`);
   const trop = a.etat === 'actif' && f && a.taille > f.max;
   return bloc('Votre abonnement au CRM', mot, `${trop ? `<p class="aide mal">Votre équipe compte ${equipe(a.taille)}, plus que votre forfait. Rien n’est bloqué ni facturé de plus sans votre accord.</p>${juste ? '' : GRANDE}` : ''}${a.etat === 'retard' ? '<p class="aide mal">Le dernier paiement n’a pas passé. Mettez votre carte à jour pour garder votre accès.</p>' : ''}${essai}${a.gerable ? `<div class="kx-pipe-avenir">${a.etat === 'actif' && juste ? b('forfait', 'Changer de forfait', trop) : ''}${b('gerer', 'Gérer ma carte et mes factures', a.etat === 'retard')}</div>` : ''}`);
 }
-function changerForfait() {
+function changerForfait(rythme) {
   const a = etat.abonnement, juste = forfaitPour(a.taille), possibles = FORFAITS.filter((f) => a.taille <= f.max);
-  formulaire({ titre: 'Changer de forfait', bouton: 'Confirmer ce forfait', aide: 'Le nouveau prix commence aujourd’hui. La différence pour le reste du mois s’ajoute à votre prochaine facture, ou s’en déduit.', champs: [{ type: 'liste', nom: 'forfait', titre: 'Forfait', valeur: a.taille > (forfaitDe(a.forfait)?.max || 0) ? juste.cle : a.forfait, options: possibles.map((f) => [f.cle, `${f.nom} : ${f.prix} $ par mois, plus taxes`]) }], envoyer: async (v) => {
+  formulaire({ titre: 'Changer de forfait', bouton: 'Confirmer ce forfait', aide: 'Le nouveau prix commence aujourd’hui. ' + (rythme === 'an' ? 'La différence pour le reste de l’année est facturée tout de suite, ou gardée en crédit.' : 'La différence pour le reste du mois s’ajoute à votre prochaine facture, ou s’en déduit.'), champs: [{ type: 'liste', nom: 'forfait', titre: 'Forfait', valeur: a.taille > (forfaitDe(a.forfait)?.max || 0) ? juste.cle : a.forfait, options: possibles.map((f) => [f.cle, `${f.nom} : ${argentRond(prixDe(f, rythme))} par ${rythme === 'an' ? 'année' : 'mois'}, plus taxes`]) }], envoyer: async (v) => {
     if (v.forfait === a.forfait) { dire('C’est déjà votre forfait.'); return true; }
     const r = await appeler({ action: 'forfait_changer', forfait: v.forfait });
     if (!r.ok) { dire(r.erreur, 'error'); return false; }
@@ -57,7 +64,8 @@ function interacHtml(v) {
   const adresse = patron() ? `<form data-interac class="champs"><label>Courriel où vous recevez vos virements<input type="email" name="interac_courriel" maxlength="160" placeholder="paiements@votre-entreprise.ca" value="${e(courriel)}"><small>Vous seul pouvez le changer. Un courriel vous avertit à chaque changement.</small></label><button type="submit" class="ui-btn ui-btn-outline">Enregistrer</button></form>` : `<p class="aide">${courriel ? `Vos clients envoient leurs virements à <b>${e(courriel)}</b>.` : 'Le courriel qui reçoit vos virements n’est pas encore inscrit.'} Seul le propriétaire peut le changer.</p>`;
   const auto = !v?.offert ? '' : v.actif ? `<p class="aide">${v.dernier ? `Ça fonctionne. Dernier avis reçu : ${dateCourte(ymd(new Date(v.dernier)))}` : 'Presque prêt : le CRM attend votre premier avis de virement.'}</p>${v.code ? `<div class="code-gmail"><p>Gmail demande un code de confirmation${v.code_pour ? ` pour <b>${e(v.code_pour)}</b>` : ''}. Le voici :</p><strong>${e(v.code)}</strong><p class="aide">Entrez-le dans Gmail seulement si c’est vous qui faites ce réglage.</p></div>` : ''}<div class="kx-pipe-avenir">${b('virements-guide', 'Voir les étapes', !v.dernier)}${b('virements-retirer', 'Désactiver')}</div>`
     : `<p class="aide">Le CRM peut inscrire les virements <b>tout seul</b> : votre client paie quand il veut, et son paiement apparaît dans son dossier. Le CRM lit seulement l’avis qu’Interac vous envoie. Il ne voit pas votre compte bancaire.</p><div class="kx-pipe-avenir">${b('virements', 'Inscrire mes virements tout seuls', true)}</div>`;
-  return bloc('Virements Interac', v?.actif ? (v.dernier ? 'Automatique' : 'À terminer') : '', `${adresse}${auto}`);
+  const manque = demandeDepot() && !courriel;
+  return option('interac', 'Être payé par virement Interac', 'Le courriel où vos clients envoient leur argent.', v?.actif ? (v.dernier ? 'Automatique' : 'À terminer') : manque ? 'À remplir' : courriel ? 'Prêt' : '', `${adresse}${auto}`, manque || Boolean(v?.actif && !v.dernier));
 }
 const COURRIELS = {
   gmail: ['Gmail', ['Sur un ordinateur, ouvrez Gmail, la roue dentée, puis « Voir tous les paramètres ».', 'Ouvrez « Transfert et POP/IMAP », puis « Ajouter une adresse de transfert ». Collez l’adresse du CRM.', 'Gmail envoie un code au CRM. Attendez une minute, revenez dans ces réglages : le code s’affiche. Entrez-le dans Gmail.', 'Laissez « Désactiver le transfert » coché : on ne transfère pas tous vos courriels.', 'Ouvrez « Filtres et adresses bloquées », puis « Créer un filtre ». Dans « De », écrivez notify@payments.interac.ca.', 'Cliquez sur « Créer un filtre », cochez « Transférer à », choisissez l’adresse du CRM et enregistrez.']],
@@ -77,8 +85,8 @@ function guideVirements(adresse) {
 // ---------- Ma ligne téléphonique : celle que l'entreprise a déjà ----------
 function ligneHtml(t, message) {
   const branchee = Boolean(t.par), envois = `<form data-textos class="champs">${message('manque', 'Texto automatique après un appel manqué')}${message('demande', 'Texto de confirmation après une demande web')}<p class="aide">{compagnie} et {prenom} se remplissent tout seuls. Gardez « ARRET » dans chaque texte : vos clients doivent pouvoir se désabonner.</p><button type="submit" class="ui-btn ui-btn-primary">Enregistrer</button></form>`;
-  if (!branchee) return bloc('Ma ligne téléphonique', 'Votre téléphone', `<p class="aide">Vous n’avez rien à brancher pour écrire à un client : le CRM ouvre le texto déjà rédigé sur votre téléphone, avec votre numéro.</p>${t.offert ? `<p class="aide">Vous avez une ligne d’affaires (JustCall, Twilio, On/Off ou autre) ? Branchez-la : les textos reçus et les appels manqués arriveront tout seuls dans la fiche du client.</p><div class="kx-pipe-avenir">${b('ligne', 'Brancher ma ligne')}</div>` : ''}`);
-  return bloc('Ma ligne téléphonique', `${e(t.chez)}${t.numero ? ` · ${e(t.numero)}` : ''}`, `<p class="aide">Les textos reçus${t.appels ? ' et les appels manqués' : ''} arrivent dans la fiche du client.${t.vers ? ` Les appels sonnent au ${e(t.vers)}.` : ''}${t.appels ? '' : ' Vos appels fonctionnent comme avant : le CRM ne voit pas ceux que vous manquez.'}${t.envoie ? '' : ' Pour écrire, le CRM ouvre le texto sur votre téléphone.'}</p>${t.envoie ? envois : ''}<div class="kx-pipe-avenir">${b('ligne', 'Changer de ligne')}${b('ligne-retirer', 'Débrancher')}</div>`);
+  if (!branchee) return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Pour ceux qui ont une ligne d’affaires.', '', `<p class="aide">Vous n’avez rien à brancher pour écrire à un client : le CRM ouvre le texto déjà rédigé sur votre téléphone, avec votre numéro.</p>${t.offert ? `<p class="aide">Vous avez une ligne d’affaires (JustCall, Twilio, On/Off ou autre) ? Branchez-la : les textos reçus et les appels manqués arriveront tout seuls dans la fiche du client.</p><div class="kx-pipe-avenir">${b('ligne', 'Brancher ma ligne')}</div>` : ''}`);
+  return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Votre ligne d’affaires est reliée.', `${e(t.chez)}${t.numero ? ` · ${e(t.numero)}` : ''}`, `<p class="aide">Les textos reçus${t.appels ? ' et les appels manqués' : ''} arrivent dans la fiche du client.${t.vers ? ` Les appels sonnent au ${e(t.vers)}.` : ''}${t.appels ? '' : ' Vos appels fonctionnent comme avant : le CRM ne voit pas ceux que vous manquez.'}${t.envoie ? '' : ' Pour écrire, le CRM ouvre le texto sur votre téléphone.'}</p>${t.envoie ? envois : ''}<div class="kx-pipe-avenir">${b('ligne', 'Changer de ligne')}${b('ligne-retirer', 'Débrancher')}</div>`);
 }
 const GUIDES = {
   twilio: ['Twilio', 'Ouvrez console.twilio.com. Vos deux clés sont sur la première page, sous « Account Info ».', [{ nom: 'sid', titre: 'Account SID', requis: true, exemple: 'AC…' }, { nom: 'jeton', titre: 'Auth Token', type: 'password', requis: true }]],
@@ -117,10 +125,10 @@ function montrerAdresse(par, url) {
   f.querySelector('[data-copie]').onclick = () => navigator.clipboard.writeText(url).then(() => dire('Adresse copiée.'), () => dire('La copie est bloquée. Sélectionnez l’adresse et copiez-la.', 'error'));
 }
 export async function lireServices(zone) {
-  try { const r = await appeler({ action: 'branchements' }); if (!r.ok) throw new Error(r.erreur); etat = S.branchements = r; } catch (x) { console.warn(x); if (!etat) { const p = zone.querySelector('#branchements .aide'); if (p) p.textContent = 'L’état de ces services ne peut pas être lu en ce moment.'; } return; }
+  try { const r = await appeler({ action: 'branchements' }); if (!r.ok) throw new Error(r.erreur); etat = S.branchements = r; } catch (x) { console.warn(x); if (!etat) { for (const p of zone.querySelectorAll('#branchements > div > .aide, #abonnement-crm .aide')) p.textContent = 'Ces réglages ne peuvent pas être lus en ce moment. Réessayez dans un instant.'; } return; }
   redessiner(zone);
 }
-const redessiner = (zone) => { const x = zone.querySelector('#branchements > div'); if (x && !x.contains(document.activeElement)) x.innerHTML = contenu(); };
+const redessiner = (zone) => { for (const [id, html] of [['#branchements', contenu], ['#abonnement-crm', () => abonnementHtml(etat.abonnement)]]) { const x = zone.querySelector(`${id} > div`); if (x && (!x.contains(document.activeElement) || document.activeElement.matches('summary'))) x.innerHTML = html(); } };
 const partir = (u) => (window.ouvrirPaiement || ((x) => location.assign(x)))(u);
 
 export async function finirMeta(code, jeton) {
@@ -144,8 +152,8 @@ const GESTES = {
   'virements-retirer': async () => ((await confirmer('Désactiver l’inscription automatique ?', 'Vous inscrirez les virements à la main. Retirez aussi la règle dans votre courriel : l’adresse du CRM cesse de fonctionner.', 'Désactiver')) ? appeler({ action: 'virements_retirer' }) : null),
   stripe: async () => { const r = await appeler({ action: 'stripe_relier' }); if (r.ok) partir(r.url); return r; }, meta: async () => { const r = await appeler({ action: 'meta_relier' }); if (r.ok) partir(r.url); return r; },
   'meta-retirer': async () => ((await confirmer('Débrancher votre page ?', 'Les prochains formulaires Facebook n’arriveront plus dans le CRM.', 'Débrancher')) ? appeler({ action: 'meta_retirer' }) : null),
-  forfait: async () => { changerForfait(); return null; },
-  abonner: async (zone) => { const r = await appeler({ action: 'abonner', forfait: zone.querySelector('[name=forfait]:checked')?.value }); if (r.ok) partir(r.url); return r; }, gerer: async () => { const r = await appeler({ action: 'abonnement' }); if (r.ok) partir(r.url); return r; },
+  forfait: async () => { const r = await appeler({ action: 'forfait_voir' }); if (!r.ok) return r; changerForfait(r.rythme); return null; },
+  abonner: async (zone) => { const r = await appeler({ action: 'abonner', forfait: zone.querySelector('[name=forfait]:checked')?.value, rythme: zone.querySelector('[name=rythme]:checked')?.value }); if (r.ok) partir(r.url); return r; }, gerer: async () => { const r = await appeler({ action: 'abonnement' }); if (r.ok) partir(r.url); return r; },
   lead: async () => {
     if (etat.lead.existe && !(await confirmer('Remplacer votre adresse ?', 'L’adresse actuelle cessera de fonctionner tout de suite.', 'Remplacer'))) return null;
     const r = await appeler({ action: 'lead_cle' });
@@ -155,6 +163,7 @@ const GESTES = {
 };
 export function demarrerServices(fournis, zone) {
   outils = { ...fournis, zone };
+  zone.addEventListener('toggle', (ev) => { const o = ev.target.dataset?.option; if (o) ouvertes[ev.target.open ? 'add' : 'delete'](o); }, true);
   zone.addEventListener('click', async (ev) => {
     const g = ev.target.closest('[data-geste]'), refus = ev.target.closest('[data-facture-refus]');
     if (refus) return outils.ouvrir('facture', refus.dataset.factureRefus);

@@ -283,7 +283,7 @@ async function apresOuverture() {
   try { const r = await appeler({ action: 'branchements' }); if (r.ok) S.branchements = r; } catch (x) { console.warn(x); }
   if (q.get('state')?.startsWith('qb-')) await reglages.finirQb(q.get('code'), q.get('state'), q.get('realmId')); else if (q.has('code') && q.has('state')) await reglages.finirMeta(q.get('code'), q.get('state'));
   if (qbBranche() && !enSaisie()) rafraichir();
-  const a = S.compagnie.abonnement, reste = S.compagnie.essai_fin ? Math.round((new Date(`${S.compagnie.essai_fin}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5) : 0, bouton = '<button type="button" data-page="p-reglages" data-id="services">Voir l’abonnement</button>';
+  const a = S.compagnie.abonnement, reste = S.compagnie.essai_fin ? Math.round((new Date(`${S.compagnie.essai_fin}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5) : 0, bouton = '<button type="button" data-page="p-reglages" data-id="abonnement">Voir l’abonnement</button>';
   bandeauHaut(a === 'fini' || (a === 'essai' && reste < 0) ? `Votre ${a === 'fini' ? 'abonnement' : 'essai'} est terminé. Vos données restent lisibles et exportables, mais rien ne peut être ajouté. ${bouton}` : a === 'retard' ? `Le dernier paiement de votre abonnement n’a pas passé. ${bouton}` : a === 'essai' ? `${reste ? `Essai gratuit : encore ${reste} jour${reste > 1 ? 's' : ''}.` : 'Dernier jour de l’essai gratuit.'} ${bouton}` : '');
 }
 

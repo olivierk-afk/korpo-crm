@@ -1,6 +1,6 @@
 // L'abonnement au CRM, payé à Korpo : le forfait selon la taille de l'équipe, la carte et les taxes chez Stripe.
 // Les prix viennent de forfaits.js ; le serveur les crée dans Stripe à la première vente.
-import { FORFAITS, forfaitDe, forfaitPour } from '../../../forfaits.js';
+import { FORFAITS, forfaitDe, forfaitPour, prixDe } from '../../../forfaits.js';
 import { patron, stripePour } from './commun.js';
 
 const VIVANTS = ['active', 'trialing', 'past_due', 'unpaid'], EN_ORDRE = ['active', 'trialing'];
@@ -12,11 +12,11 @@ export async function etatAbonnement(x, c) {
   return { etat: c.abonnement || 'offert', fin: c.essai_fin || null, forfait: c.forfait || null, taille: await taille(x, c), offert: Boolean(stripe), essai: Boolean(stripe && x.deps.config?.stripe_essai), gerable: Boolean(stripe && c.stripe_abonnement) };
 }
 
-async function prixStripe(stripe, f) {
-  const cents = Math.round(f.prix * 100), cle = `crm_${f.cle}_${cents}`, deja = (await stripe('GET', `prices?${new URLSearchParams({ 'lookup_keys[]': cle, active: 'true', limit: '1' })}`)).data?.[0];
+async function prixStripe(stripe, f, rythme) {
+  const an = rythme === 'an', cents = Math.round(prixDe(f, rythme) * 100), cle = `crm_${f.cle}_${an ? 'an_' : ''}${cents}`, deja = (await stripe('GET', `prices?${new URLSearchParams({ 'lookup_keys[]': cle, active: 'true', limit: '1' })}`)).data?.[0];
   if (deja) return deja.id;
   // « exclusive » : les taxes s'ajoutent au prix affiché. Le code de taxe est celui d'un logiciel en ligne pour entreprise
-  return (await stripe('POST', 'prices', { currency: 'cad', unit_amount: cents, recurring: { interval: 'month' }, tax_behavior: 'exclusive', lookup_key: cle, metadata: { forfait: f.cle }, product_data: { name: `Korpo CRM, ${f.nom}`, tax_code: 'txcd_10103001' } }, { cle: `prix-${cle}` })).id;
+  return (await stripe('POST', 'prices', { currency: 'cad', unit_amount: cents, recurring: { interval: an ? 'year' : 'month' }, tax_behavior: 'exclusive', lookup_key: cle, metadata: { forfait: f.cle }, product_data: { name: `Korpo CRM, ${f.nom}${an ? ', par année' : ''}`, tax_code: 'txcd_10103001' } }, { cle: `prix-${cle}` })).id;
 }
 // Sans inscription à la TPS et à la TVQ dans Stripe, les factures partiraient sans taxes : mieux vaut ne rien vendre
 async function taxesPretes(stripe) {
@@ -26,7 +26,8 @@ async function taxesPretes(stripe) {
 }
 // L'état vient toujours de Stripe, jamais de l'avis reçu : les avis peuvent arriver dans le désordre
 const noter = (x, c, s) => x.db.maj('compagnies', c.id, { stripe_client: String(s.customer), stripe_abonnement: s.id, forfait: forfaitDe(s.items?.data?.[0]?.price?.metadata?.forfait)?.cle || c.forfait || null, abonnement: EN_ORDRE.includes(s.status) ? 'actif' : s.status === 'past_due' ? 'retard' : 'fini' });
-const portail = async (x, stripe, client) => x.bien({ url: (await stripe('POST', 'billing_portal/sessions', { customer: client, return_url: `${x.site}/#/reglages` })).url });
+const rythmeDe = (s) => (s.items?.data?.[0]?.price?.recurring?.interval === 'year' ? 'an' : 'mois');
+const portail = async (x, stripe, client) => x.bien({ url: (await stripe('POST', 'billing_portal/sessions', { customer: client, return_url: `${x.site}/#/reglages/abonnement` })).url });
 // Le forfait choisi doit contenir toute l'équipe
 async function choisir(x, c, cle) {
   const n = await taille(x, c), f = cle ? forfaitDe(String(cle)) : forfaitPour(n);
@@ -41,6 +42,7 @@ export const ACTIONS_ABONNEMENT = {
     const { c, m } = await patron(x, corps.compagnie), stripe = stripePour(x, c.id);
     x.exiger(stripe, 'L’abonnement en ligne n’est pas encore offert.');
     x.exiger(['essai', 'fini'].includes(c.abonnement), 'Votre abonnement est déjà actif.');
+    x.exiger(['mois', 'an'].includes(corps.rythme ?? 'mois'), 'Choisissez par mois ou par année.');
     const f = await choisir(x, c, corps.forfait);
     if (!(await taxesPretes(stripe))) { console.error('Stripe : inscriptions à la TPS et à la TVQ manquantes'); x.exiger(false, 'L’abonnement en ligne n’est pas encore prêt. Écrivez-nous et nous vous aiderons.', 503); }
     let client = c.stripe_client;
@@ -56,11 +58,17 @@ export const ACTIONS_ABONNEMENT = {
     // Un essai entamé se termine : la carte n'est facturée qu'à la fin (Stripe exige au moins deux jours)
     const reste = c.abonnement === 'essai' && c.essai_fin ? Math.ceil((new Date(`${c.essai_fin}T23:59:59Z`) - x.maintenant) / 864e5) : 0;
     const s = await stripe('POST', 'checkout/sessions', {
-      mode: 'subscription', line_items: [{ price: await prixStripe(stripe, f), quantity: 1 }], customer: client, client_reference_id: c.id, metadata: { compagnie: c.id },
+      mode: 'subscription', line_items: [{ price: await prixStripe(stripe, f, corps.rythme), quantity: 1 }], customer: client, client_reference_id: c.id, metadata: { compagnie: c.id },
       automatic_tax: { enabled: true }, billing_address_collection: 'required', customer_update: { address: 'auto', name: 'auto' },
-      subscription_data: { metadata: { compagnie: c.id }, ...(reste >= 2 ? { trial_period_days: reste } : {}) }, locale: 'fr-CA', success_url: `${x.site}/?retour=abonnement`, cancel_url: `${x.site}/#/reglages`
+      subscription_data: { metadata: { compagnie: c.id }, ...(reste >= 2 ? { trial_period_days: reste } : {}) }, locale: 'fr-CA', success_url: `${x.site}/?retour=abonnement`, cancel_url: `${x.site}/#/reglages/abonnement`
     });
     return x.bien({ url: s.url });
+  },
+  // Le forfait se change dans le même rythme : l'écran le demande avant de montrer les prix
+  forfait_voir: async (x, corps) => {
+    const { c } = await patron(x, corps.compagnie), stripe = stripePour(x, c.id);
+    x.exiger(stripe && c.stripe_abonnement, 'Aucun abonnement en ligne à changer.');
+    return x.bien({ rythme: rythmeDe(await stripe('GET', `subscriptions/${c.stripe_abonnement}`)) });
   },
   // Changer de forfait : le propriétaire a confirmé le nouveau prix à l'écran
   forfait_changer: async (x, corps) => {
@@ -69,7 +77,7 @@ export const ACTIONS_ABONNEMENT = {
     x.exiger(corps.forfait, 'Choisissez un forfait.');
     const f = await choisir(x, c, corps.forfait), s = await stripe('GET', `subscriptions/${c.stripe_abonnement}`), ligne = s.items?.data?.[0];
     x.exiger(ligne && EN_ORDRE.includes(s.status), 'Votre abonnement a besoin d’une carte valide avant de changer de forfait.', 409);
-    if (ligne.price?.metadata?.forfait !== f.cle) await noter(x, c, await stripe('POST', `subscriptions/${s.id}`, { items: [{ id: ligne.id, price: await prixStripe(stripe, f) }], proration_behavior: 'create_prorations' }));
+    if (ligne.price?.metadata?.forfait !== f.cle) await noter(x, c, await stripe('POST', `subscriptions/${s.id}`, { items: [{ id: ligne.id, price: await prixStripe(stripe, f, rythmeDe(s)) }], proration_behavior: rythmeDe(s) === 'an' ? 'always_invoice' : 'create_prorations' })); // par année, la prochaine facture est trop loin : la différence se règle tout de suite
     else await noter(x, c, s);
     return x.bien({ forfait: f.cle });
   },
