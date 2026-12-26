@@ -174,9 +174,15 @@ $('menu-compte').addEventListener('click', async (ev) => {
     await base.deconnecter(); location.hash = ''; location.reload(); }
 });
 
-function dessinerAlertes() {
+// Tout ce dont la cloche a besoin, relu quelle que soit la page ouverte
+const CLOCHE = ['leads', 'soumissions', 'suivis', 'extras', 'factures', 'paiements', 'virements', 'chantiers', 'affectations', 'equipes', 'employes', 'heures', 'quickbooks'];
+let connues = null, relu = 0, enRelecture = false;
+const cleAlerte = (a) => `${a.titre}|${a.vers.join()}|${a.nouvelle || ''}`;
+function dessinerAlertes(annoncer = false) {
   if (!S.compagnie || estEquipe()) return;
-  const liste = alertes();
+  const liste = alertes(), neuves = annoncer && connues ? liste.filter((a) => a.nouvelle && !connues.has(cleAlerte(a))) : [];
+  connues = new Set(liste.map(cleAlerte));
+  if (neuves.length) dire(neuves.length === 1 ? neuves[0].titre : `${neuves.length} nouvelles alertes : ouvrez la cloche`);
   $('b-alertes').innerHTML = `${ico('cloche')}${liste.length ? `<span class="pastille">${liste.length > 99 ? '99+' : liste.length}</span>` : ''}`;
   $('menu-alertes').innerHTML = `<header><b>À faire et alertes</b><small>${liste.length ? `${liste.length} à regarder` : 'Rien ne presse.'}</small></header><hr><ul>${liste.map((a, k) => `<li><button type="button" data-k="${k}">${ico(a.icone, `kx-ico ${a.niveau === 'grave' ? 'mal' : ''}`)}<span>${e(a.titre)}<small>${e(a.detail)}</small></span></button></li>`).join('')}</ul>`;
   $('menu-alertes').onclick = (ev) => { const b = ev.target.closest('[data-k]'); if (b) { $('menu-alertes').hidePopover(); ouvrir(...liste[b.dataset.k].vers); } };
@@ -316,8 +322,20 @@ document.addEventListener('click', (ev) => {
   try { localStorage.setItem('crm_theme', sombre ? 'sombre' : 'clair'); } catch { /* stockage refusé */ }
   if (S.compagnie) { dessinerCompte(); if (page) PAGES[page].module.dessiner?.(); }
 });
-// Relu chaque minute : un collègue ou une équipe a pu écrire. Jamais pendant une saisie.
-setInterval(() => { const m = page && PAGES[page].module; if (!document.hidden && !S.horsLigne && navigator.onLine !== false && m?.tables && !m.fixe && !enSaisie()) relire(...m.tables).then(() => { if (!enSaisie() && PAGES[page].module === m) m.dessiner(); dessinerAlertes(); garderInstantane(); }, () => {}); }, 60000);
+// Relu chaque minute, et tout de suite au retour dans l'application : un client, un collègue ou une équipe a pu écrire. Jamais pendant une saisie.
+async function relireSeul() {
+  const m = page && PAGES[page].module;
+  if (!m || !S.compagnie || enRelecture || document.hidden || S.horsLigne || navigator.onLine === false || enSaisie()) return;
+  enRelecture = true;
+  try {
+    await relire(...new Set([...(m.fixe ? [] : m.tables || []), ...(estEquipe() ? [] : CLOCHE)]));
+    relu = Date.now();
+    if (m.tables && !m.fixe && !enSaisie() && PAGES[page].module === m) m.dessiner();
+    dessinerAlertes(true); garderInstantane();
+  } catch { /* réseau perdu : au prochain tour */ } finally { enRelecture = false; }
+}
+setInterval(relireSeul, 60000);
+for (const [cible, quand] of [[document, 'visibilitychange'], [window, 'focus']]) cible.addEventListener(quand, () => { if (Date.now() - relu > 5000) relireSeul(); });
 // L'application s'ouvre même sans réseau (sauf pendant les essais)
 if (location.protocol === 'https:' && window.parent === window) navigator.serviceWorker?.register('sw.js').catch(console.warn);
 
