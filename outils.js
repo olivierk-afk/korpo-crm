@@ -24,6 +24,9 @@ export const initiales = (nom) => String(nom || '?').trim().split(/\s+/).map((m)
 export const tel = (n) => String(n || '').replace(/[^\d+]/g, '');
 
 // Changer de page : la fonction vient de app.js
+// Le retour dit où il mène : la fiche d'où l'on vient, sinon la liste
+const FICHES = { 'tab-pipeline': 'Fiche du client', 'p-soumissions': 'Soumission', 'p-chantiers': 'Chantier', 'p-factures': 'Facture' };
+export const boutonRetour = (liste) => `<button type="button" data-retour>← ${FICHES[history.state?.de] || liste}</button>`;
 export let aller = () => {};
 export const brancherNavigation = (f) => { aller = f; };
 

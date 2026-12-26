@@ -1,7 +1,9 @@
 // Calendrier des équipes : la semaine, le mois, la pluie. Une barre se glisse d'un jour ou d'une équipe à l'autre.
 import { ymd, plusJours, ecartJours, semaineDe, debutSemaine, midi, dateCourte, dateLongue, heureTexte, travaille, joursDe, ouvrable, decaler, enConflit, resumerMeteo, ferme, conge, nombre } from './calcul.js';
 import { $, e, ico, dire, essayer, fenetre, enTete, peindre, onglets, vide } from './outils.js';
-import { S, garder, relire, chantierDe, equipeDe, dans, nomChantier, membresDe, presents, estEquipe, moi, modifierChantier, suivreEquipes } from './donnees.js';
+import { S, garder, relire, chantierDe, equipeDe, dans, nomChantier, membresDe, presents, estEquipe as estTerrain, estVendeur, moi, modifierChantier, suivreEquipes } from './donnees.js';
+// L'équipe et le vendeur regardent l'horaire ; le bureau le change
+const estEquipe = () => estTerrain() || estVendeur();
 import { planifier, dureeSuggeree, lienItineraire } from './chantiers.js';
 
 export const tables = ['affectations', 'chantiers', 'equipes', 'employes', 'heures', 'budgets'];
@@ -126,8 +128,8 @@ function voirAffectation(id) {
   const a = S.affectations.find((x) => x.id === id), c = chantierDe(a.chantier_id);
   if (!c) { if (!estEquipe()) planifier(null, a); return; }
   const f = fenetre(`<div class="kx-pipe-fiche">${enTete(nomChantier(c))}<p>${e(c.adresse || 'Aucune adresse')}</p><p><b>${e(equipeDe(a.equipe_id)?.nom || 'Équipe à choisir')}</b> · ${dateLongue(a.debut)}${a.fin !== a.debut ? ` au ${dateLongue(a.fin)}` : ''}${a.heure_debut ? ` · ${heureTexte(a.heure_debut)}` : ''}</p>${a.note ? `<p>${e(a.note)}</p>` : ''}${enTrop(a) ? `<p class="bandeau">${e(motConflit(a))}</p>` : ''}
-    <div class="kx-pipe-avenir">${c.adresse ? `<a href="${lienItineraire(c)}" target="_blank" rel="noopener" class="ui-btn ui-btn-outline">${ico('boussole')} Itinéraire</a>` : ''}<button type="button" class="ui-btn ui-btn-outline" data-chantier>Ouvrir le chantier</button>${estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-modifier>Changer l’horaire</button>'}</div></div>`);
-  f.querySelector('[data-chantier]').onclick = () => { f.close(); outils.ouvrirChantier(c.id); };
+    <div class="kx-pipe-avenir">${c.adresse ? `<a href="${lienItineraire(c)}" target="_blank" rel="noopener" class="ui-btn ui-btn-outline">${ico('boussole')} Itinéraire</a>` : ''}${estVendeur() ? '' : '<button type="button" class="ui-btn ui-btn-outline" data-chantier>Ouvrir le chantier</button>'}${estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-modifier>Changer l’horaire</button>'}</div></div>`);
+  if (f.querySelector('[data-chantier]')) f.querySelector('[data-chantier]').onclick = () => { f.close(); outils.ouvrirChantier(c.id); };
   if (f.querySelector('[data-modifier]')) f.querySelector('[data-modifier]').onclick = () => { f.close(); planifier(null, a); };
 }
 

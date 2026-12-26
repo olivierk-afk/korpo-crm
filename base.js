@@ -3,6 +3,9 @@ export const URL_BASE = 'https://fdxqmmudhhofvtuxntqu.supabase.co';
 export const CLE = 'sb_publishable_3O9kZKQw37CbTWvqM__9Rw_EneiNPpo';
 const PAGE = 1000; // la base ne renvoie jamais plus de 1000 lignes à la fois
 
+// Un vendeur passe par des fonctions de la base : ses lignes de soumission arrivent sans aucun coût
+let vendeur = false;
+const VENTES = ['soumissions', 'articles'];
 export function baseSupabase() {
   const sb = window.supabase.createClient(URL_BASE, CLE, { auth: { storageKey: 'crm-korpo' } });
   const ok = ({ data, error }) => { if (error) throw error; return data; };
@@ -23,6 +26,7 @@ export function baseSupabase() {
     },
     profil: async (id, courriel) => {
       const m = ok(await table('membres').select('*').eq('compagnie_id', id).eq('courriel', courriel.toLowerCase()).maybeSingle());
+      vendeur = m?.role === 'vendeur';
       return { nom: m?.nom || courriel, courriel: courriel.toLowerCase(), role: m?.role || 'membre' };
     },
     garderCompagnie: async (id, champs) => ok(await table('compagnies').update(champs).eq('id', id).select().single()),
@@ -30,6 +34,7 @@ export function baseSupabase() {
     // ---------- Tables ----------
     // filtre : { champ, depuis } ou { egal: [champ, valeur] }
     lire: async (t, compagnie, filtre = {}) => {
+      if (vendeur && VENTES.includes(t)) return ok(await sb.rpc('crm_ventes_lire', { compagnie, quoi: t }));
       const tout = [];
       for (let de = 0; ; de += PAGE) {
         let q = table(t).select('*').eq('compagnie_id', compagnie).order('id').range(de, de + PAGE - 1);
@@ -40,16 +45,16 @@ export function baseSupabase() {
         if (lus.length < PAGE) return tout;
       }
     },
-    garder: async (t, { id, ...champs }) => ok(await (id ? table(t).update(champs).eq('id', id).select().single() : table(t).insert(champs).select().single())),
+    garder: async (t, { id, ...champs }) => (vendeur && t === 'soumissions' ? ok(await sb.rpc('crm_ventes_garder', { compagnie: champs.compagnie_id, soumission: null, champs, lu: null })) : ok(await (id ? table(t).update(champs).eq('id', id).select().single() : table(t).insert(champs).select().single()))),
     // Numéro choisi par l'appareil : renvoyée après une coupure, la même ligne n'est jamais doublée
     inserer: async (t, ligne) => { const { data, error } = await table(t).insert(ligne).select().single(); if (error?.code === '23505' && /_pkey/.test(error.message)) return null; if (error) throw error; return data; },
     // Une liste entière : ce qui est déjà arrivé avant une coupure est laissé tel quel
     insererTous: async (t, lignes) => { ok(await table(t).upsert(lignes, { onConflict: 'id', ignoreDuplicates: true })); },
     retirerTous: async (t, ids) => { ok(await table(t).delete().in('id', ids)); },
     garderTous: async (t, ids, champs) => ok(await table(t).update(champs).in('id', ids).select()),
-    retirer: async (t, id) => { if (!ok(await table(t).delete().eq('id', id).select('id')).length) throw new Error('Rien n’a été supprimé'); },
+    retirer: async (t, id) => { if (vendeur && t === 'soumissions') { if (!ok(await sb.rpc('crm_ventes_retirer', { soumission: id }))) throw new Error('Rien n’a été supprimé'); return; } if (!ok(await table(t).delete().eq('id', id).select('id')).length) throw new Error('Rien n’a été supprimé'); },
     // Vrai seulement si la ligne n'a pas changé depuis sa lecture
-    modifierSi: async (t, id, champs, lu) => ok(await table(t).update(champs).eq('id', id).eq('maj_le', lu).select('id')).length === 1,
+    modifierSi: async (t, id, champs, lu) => (vendeur && t === 'soumissions' ? ok(await sb.rpc('crm_ventes_garder', { compagnie: null, soumission: id, champs, lu })) : ok(await table(t).update(champs).eq('id', id).eq('maj_le', lu).select('id')).length === 1),
 
     etapes: async (id) => ok(await table('etapes').select('*').eq('compagnie_id', id)),
     garderEtape: async (x) => { ok(await table('etapes').upsert(x)); },

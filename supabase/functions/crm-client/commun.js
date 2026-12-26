@@ -13,9 +13,10 @@ export const ESSAI_JOURS = 14;
 export const abonne = (c, auj) => ['offert', 'actif', 'retard'].includes(c.abonnement || 'offert') || (c.abonnement === 'essai' && (c.essai_fin || '') >= auj);
 
 // Le bureau seulement ; « patron » : un propriétaire de l'entreprise
-export async function membreDe(x, id) {
+// « vente » : l'action est aussi permise à un vendeur
+export async function membreDe(x, id, vente = false) {
   const m = x.membre && id && (await x.db.un('membres', { compagnie_id: String(id), courriel: x.membre })), c = m && (await x.db.un('compagnies', { id: m.compagnie_id }));
-  x.exiger(c && c.actif !== false && m.role !== 'equipe', 'Accès refusé.', 403);
+  x.exiger(c && c.actif !== false && m.role !== 'equipe' && (vente || m.role !== 'vendeur'), 'Accès refusé.', 403);
   return { c, m };
 }
 export async function patron(x, id) { const r = await membreDe(x, id); x.exiger(r.m.role === 'proprietaire', 'Seul un propriétaire de l’entreprise peut faire ce choix.', 403); return r; }

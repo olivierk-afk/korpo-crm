@@ -1,7 +1,7 @@
 // Le dépôt, dès que le client a signé : un message prêt à partir, avec le montant, l'adresse et le numéro à écrire.
 import { argentCents, cent, nombre, plusJours, totauxSoumission, ymd } from './calcul.js';
 import { e, dire, enTete, essayer, fenetre, tel } from './outils.js';
-import { S, avecProduction, chantierDe, garderConsignes, modifierChantier, soumissionDe } from './donnees.js';
+import { S, avecProduction, estVendeur, chantierDe, garderConsignes, modifierChantier, soumissionDe } from './donnees.js';
 import { decidee } from './doc/documents.js';
 import { ilYA } from './envois.js';
 import { depotDe, factureDepot, recevoirDepot } from './factures.js';
@@ -17,6 +17,7 @@ export function depotAttendu(s) {
   if (!s || !decidee(s) || !avecProduction()) return 0;
   const c = chantierDeVente(s);
   if (!c) return totauxSoumission(s).depot;
+  if (estVendeur()) return 0; // le bureau suit déjà ce chantier et son argent
   const d = depotDe(c);
   return c.statut === 'termine' || d.recu ? 0 : cent(d.montant - d.paye);
 }
@@ -48,9 +49,9 @@ export function demanderDepot({ soumission, chantier }) {
   const f = fenetre(`<div class="kx-pipe-fiche demande-depot">${enTete('Demander le dépôt')}<p class="montant-depot"><strong>${argentCents(montant)}</strong><span>${e(part)}</span></p>
     ${garde ? '' : patron ? '<label>Courriel où vous recevez vos virements<input type="email" name="interac" maxlength="160" placeholder="paiements@votre-entreprise.ca"><small>Demandé une seule fois.</small></label>' : '<p>Le propriétaire doit d’abord inscrire, dans les réglages, le courriel qui reçoit vos virements.</p>'}
     <label>Message au client<textarea rows="8" maxlength="900">${e(message(garde))}</textarea></label>
-    <p>Votre client fait le virement lui-même, quand il veut. ${automatique() ? 'Le dépôt s’inscrira ensuite tout seul.' : 'Quand l’argent arrive, touchez « Dépôt reçu ».'}</p>
+    <p>Votre client fait le virement lui-même, quand il veut. ${estVendeur() ? 'Le bureau l’inscrit à la réception.' : automatique() ? 'Le dépôt s’inscrira ensuite tout seul.' : 'Quand l’argent arrive, touchez « Dépôt reçu ».'}</p>
     ${boutons || '<p>Ce client n’a ni cellulaire ni courriel : ajoutez-les, ou montrez-lui ce message.</p>'}
-    <button type="button" class="ui-btn ui-btn-ghost" data-recu>Le dépôt est déjà reçu</button>
+    ${estVendeur() ? '' : '<button type="button" class="ui-btn ui-btn-ghost" data-recu>Le dépôt est déjà reçu</button>'}
     <small class="regle">Chez un particulier, pour une toiture, des portes et fenêtres, l’isolation ou le revêtement extérieur, la loi peut exiger d’attendre 10 jours avant d’encaisser. <a href="${REGLE}" target="_blank" rel="noopener">Voir la règle</a></small></div>`, 'depot');
   const champ = f.querySelector('[name=interac]'), zone = f.querySelector('textarea'), adresse = () => garde || champ?.value.trim() || '';
   let touche = false;
@@ -65,6 +66,7 @@ export function demanderDepot({ soumission, chantier }) {
       // Le lien s'ouvre tout de suite dans le téléphone ; l'inscription suit
       const texte = encodeURIComponent(zone.value);
       b.href = par === 'texto' ? `sms:${numero}?&body=${texte}` : `mailto:${encodeURIComponent(courriel)}?subject=${encodeURIComponent(`Votre dépôt · ${S.compagnie.nom}`)}&body=${texte}`;
+      if (estVendeur()) return essayer(async () => { f.close(); if (s0.lead_id) await outils.noterLead(s0.lead_id, `Instructions pour le dépôt de ${argentCents(montant)} envoyées par ${par}`); dire('Le bureau inscrira le dépôt quand il arrivera.'); });
       return essayer(async () => { if (!garde) await garderConsignes({ courriel: adresse() }); const c = await preparer(s0, c0); f.close(); await noter(c, `Instructions pour le dépôt envoyées par ${par}`, 'instructions'); dire(automatique() ? 'Le dépôt s’inscrira tout seul quand le client aura payé.' : 'Quand le virement arrive, touchez « Dépôt reçu ».'); });
     }
     b.disabled = true;
@@ -85,6 +87,6 @@ export function auRetour() {
   const id = sessionStorage.getItem(RANGE), s = id && soumissionDe(id);
   sessionStorage.removeItem(RANGE);
   if (!s || !decidee(s)) return;
-  if (depotAttendu(s) > 0) demanderDepot({ soumission: s }); else dire('C’est signé. Planifiez le chantier.');
+  if (depotAttendu(s) > 0) demanderDepot({ soumission: s }); else dire(estVendeur() ? 'C’est signé. Le bureau planifie la suite.' : 'C’est signé. Planifiez le chantier.');
 }
 export function demarrer(fournis) { outils = fournis; }

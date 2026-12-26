@@ -2,8 +2,8 @@
 import { baseSupabase } from './base.js';
 import { encre, contraste, argent, totauxSoumission, STATUTS } from './calcul.js';
 import { $, e, ico, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
-import { S, ouvrirDonnees, relire, toutRelire, estEquipe, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
-import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, annulerVente, noterEnvoi, voirClients } from './pipeline.js';
+import { S, ouvrirDonnees, relire, toutRelire, estEquipe, estVendeur, planifie, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
+import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, annulerVente, noterEnvoi, noterLead, voirClients } from './pipeline.js';
 import * as importer from './importer.js';
 import { styleDocument, marque } from './doc/documents.js';
 import { demarrerEnvois } from './envois.js';
@@ -51,8 +51,9 @@ const PAGES = {
   'p-reglages': { nom: 'Réglages', icone: 'reglages', module: reglages }
 };
 const SANS_RESEAU = ['p-journee', 'p-heures', 'p-calendrier'];
-const permise = (p) => PAGES[p] && (!S.horsLigne || SANS_RESEAU.includes(p)) && (!PAGES[p].production || avecProduction()) && (estEquipe() ? Boolean(PAGES[p].equipe) : PAGES[p].equipe !== 'seule');
-const accueil = () => (estEquipe() ? 'p-journee' : S.horsLigne ? 'p-heures' : 'p-tableau');
+const POUR_VENDEUR = ['tab-pipeline', 'p-soumissions', 'p-calendrier'];
+const permise = (p) => PAGES[p] && (!estVendeur() || POUR_VENDEUR.includes(p)) && (!S.horsLigne || SANS_RESEAU.includes(p)) && (!PAGES[p].production || avecProduction()) && (estEquipe() ? Boolean(PAGES[p].equipe) : PAGES[p].equipe !== 'seule');
+const accueil = () => (estEquipe() ? 'p-journee' : estVendeur() ? (S.horsLigne ? 'p-calendrier' : 'tab-pipeline') : S.horsLigne ? 'p-heures' : 'p-tableau');
 let page = null;
 history.scrollRestoration = 'manual';
 
@@ -86,12 +87,18 @@ let ici = null; // l'adresse affichée : elle revient si la personne choisit de 
 const peutQuitter = async () => (await PAGES[page]?.module.quitter?.()) !== false;
 async function aller(vers, id = null) {
   if (!(await peutQuitter())) return;
-  if (location.hash !== enAdresse(vers, id)) history.pushState({ vers, id }, '', enAdresse(vers, id));
-  ici = [vers, id];
+  empiler(vers, id);
   return montrer(vers, id);
 }
+// « de » : la fiche d'où l'on vient. Le bouton de retour y ramène, au lieu d'ouvrir la liste
+function empiler(vers, id) {
+  const de = id && ici?.[1] && ici[0] !== vers ? ici[0] : undefined;
+  if (location.hash !== enAdresse(vers, id)) history.pushState({ vers, id, de }, '', enAdresse(vers, id));
+  ici = [vers, id];
+}
+const revenir = (liste) => (history.state?.de ? history.back() : aller(liste));
 // Même page, nouvelle adresse : une soumission qui vient de recevoir son numéro
-function adresse(vers, id) { ici = [vers, id]; history.replaceState({ vers, id }, '', enAdresse(vers, id)); }
+function adresse(vers, id) { ici = [vers, id]; history.replaceState({ vers, id, de: id ? history.state?.de : undefined }, '', enAdresse(vers, id)); }
 addEventListener('popstate', async (ev) => {
   if (!S.compagnie) return;
   if (!(await peutQuitter())) { if (ici) history.pushState({ vers: ici[0], id: ici[1] }, '', enAdresse(...ici)); return; }
@@ -110,7 +117,7 @@ const GROUPES = [['', ['p-tableau', 'p-journee']], ['Ventes', ['tab-pipeline', '
 const listePages = () => GROUPES.map(([nom, l]) => [nom, l.filter(permise)]).filter(([, l]) => l.length).map(([nom, l]) => `${nom && !estEquipe() ? `<h2 class="kx-groupe"><span>${nom}</span></h2>` : ''}${l.map((p) => `<button type="button" class="kx-rb" data-page="${p}" aria-label="${PAGES[p].nom}">${ico(PAGES[p].icone, 'kx-rail-ico')}<span>${PAGES[p].nom}</span></button>`).join('')}`).join('');
 function dessinerMenus() {
   $('desktop-sidebar-nav').innerHTML = `<div class="kx-liste"><b class="kx-glisse" hidden></b>${listePages()}</div>`;
-  const bas = estEquipe() ? ['p-journee', 'p-calendrier', '+', 'p-carte'] : ['p-tableau', 'tab-pipeline', '+', avecProduction() ? 'p-chantiers' : 'p-soumissions'];
+  const bas = estEquipe() ? ['p-journee', 'p-calendrier', '+', 'p-carte'] : estVendeur() ? ['tab-pipeline', 'p-soumissions', '+', 'p-calendrier'] : ['p-tableau', 'tab-pipeline', '+', avecProduction() ? 'p-chantiers' : 'p-soumissions'];
   $('barre-bas').innerHTML = bas.map((p) => (p === '+' ? `<button type="button" class="kx-plus" data-creer aria-label="${estEquipe() ? 'Pointer' : 'Créer'}">${ico(estEquipe() ? 'horloge' : 'plus')}</button>` : `<button type="button" data-page="${p}">${ico(PAGES[p].icone)}${PAGES[p].court || PAGES[p].nom}</button>`)).join('') + `<button type="button" data-menu>${ico('menu')}Menu</button>`;
   $('b-chercher').innerHTML = `${ico('loupe')}<span>Rechercher</span><kbd>Ctrl K</kbd>`;
   $('b-relire').innerHTML = ico('tourner');
@@ -129,7 +136,7 @@ function feuille(titre, choix) {
 }
 const creer = () => (estEquipe() ? heures.ouvrirPointage() : feuille('Que voulez-vous ajouter ?', [
   [() => nouveauLead(), 'Un client', 'personne'], [() => soumissions.preparerSoumission(), 'Une soumission', 'fichier'],
-  ...(avecProduction() ? [[() => chantiers.nouveauChantier(), 'Un chantier', 'casque'], [() => factures.nouvelleFacture(), 'Une facture', 'dollar'], [() => chantiers.nouvelleDepense(), 'Une dépense', 'carte'], [() => heures.ouvrirPointage(), 'Des heures de travail', 'horloge']] : [])
+  ...(planifie() ? [[() => chantiers.nouveauChantier(), 'Un chantier', 'casque'], [() => factures.nouvelleFacture(), 'Une facture', 'dollar'], [() => chantiers.nouvelleDepense(), 'Une dépense', 'carte'], [() => heures.ouvrirPointage(), 'Des heures de travail', 'horloge']] : [])
 ]));
 // Téléphone : le même menu, qui glisse de la gauche
 function menuComplet() {
@@ -150,6 +157,7 @@ function dessinerCompte() {
   $('menu-compte').innerHTML = `<header><b>${e(S.profil.nom)}</b><small>${e(S.profil.courriel)}<br>${e(S.compagnie.nom)}</small></header><hr>
     ${compagnies.length > 1 ? compagnies.filter((c) => c.id !== S.compagnie.id).map((c) => `<button type="button" data-compagnie="${e(c.id)}">${ico('immeuble')}Ouvrir ${e(c.nom)}</button>`).join('') + '<hr>' : ''}
     <button type="button" data-theme-bouton>${ico(document.documentElement.classList.contains('dark') ? 'soleil' : 'lune')}${document.documentElement.classList.contains('dark') ? 'Mode clair' : 'Mode sombre'}</button>
+    ${estVendeur() && S.branchements?.gmail?.offert ? `<button type="button" data-compte="gmail">${ico('envoi')}${S.branchements.gmail.actif ? `Gmail : ${e(S.branchements.gmail.adresse)}` : 'Envoyer avec mon Gmail'}</button>` : ''}
     <button type="button" data-compte="mdp">${ico('bouclier')}Changer mon mot de passe</button>
     <button type="button" data-compte="sortir">${ico('sortie')}Se déconnecter</button>`;
 }
@@ -158,6 +166,7 @@ $('menu-compte').addEventListener('click', async (ev) => {
   if (!b) return;
   $('menu-compte').hidePopover();
   if (b.dataset.compagnie) { localStorage.setItem('crm_compagnie', b.dataset.compagnie); location.hash = ''; return location.reload(); }
+  if (b.dataset.compte === 'gmail') return essayer(async () => { const r = await base.appelClient({ action: 'gmail_relier', compagnie: S.compagnie.id }); if (r.ok) location.assign(r.url); else dire(r.erreur, 'error'); });
   if (b.dataset.compte === 'mdp') return nouveauMotDePasse();
   if (b.dataset.compte === 'sortir' && (await peutQuitter())) {
     if (enAttente().length) { await envoyerFile(); if (enAttente().length) return dire('Des pointages attendent le réseau. Déconnectez-vous une fois qu’ils sont envoyés.', 'error'); }
@@ -185,10 +194,10 @@ function chercher() {
     const groupes = [
       ['Pages', Object.keys(PAGES).filter(permise).filter((p) => q && a(PAGES[p].nom)).map((p) => [PAGES[p].nom, '', p])],
       ['Clients', S.leads.filter((l) => a(l.entreprise, l.contact, l.telephone, l.courriel, l.adresse)).map((l) => [l.entreprise, l.telephone, 'lead', l.id])],
-      ['Chantiers', S.chantiers.filter((c) => a(c.numero, nomChantier(c), c.adresse, c.client?.nom, c.client?.telephone)).map((c) => [nomChantier(c), nomStatut(c.statut), 'chantier', c.id])],
+      ['Chantiers', estVendeur() ? [] : S.chantiers.filter((c) => a(c.numero, nomChantier(c), c.adresse, c.client?.nom, c.client?.telephone)).map((c) => [nomChantier(c), nomStatut(c.statut), 'chantier', c.id])],
       ['Soumissions', S.soumissions.filter((x) => a(x.numero, x.client?.nom, x.client?.adresse)).map((x) => [`N° ${x.numero} · ${x.client?.nom || 'Sans nom'}`, `${argent(totauxSoumission(x).net)} · ${STATUTS[x.statut] || ''}`, 'soumission', x.id])],
       ['Factures', S.factures.filter((x) => a(x.numero, x.client?.nom)).map((x) => [`Facture n° ${x.numero} · ${x.client?.nom || ''}`, '', 'facture', x.id])],
-      ['Personnel', S.employes.filter((x) => q && a(x.nom, x.telephone, x.metier)).map((x) => [x.nom, equipeDe(x.equipe_id)?.nom || '', 'p-equipe'])]
+      ['Personnel', S.employes.filter((x) => q && a(x.nom, x.telephone, x.metier)).map((x) => [x.nom, equipeDe(x.equipe_id)?.nom || '', 'p-equipe']).filter(() => !estVendeur())]
     ].filter(([, l]) => l.length);
     liste.innerHTML = groupes.map(([n, l]) => `<p class="ck-group">${n}</p>${l.slice(0, 6).map(([t, d, genre, id]) => `<button type="button" class="ck-item" data-genre="${genre}" data-id="${e(id || '')}">${e(t)}<small>${e(d)}</small></button>`).join('')}`).join('') || '<p class="vide">Rien ne correspond.</p>';
     liste.querySelector('.ck-item')?.classList.add('is-sel');
@@ -264,8 +273,11 @@ async function demarrerEnLigne() {
 async function ouvrirApplication(compagnie, profil, charger) {
   ouvrirDonnees(base, compagnie, profil);
   brancherAdresses(base.chercherAdresse);
-  const outils = { base, compagnie, profil: S.profil, aller, adresse, ouvrir, noterVente, annulerVente, noterEnvoi, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
+  const outils = { base, compagnie, profil: S.profil, aller, adresse, empiler, revenir, ouvrir, noterVente, annulerVente, noterEnvoi, noterLead, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
     creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, demanderDepot: depot.demanderDepot, depotAttendu: depot.depotAttendu, etatDemande: depot.etatDemande, signerSurPlace: depot.signerSurPlace, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
+  // Un vendeur signe la vente ; le bureau planifie, facture et ouvre les chantiers
+  if (estVendeur()) { const bureau = async () => dire('Bravo pour la vente. Le bureau planifie la suite.'); Object.assign(outils, { creerChantier: bureau, planifierLead: bureau, chantierDuLead: () => null, ouvrirChantier: () => {} }); }
+  document.body.classList.toggle('vendeur', estVendeur());
   habiller(); dessinerMenus(); dessinerCompte();
   demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils); depot.demarrer(outils); importer.demarrer({ ...outils, voirClients: (anciens) => { voirClients(anciens); return aller('tab-pipeline'); } });
   for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages]) m.demarrer(outils);
@@ -282,6 +294,7 @@ async function apresOuverture() {
   if (q.get('retour') === 'abonnement') dire('Merci. Votre abonnement s’active dans quelques instants.');
   try { const r = await appeler({ action: 'branchements' }); if (r.ok) S.branchements = r; } catch (x) { console.warn(x); }
   if (q.get('state')?.startsWith('qb-')) await reglages.finirQb(q.get('code'), q.get('state'), q.get('realmId')); else if (q.get('state')?.startsWith('gm-')) await reglages.finirGmail(q.get('code'), q.get('state')); else if (q.has('code') && q.has('state')) await reglages.finirMeta(q.get('code'), q.get('state'));
+  if (estVendeur()) { dessinerCompte(); if (!enSaisie()) rafraichir(); return; }
   if (qbBranche() && !enSaisie()) rafraichir();
   const a = S.compagnie.abonnement, reste = S.compagnie.essai_fin ? Math.round((new Date(`${S.compagnie.essai_fin}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5) : 0, bouton = '<button type="button" data-page="p-reglages" data-id="abonnement">Voir l’abonnement</button>';
   bandeauHaut(a === 'fini' || (a === 'essai' && reste < 0) ? `Votre ${a === 'fini' ? 'abonnement' : 'essai'} est terminé. Vos données restent lisibles et exportables, mais rien ne peut être ajouté. ${bouton}` : a === 'retard' ? `Le dernier paiement de votre abonnement n’a pas passé. ${bouton}` : a === 'essai' ? `${reste ? `Essai gratuit : encore ${reste} jour${reste > 1 ? 's' : ''}.` : 'Dernier jour de l’essai gratuit.'} ${bouton}` : '');

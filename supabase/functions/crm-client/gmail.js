@@ -68,14 +68,14 @@ export async function etatGmail(x, c) {
 
 export const ACTIONS_GMAIL = {
   gmail_relier: async (x, corps) => {
-    const { c } = await membreDe(x, corps.compagnie), { db } = x;
+    const { c } = await membreDe(x, corps.compagnie, true), { db } = x;
     x.exiger(offert(x, c.id), 'La connexion à Gmail n’est pas encore offerte.');
     const etat = `gm-${x.hasard(24)}`, b = await boiteDe(x, c.id, x.membre), champs = { etat, etat_le: x.le };
     if (b) await db.maj('boites', b.id, champs); else await db.inserer('boites', { compagnie_id: c.id, courriel: x.membre, adresse: '', jeton: '', acces: '', acces_fin: null, actif: false, ...champs });
     return x.bien({ url: `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: x.deps.config.gmail_app, response_type: 'code', scope: `openid email ${DROIT}`, redirect_uri: `${x.site}/`, access_type: 'offline', prompt: 'consent', login_hint: b?.adresse || x.membre, state: etat })}` });
   },
   gmail_finir: async (x, corps) => {
-    const { c } = await membreDe(x, corps.compagnie), { db, deps } = x, b = await boiteDe(x, c.id, x.membre);
+    const { c } = await membreDe(x, corps.compagnie, true), { db, deps } = x, b = await boiteDe(x, c.id, x.membre);
     x.exiger(offert(x, c.id) && b?.etat && pareil(corps.etat, b.etat) && x.maintenant - new Date(b.etat_le) < 36e5, 'Cette connexion est expirée. Recommencez.', 409);
     await db.maj('boites', b.id, { etat: '', etat_le: null }); // une seule fois
     x.exiger(corps.code, 'Gmail n’est pas connecté. Vous pouvez recommencer quand vous voulez.');
@@ -91,7 +91,7 @@ export const ACTIONS_GMAIL = {
     return x.bien({ adresse });
   },
   gmail_retirer: async (x, corps) => {
-    const { c } = await membreDe(x, corps.compagnie), b = await boiteDe(x, c.id, x.membre);
+    const { c } = await membreDe(x, corps.compagnie, true), b = await boiteDe(x, c.id, x.membre);
     if (!b) return x.bien();
     if (b.jeton && x.deps.gmail && x.deps.coffre) await x.essayer(async () => x.deps.gmail('retirer', { token: await x.deps.coffre.ouvrir(b.jeton) }));
     await x.db.retirer('boites', { id: b.id });
@@ -99,7 +99,7 @@ export const ACTIONS_GMAIL = {
   },
   // Un courriel à un client de la liste. Sans Gmail, le CRM ouvre la messagerie de la personne : rien ne part de l'adresse de Korpo.
   courriel_lead: async (x, corps) => {
-    const l = await x.db.un('leads', { id: String(corps.lead || '') }), { c, m } = await membreDe(x, l?.compagnie_id), objet = x.ligne(corps.objet, 200), message = x.texte(corps.texte, 3000), to = String(l.courriel || '').trim().toLowerCase();
+    const l = await x.db.un('leads', { id: String(corps.lead || '') }), { c, m } = await membreDe(x, l?.compagnie_id, true), objet = x.ligne(corps.objet, 200), message = x.texte(corps.texte, 3000), to = String(l.courriel || '').trim().toLowerCase();
     x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour envoyer des courriels.', 402);
     x.exiger(!l.ne_pas_appeler, 'Cette personne a demandé de ne plus être contactée.');
     x.exiger(x.courrielValide(to), 'Le courriel de ce client n’est pas valide.');

@@ -217,6 +217,9 @@ export function etatFacture(f, paiements, aujourdhui = ymd()) {
   const etat = ['brouillon', 'annulee'].includes(f.statut) ? f.statut : solde <= 0 ? 'payee' : f.echeance && f.echeance < aujourdhui ? 'retard' : paye > 0 ? 'partielle' : 'envoyee';
   return { ...t, paye, solde: Math.max(0, solde), etat, retard: etat === 'retard' ? ecartJours(f.echeance, aujourdhui) : 0 };
 }
+// Les avis envoyés aussi par courriel : [clé, nom]. Au départ, seulement le plus important
+export const AVIS = [['vente', 'Une vente est signée'], ['chantier', 'Un chantier est payé au complet'], ['facture', 'Une facture est payée'], ['demande', 'Un nouveau client demande un prix'], ['question', 'Un client pose une question'], ['refus', 'Un client refuse'], ['virement', 'Un virement est à associer']];
+export const avisChoisis = (r) => (Array.isArray(r?.avis_courriel) ? r.avis_courriel : ['vente', 'chantier', 'facture']);
 // Ce qui est vendu, facturé, retenu et encaissé pour un chantier (avant taxes, sauf « encaissé »)
 export function facturation(revenu, factures, paiements) {
   const actives = factures.filter((f) => f.statut !== 'annulee'), totaux = actives.map((f) => ({ f, ...totauxFacture(f) }));
@@ -270,7 +273,27 @@ const memesHeures = (a, b) => (a.heure_debut || '00:00') < (b.heure_fin || '24:0
 export const enConflit = (a, b) => a.id !== b.id && Boolean(a.equipe_id) && a.equipe_id === b.equipe_id && a.debut <= b.fin && b.debut <= a.fin && memesHeures(a, b)
   && joursDe(a).some((j) => travaille(b, j));
 
-// Pluie : le chantier de ce jour glisse d'un jour travaillé, et seulement ceux que ça bouscule ensuite
+// Commencé avant la date prévue : tout le chantier avance du même nombre de jours travaillés, sans changer de durée.
+// Un premier jour de fin de semaine ou de congé compte seul ; la suite reprend au prochain jour travaillé.
+export function devancer(affectations, jour) {
+  const premier = affectations.map((a) => a.debut).sort()[0];
+  if (!premier || premier <= jour) return [];
+  let n = ferme(jour) ? 1 : 0;
+  for (let j = jour; j < premier; j = plusJours(j, 1)) if (!ferme(j)) n += 1;
+  return affectations.flatMap((a) => {
+    const duree = Math.max(1, joursDe(a).length), etendre = (debut, jours) => ({ debut, fin: ouvrable(debut, jours - 1, a.fin_semaine) });
+    if (a.debut === premier) {
+      if (!ferme(jour) || a.fin_semaine || duree === 1) return [{ id: a.id, ...etendre(jour, duree) }];
+      const { id, compagnie_id: _c, cree_le: _l, maj_le: _m, ...reste } = a;
+      return [{ id, debut: jour, fin: jour }, { ...reste, ...etendre(ouvrable(jour, 1, false), duree - 1) }];
+    }
+    let debut = a.debut;
+    for (let k = n; k > 0 && debut > jour;) { debut = plusJours(debut, -1); if (!ferme(debut)) k -= 1; }
+    return [{ id: a.id, ...etendre(debut, duree) }];
+  });
+}
+
+// Pluie : le chantier de ce jour glisse d’un jour travaillé, et seulement ceux que ça bouscule ensuite
 export function decaler(affectations, jour, equipes) {
   const changes = [];
   for (const equipe of equipes) {

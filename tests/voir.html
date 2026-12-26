@@ -4,12 +4,13 @@
 <body><nav><button data-vue="cadre" aria-pressed="true">CRM</button><button data-vue="client" aria-pressed="false">Page du client</button><button data-vue="formulaire" aria-pressed="false">Formulaire web</button><span id="note"></span></nav>
 <iframe id="cadre" title="CRM" allow="geolocation"></iframe><iframe id="client" title="Page du client" hidden></iframe><iframe id="formulaire" title="Formulaire web" hidden></iframe>
 <script type="module">
-// voir.html : une entreprise de toiture. ?equipe : un employé de chantier. ?vide : une entreprise qui commence. &seul : sans la barre du haut.
+// voir.html : une entreprise de toiture. ?equipe : un employé de chantier. ?vendeur : un vendeur. ?vide : une entreprise qui commence. &seul : sans la barre du haut.
 // ?visite : la démonstration ouverte depuis la page de présentation.
 // Aucun courriel ne part : « Page du client » ouvre le dernier lien envoyé depuis le CRM.
 import { baseEssai } from './base-essai.js';
 import { departMetier } from '../metiers.js';
 const q = new URLSearchParams(location.search), genre = ['equipe', 'vide'].find((g) => q.has(g)) || 'toiture', { base, etat } = baseEssai(genre), $ = (i) => document.getElementById(i);
+if (q.has("vendeur")) { etat.tables.membres.find((m) => m.role === "proprietaire").role = "vendeur"; etat.reglages.marge_minimum = 35; }
 window.CRM_ESSAI = base; window.etat = etat;
 if (genre === 'toiture') etat.tables.branchements.push({ id: 'bs', compagnie_id: 'c1', genre: 'stripe', cle: 'acct_1', actif: true, donnees: {} });
 if (genre === 'toiture') {

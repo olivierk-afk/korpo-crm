@@ -2,8 +2,8 @@
 // Valeur par colonne, prochaine activité sur chaque carte, barre d'étapes dans la
 // fiche, « Perdu » avec sa raison. Les données passent toutes par base.js.
 import { argent, argentCents, totauxSoumission, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead, annulerVente as sansVente, ancienClient } from './calcul.js';
-import { $, e, choix, champAdresse, dire as toast, essayer, ico, tel as chiffres } from './outils.js';
-import { S, relire, fichiers, avecProduction } from './donnees.js';
+import { $, e, choix, champAdresse, dire as toast, essayer, fenetre, ico, tel as chiffres, boutonRetour } from './outils.js';
+import { S, relire, fichiers, avecProduction, estVendeur, planifie } from './donnees.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, traces, zoneEnvoi } from './envois.js';
 
 const BASE = [['nouveau', 'Nouveau'], ['appele', 'Appelé'], ['rendez_vous', 'Rendez-vous'], ['formation', 'Soumission'], ['service', 'Gagné'], ['perdu', 'Perdu']];
@@ -77,7 +77,6 @@ const nomEtape = (c) => ETAPES.find(([x]) => x === c)?.[1] || 'Étape retirée';
 let leads = [], soumissions = [], lignesEtapes = [], glisse = null, vue = 'cours';
 let ouvert = null, perte = false, filtre = 'tout', onglet = 'note', occupe = false; // page d’un client
 const brouillons = {}; // note commencée, gardée quand la page se redessine
-let modele = null; // modèle de relance choisi sur la page
 
 // La prochaine activité : en retard, aujourd'hui, plus tard, ou aucune (à corriger)
 function activite(l) {
@@ -107,7 +106,7 @@ function carte(l) {
 
 // ---------- La page d'un client : tout ce qui s'est passé depuis le début ----------
 const quand = (d) => new Date(d).toLocaleString('fr-CA', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const ONGLETS = [['note', 'Note'], ['appel', 'Appel'], ['courriel', 'Courriel']];
+const ONGLETS = [['note', 'Note'], ['appel', 'Appel']];
 const FILTRES = [['tout', 'Tout'], ['document', 'Soumissions'], ['activite', 'Activités'], ['appel', 'Appels'], ['courriel', 'Courriels'], ['note', 'Notes'], ['changement', 'Changements']];
 const TITRES = { note: 'Note', courriel: 'Courriel', texto: 'Texto', recherche: 'Recherche en ligne sur l’entreprise' };
 const lier = (t) => e(t).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
@@ -196,9 +195,10 @@ const MODELES = [
   { cle: 'c5', nom: 'Courriel 5 · à la prochaine (jour 28)', objet: 'À la prochaine !', texte: 'Bonjour {prenom},\n\nJe suis sûr que nous aurons l’occasion de nous parler un jour, mais pour le moment nous allons fermer votre demande.\n\nCe n’est pas un au revoir, mais un à la prochaine. Que ce soit aujourd’hui ou demain, il nous fera plaisir de vous rencontrer.' },
   { cle: 'rv', nom: 'Texto · confirmation de rendez-vous', texto: true, objet: '', texte: '{compagnie} : rappel de votre rendez-vous avec {moi} le {date}.\n\nPour confirmer, répondez CONFIRMER. Pour annuler ou déplacer, répondez ANNULER.\n\nAu plaisir de vous rencontrer !' }
 ];
-const numero = () => localStorage.getItem('crm_pipe_numero') || '';
+const numero = () => localStorage.getItem('crm_pipe_numero') || compagnie.telephone || '';
 
 function remplir(gabarit, l) {
+  if (!String(l.contact || '').trim()) gabarit = gabarit.replace('Bonjour {prenom}', 'Bonjour');
   const champs = {
     prenom: String(l.contact || '').trim().split(/\s+/)[0] || '[prénom]', entreprise: l.entreprise, questions: PREMIER_CLIENT, compagnie: compagnie.nom, moi: profil.nom || '[votre nom]',
     numero: numero() || '[votre numéro]', courriel: profil.courriel || '[votre courriel]',
@@ -207,26 +207,72 @@ function remplir(gabarit, l) {
   return gabarit.replace(/\{(\w+)\}/g, (tout, c) => champs[c] ?? tout);
 }
 
-// Sans choix : le prochain courriel de la cadence qui n'a pas encore été envoyé
+// ---------- Écrire au client : une vraie fenêtre, plein écran au téléphone ----------
 const textoDirect = () => Boolean(S.branchements?.textos.envoie), gmailDirect = () => Boolean(S.branchements?.gmail?.actif);
-const modeleChoisi = (l) => modele ?? (MODELES.find((m) => !m.texto && !(l.historique || []).some((h) => h.modele === m.cle))?.cle || '');
-const lienEnvoi = (l, texto, objet, texte) => (texto
-  ? `sms:${chiffres(l.telephone)}?body=${encodeURIComponent(texte)}`
-  : `mailto:${encodeURIComponent(l.courriel || '').replace('%40', '@')}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(texte)}`);
+const CROCHETS = /\[[^\]]+\]/;
+const lienEnvoi = (l, sms, adresse, objet, texte) => (sms
+  ? `sms:${chiffres(l.telephone)}?&body=${encodeURIComponent(texte)}`
+  : `mailto:${encodeURIComponent(adresse).replace('%40', '@')}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(texte)}`);
 
-function saisieCourriel(l) {
-  const cle = modeleChoisi(l), m = cle === 'libre' ? { cle, texto: true, objet: '', texte: '' } : MODELES.find((x) => x.cle === cle);
-  const garde = (nom, defaut) => brouillons[`${ouvert}:${nom}`] ?? defaut;
-  const objet = garde('objet', m && !m.texto ? remplir(m.objet, l) : '');
-  const texte = garde('courriel', m ? remplir(m.texte + (m.texto ? '' : SIGNATURE), l) : '');
-  const joignable = m?.texto ? l.telephone : l.courriel;
-  return `<form data-courriel>
-    <label>Modèle<select name="modele"><option value="">Aucun modèle</option>${MODELES.map((x) => `<option value="${x.cle}"${x.cle === cle ? ' selected' : ''}>${x.nom}</option>`).join('')}<option value="libre"${cle === 'libre' ? ' selected' : ''}>Texto · écrire librement</option></select></label>
-    <label>Mon numéro (retenu sur cet appareil)<input name="numero" type="tel" value="${e(numero())}"></label>
-    ${m?.texto ? '' : `<label>Objet<input name="objet" maxlength="200" value="${e(objet)}"></label>`}
-    <label>Message<textarea name="courriel" rows="12" maxlength="3000">${e(texte)}</textarea></label>
-    <div class="kx-pipe-avenir">${m?.texto && textoDirect() && joignable ? `<button type="button" data-texto>Envoyer ${S.branchements.textos.numero ? `du ${e(S.branchements.textos.numero)}` : 'le texto'}</button>` : ''}${!m?.texto && gmailDirect() && joignable ? '<button type="button" class="plein" data-gmail>Envoyer avec mon Gmail</button>' : joignable ? `<a data-envoi href="${e(lienEnvoi(l, m?.texto, objet, texte))}">${m?.texto ? 'Ouvrir le texto' : 'Ouvrir ma messagerie'}</a>` : `<span>Ajoutez ${m?.texto ? 'un téléphone' : 'un courriel'} à la fiche pour l’envoyer.</span>`}
-      <button type="button" data-copier>Copier le message</button>${!m?.texto && gmailDirect() && joignable ? '' : '<button type="submit">Marquer comme envoyé</button>'}</div></form>`;
+export function ecrire(l, genre) {
+  if (!l || l.ne_pas_appeler) return null;
+  const sms = genre === 'texto', direct = sms ? textoDirect() : gmailDirect(), gmail = S.branchements?.gmail, cle = `${l.id}:${genre}`;
+  const liste = MODELES.filter((m) => Boolean(m.texto) === sms);
+  // Pendant la relance, le prochain courriel de la cadence est déjà rempli
+  const suivant = sms || !enRelance(l) ? '' : liste.find((m) => !(l.historique || []).some((h) => h.modele === m.cle))?.cle || '';
+  const contenu = (c) => { const m = liste.find((x) => x.cle === c); return { modele: c, objet: m ? remplir(m.objet, l) : '', texte: remplir((m ? m.texte : 'Bonjour {prenom},\n\n') + (sms ? '' : SIGNATURE), l) }; };
+  const depuis = brouillons[cle] || contenu(suivant);
+  const f = fenetre(`<form class="kx-message" autocomplete="off" novalidate>
+    <header><button type="button" data-fermer aria-label="Fermer">✕</button><h3>${sms ? 'Nouveau texto' : 'Nouveau courriel'}</h3></header>
+    <div class="corps">
+      <div class="ligne"><span>À</span>${sms ? `<b>${e(l.contact || l.entreprise)}</b><small>${e(l.telephone)}</small>` : l.courriel ? `<b>${e(l.contact || l.entreprise)}</b><small>${e(l.courriel)}</small>` : '<input name="adresse" type="email" inputmode="email" maxlength="160" placeholder="Courriel du client" aria-label="Courriel du client">'}</div>
+      ${direct ? `<div class="ligne"><span>De</span><small>${e(sms ? S.branchements.textos.numero || compagnie.nom : gmail.adresse)}</small></div>` : ''}
+      <label class="ligne"><span>Modèle</span><select name="modele"><option value="">Message libre</option>${liste.map((m) => `<option value="${m.cle}"${m.cle === depuis.modele ? ' selected' : ''}>${m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase())}</option>`).join('')}</select></label>
+      ${sms ? '' : `<label class="ligne"><span>Objet</span><input name="objet" maxlength="200" placeholder="De quoi s’agit-il ?" value="${e(depuis.objet)}"></label>`}
+      <textarea name="texte" maxlength="${sms ? 640 : 3000}" aria-label="Message" placeholder="Écrivez votre message">${e(depuis.texte)}</textarea>
+    </div>
+    <footer>${direct ? `<button type="submit" class="envoyer">${ico('envoi')} ${sms ? 'Envoyer le texto' : 'Envoyer le courriel'}</button>`
+    : `<a class="envoyer" data-ouvrir>${sms ? 'Ouvrir dans mes textos' : 'Ouvrir dans ma messagerie'}</a><button type="submit" class="fait">C’est envoyé, l’inscrire au dossier</button>`}
+      ${!direct && !sms && gmail?.offert ? '<p>Pour envoyer d’ici sans changer d’application, connectez votre Gmail dans ' + (estVendeur() ? 'votre compte, en haut à droite' : 'Réglages, Options') + '.</p>' : ''}</footer>
+  </form>`, 'message');
+  const form = f.querySelector('form'), x = form.elements, bouton = form.querySelector('.envoyer');
+  // Le clavier du téléphone ne doit pas cacher le bouton d'envoi
+  const vue = window.visualViewport, ajuster = () => { f.style.setProperty('--vue', `${vue.height}px`); f.style.setProperty('--haut', `${vue.offsetTop}px`); };
+  if (vue) { ajuster(); vue.addEventListener('resize', ajuster); vue.addEventListener('scroll', ajuster); f.addEventListener('close', () => { vue.removeEventListener('resize', ajuster); vue.removeEventListener('scroll', ajuster); }); }
+  const lire2 = () => ({ modele: x.modele.value, objet: x.objet?.value.trim() || '', texte: x.texte.value.trim(), adresse: (l.courriel || x.adresse?.value || '').trim() });
+  const pret = () => {
+    const v = lire2(), manque = !sms && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.adresse) ? [x.adresse, 'Inscrivez le courriel du client.'] : !sms && !v.objet ? [x.objet, 'Écrivez un objet.'] : !v.texte ? [x.texte, 'Écrivez votre message.'] : null;
+    if (manque) { toast(manque[1], 'error'); manque[0]?.focus(); return null; }
+    // Un champ encore vide ne part pas tel quel : il est sélectionné, prêt à remplacer
+    const champ = [x.objet, x.texte].find((c) => c && CROCHETS.test(c.value));
+    if (champ) { const m = CROCHETS.exec(champ.value); toast(`Remplacez ${m[0]} avant d’envoyer.`, 'error'); champ.focus(); champ.setSelectionRange(m.index, m.index + m[0].length); return null; }
+    return v;
+  };
+  const garder = () => { brouillons[cle] = { modele: x.modele.value, objet: x.objet?.value || '', texte: x.texte.value }; };
+  form.addEventListener('input', (ev) => { if (ev.target !== x.modele) garder(); });
+  x.modele.addEventListener('change', () => { const c = contenu(x.modele.value); if (x.objet) x.objet.value = c.objet; x.texte.value = c.texte; delete brouillons[cle]; });
+  if (!direct) bouton.onclick = (ev) => { const v = pret(); if (!v) return ev.preventDefault(); bouton.href = lienEnvoi(l, sms, v.adresse, v.objet, v.texte); form.classList.add('ouvert'); };
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const v = pret(), b = form.querySelector('[type=submit]');
+    if (!v || b.disabled) return;
+    b.disabled = true;
+    uneFois(async () => {
+      if (!sms && !l.courriel && !(await enregistrer(l.id, { courriel: v.adresse }))) return;
+      const l2 = leads.find((y) => y.id === l.id) || l;
+      if (direct) {
+        const r = await outils.base.appelClient(sms ? { action: 'texto', lead: l.id, texte: v.texte, modele: v.modele } : { action: 'courriel_lead', lead: l.id, objet: v.objet, texte: v.texte, modele: v.modele });
+        if (!r.ok) return toast(r.erreur, 'error');
+      } else if (!(await enregistrer(l.id, { historique: trace(l2, [v.objet, v.texte].filter(Boolean).join('\n'), genre, v.modele ? { modele: v.modele } : {}) }))) return;
+      delete brouillons[cle];
+      f.close();
+      if (direct) await lire();
+      toast(direct ? (sms ? 'Texto envoyé ✓' : `Courriel envoyé à ${v.adresse} ✓`) : 'Inscrit au dossier ✓');
+      dessiner();
+    }).finally(() => { b.disabled = false; });
+  };
+  if (matchMedia('(hover: hover)').matches) (x.adresse || x.texte).focus();
+  return f;
 }
 
 function blocSuite(l, etat, texte) {
@@ -269,7 +315,7 @@ function saisieAppel(l, tel) {
     <div class="kx-pipe-avenir">${tel ? `<a class="kx-pipe-composer" href="tel:${e(tel)}">${ico('telephone')} Appeler ${e(l.telephone)}</a>` : '<span>Ajoutez un téléphone à la fiche.</span>'}<small>${reperes(l)}</small></div>
     <details><summary>Script et objections</summary>
       ${editeScript ? `<textarea name="script" rows="10" maxlength="4000">${e(texte)}</textarea><button type="button" data-script="garder">Enregistrer le script</button>`
-  : `<blockquote>${e(remplir(texte, l))}</blockquote><button type="button" data-script="modifier">Modifier le script</button>`}</details>
+  : `<blockquote>${e(remplir(texte, l))}</blockquote>${estVendeur() ? '' : '<button type="button" data-script="modifier">Modifier le script</button>'}`}</details>
     <label>Compte rendu (facultatif)<textarea name="appel" rows="2" maxlength="1000">${e(brouillons[`${ouvert}:appel`] || '')}</textarea></label>
     <div class="kx-pipe-quand">${choix('date', 'quand', 'Pour le rappel ou la rencontre', dansJours(1))}${choix('heure', 'heure', 'Heure')}</div>
     <div class="kx-pipe-resultats">
@@ -320,7 +366,6 @@ async function garderScript(texte) {
 function saisie(l, tel) {
   const texte = (nom, titre, aide) => `<label>${titre}<textarea name="${nom}" rows="3" maxlength="1000" placeholder="${aide}">${e(brouillons[`${ouvert}:${nom}`] || '')}</textarea></label>`;
   if (onglet === 'appel') return saisieAppel(l, tel);
-  if (onglet === 'courriel') return l.ne_pas_appeler ? '<p class="kx-pipe-stop">Cette personne a demandé de ne plus être contactée.</p>' : saisieCourriel(l);
   return `<form data-note>${texte('note', 'Nouvelle note', 'Ce qui s’est dit, ce qui a été promis…')}<button type="submit">Ajouter la note</button></form>`;
 }
 
@@ -390,9 +435,9 @@ function page(l) {
   const tout = [...(l.historique || []), ...tracesSoumission(l)].sort((a, b) => String(b.le).localeCompare(String(a.le)));
   const entrees = tout.filter((h) => filtre === 'tout' || famille(h) === filtre);
   return `<div class="kx-pipe-entete">
-      <button type="button" data-retour>← Clients</button>
+      ${boutonRetour('Clients')}
       <div><h2>${e(l.entreprise)}</h2><p>Clients → ${e(nomEtape(l.etape))}${perdu ? ` · ${e(l.perdu_raison || 'raison non précisée')}` : ''}</p></div>
-      ${l.etape === 'service' ? `<strong class="gagne">${ancienClient(l) ? 'Ancien client' : 'Gagné'}</strong>${avecProduction() && (!ancienClient(l) || outils.chantierDuLead(l.id)) ? `<button type="button" class="ui-btn ui-btn-primary" data-chantier>${outils.chantierDuLead(l.id) ? 'Voir le chantier' : 'Planifier le chantier'}</button>` : ''}` : '<button type="button" class="gagne" data-gagne>Gagné</button>'}
+      ${l.etape === 'service' ? `<strong class="gagne">${ancienClient(l) ? 'Ancien client' : 'Gagné'}</strong>${planifie() && (!ancienClient(l) || outils.chantierDuLead(l.id)) ? `<button type="button" class="ui-btn ui-btn-primary" data-chantier>${outils.chantierDuLead(l.id) ? 'Voir le chantier' : 'Planifier le chantier'}</button>` : ''}` : '<button type="button" class="gagne" data-gagne>Gagné</button>'}
       ${perdu ? '' : '<button type="button" class="perdre" data-perdre>Perdu</button>'}
     </div>
     <nav class="kx-pipe-barre" aria-label="Étapes">${COLONNES.map(([c, n], i) => {
@@ -400,7 +445,7 @@ function page(l) {
       const dit = e(passe ? `${durees[c] ?? 0} j · ${n}` : n);
       return `<button type="button" data-aller="${c}" class="${!perdu && i <= rang ? 'faite' : ''}" title="${passe ? dit : `${e(n)} : pas encore passé par cette étape`}"${c === l.etape ? ' aria-current="step"' : ''}>${dit}</button>`;
     }).join('')}</nav>
-    <div class="kx-rapide">${tel ? `<a class="ui-btn ui-btn-outline" href="tel:${e(tel)}">${ico('telephone')} Appeler</a><a class="ui-btn ui-btn-outline" href="sms:${e(tel)}">${ico('bulle')} Texto</a>` : ''}${l.adresse ? `<a class="ui-btn ui-btn-outline" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${ico('epingle')} Itinéraire</a>` : ''}${['service', 'perdu'].includes(l.etape) && !ancienClient(l) ? '' : `<button type="button" class="ui-btn ui-btn-primary" data-soumission="nouvelle">${ico('fichier')} Soumission</button>`}</div>
+    <div class="kx-rapide">${tel ? `<a class="ui-btn ui-btn-outline" href="tel:${e(tel)}">${ico('telephone')} Appeler</a><button type="button" class="ui-btn ui-btn-outline" data-ecrire="texto">${ico('bulle')} Texto</button>` : ''}${l.ne_pas_appeler ? '' : `<button type="button" class="ui-btn ui-btn-outline" data-ecrire="courriel">${ico('courriel')} Courriel</button>`}${l.adresse ? `<a class="ui-btn ui-btn-outline" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${ico('epingle')} Itinéraire</a>` : ''}${['service', 'perdu'].includes(l.etape) && !ancienClient(l) ? '' : `<button type="button" class="ui-btn ui-btn-primary" data-soumission="nouvelle">${ico('fichier')} Soumission</button>`}</div>
     ${perte ? `<form class="kx-pipe-bloc" data-perte><label>Pourquoi cette vente est-elle perdue ?<input name="raison" maxlength="200" placeholder="Prix, délai, concurrent…"></label><button type="submit" class="perdre">Confirmer la perte</button></form>` : ''}
     <div class="kx-pipe-deux">
       <aside>
@@ -409,7 +454,7 @@ function page(l) {
           ${services(l)}
           <dl>${l.responsable ? info('Responsable', e(l.responsable)) : ''}${info('Source', e(l.source))}${l.publicite ? info('Service demandé', e((OFFRE.find(([c]) => c === l.publicite) || [])[1])) : ''}${info('Créé le', debut ? quand(debut) : '')}${info('Suivi depuis', `${jours(debut)} j`)}${info('Consentement', l.consentement ? 'Accepte d’être contacté' : 'Non confirmé')}</dl></section>
         <section class="kx-pipe-bloc"><h3>Coordonnées<button type="button" data-modifier>Modifier</button></h3>
-          <dl>${l.contact ? info('Personne à contacter', e(l.contact)) : ''}${l.adresse ? info('Adresse', `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${e(l.adresse)}</a>`) : ''}${info('Téléphone', tel ? `<a href="tel:${e(tel)}">${e(l.telephone)}</a>` : e(l.telephone))}${info('Courriel', l.courriel ? `<a href="mailto:${e(l.courriel)}">${e(l.courriel)}</a>` : '')}</dl></section>
+          <dl>${l.contact ? info('Personne à contacter', e(l.contact)) : ''}${l.adresse ? info('Adresse', `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${e(l.adresse)}</a>`) : ''}${info('Téléphone', tel ? `<a href="tel:${e(tel)}">${e(l.telephone)}</a>` : e(l.telephone))}${info('Courriel', l.courriel ? (l.ne_pas_appeler ? e(l.courriel) : `<button type="button" class="lien-courriel" data-ecrire="courriel">${e(l.courriel)}</button>`) : '')}</dl></section>
         ${blocSoumissions(l)}
       </aside>
       <div>
@@ -427,7 +472,6 @@ function ouvrir(id, demanderPerte = false) {
   perte = demanderPerte;
   filtre = 'tout';
   onglet = 'note';
-  modele = null;
   editeScript = false;
   edition = aSupprimer = null;
   dessiner();
@@ -463,14 +507,14 @@ function dessiner() {
     // Dans une colonne, ce qui presse passe devant
     const ordre = { retard: 0, jour: 1, manque: 2, prevue: 3 };
     const dedans = vus.filter((l) => l.etape === cle && ancienClient(l) === (vue === 'anciens')).sort((a, b) => (ordre[activite(a)[0]] ?? 4) - (ordre[activite(b)[0]] ?? 4));
-    if (parti && cle === 'service') return `<section class="kx-pipe-col gagnes" data-etape="service"><header><h3><button type="button" data-renommer="service" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button></h3><p>${dedans.length} gagné${dedans.length > 1 ? 's' : ''}</p></header><p class="depot">Glissez ici un client qui a dit oui : son chantier se crée et se planifie tout de suite.</p>${dedans.length ? '<button type="button" class="ui-btn ui-btn-outline" data-gagnes>Voir les clients gagnés</button>' : ''}${versAnciens}</section>`;
+    if (parti && cle === 'service') return `<section class="kx-pipe-col gagnes" data-etape="service"><header><h3>${estVendeur() ? e(nom) : `<button type="button" data-renommer="service" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button>`}</h3><p>${dedans.length} gagné${dedans.length > 1 ? 's' : ''}</p></header><p class="depot">Glissez ici un client qui a dit oui : son chantier se crée et se planifie tout de suite.</p>${dedans.length ? '<button type="button" class="ui-btn ui-btn-outline" data-gagnes>Voir les clients gagnés</button>' : ''}${versAnciens}</section>`;
     return `<section class="kx-pipe-col" data-etape="${cle}">
-      <header><h3>${vue === 'cours' ? `<button type="button" data-renommer="${cle}" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button>` : e(nom)}${vue === 'cours' && ajoutee(cle) && !leads.some((l) => l.etape === cle) ? `<button type="button" data-retirer="${cle}" aria-label="Retirer la colonne ${e(nom)}" title="Retirer la colonne">✕</button>` : ''}</h3><p>${montants(somme(dedans), somme(dedans, 'mensuel'))} · ${dedans.length} client${dedans.length > 1 ? 's' : ''}</p></header>
+      <header><h3>${vue === 'cours' && !estVendeur() ? `<button type="button" data-renommer="${cle}" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button>` : e(nom)}${vue === 'cours' && !estVendeur() && ajoutee(cle) && !leads.some((l) => l.etape === cle) ? `<button type="button" data-retirer="${cle}" aria-label="Retirer la colonne ${e(nom)}" title="Retirer la colonne">✕</button>` : ''}</h3><p>${montants(somme(dedans), somme(dedans, 'mensuel'))} · ${dedans.length} client${dedans.length > 1 ? 's' : ''}</p></header>
       ${dedans.slice(0, MAX_CARTES).map(carte).join('')}${dedans.length > MAX_CARTES ? `<p class="depot">${(dedans.length - MAX_CARTES).toLocaleString('fr-CA')} autres clients. Cherchez un nom, un téléphone ou un courriel en haut.</p>` : ''}${vue === 'cours' && cle === 'service' ? versAnciens : ''}
       ${cle === 'perdu' || ['gagnes', 'anciens'].includes(vue) ? '' : `<button type="button" class="kx-pipe-ajout" data-ajouter="${cle}" aria-label="Ajouter un client à ${e(nom)}">+</button>`}
     </section>`;
   }).join('');
-  $('pipe-colonne').hidden = vue !== 'cours';
+  $('pipe-colonne').hidden = vue !== 'cours' || estVendeur();
 }
 
 async function lire() {
@@ -542,7 +586,7 @@ const client = () => leads.find((x) => String(x.id) === ouvert);
 function actionPage(ev) {
   const b = ev.target.closest('button'), l = client();
   if (!b || !l) return;
-  if ('retour' in b.dataset) { ouvert = null; return dessiner(); }
+  if ('retour' in b.dataset) { if (history.state?.de) return history.back(); ouvert = null; outils.adresse('tab-pipeline', null); return dessiner(); }
   if ('chantier' in b.dataset) return planifierVente(l);
   if (b.dataset.h) return actionHistorique(b, l);
   if (b.dataset.montant) return modifierMontant(b, l, b.dataset.montant);
@@ -556,28 +600,10 @@ function actionPage(ev) {
   if (b.dataset.script === 'garder') return uneFois(() => garderScript(b.form.elements.script.value));
   if ('reactiver' in b.dataset) return uneFois(() => enregistrer(l.id, { ne_pas_appeler: false, historique: trace(l, 'Appels de nouveau acceptés', 'modif') }));
   if ('modifier' in b.dataset) return fiche(l.id);
-  if ('copier' in b.dataset) return navigator.clipboard.writeText(b.form.elements.courriel.value)
-    .then(() => toast('Message copié ✓'), () => toast('La copie a été refusée par le navigateur.', 'error'));
+  if (b.dataset.ecrire) return ecrire(l, b.dataset.ecrire);
   if (b.dataset.soumission) return b.dataset.soumission === 'nouvelle' ? outils.preparerSoumission(l) : outils.ouvrirSoumission(b.dataset.soumission);
   if (b.dataset.onglet) { onglet = b.dataset.onglet; return dessiner(); }
   if (b.dataset.filtre) { filtre = b.dataset.filtre; return dessiner(); }
-  if ('texto' in b.dataset) return uneFois(async () => {
-    const texte = b.closest('form').elements.courriel.value.trim();
-    if (!texte) return toast('Écrivez votre message.', 'error');
-    const r = await outils.base.appelClient({ action: 'texto', lead: l.id, texte });
-    if (!r.ok) return toast(r.erreur, 'error');
-    delete brouillons[`${l.id}:courriel`]; modele = null;
-    await lire(); toast('Texto envoyé ✓'); dessiner();
-  });
-  if ('gmail' in b.dataset) return uneFois(async () => {
-    const f = b.closest('form').elements, objet = f.objet.value.trim(), texte = f.courriel.value.trim();
-    if (!objet || !texte) return toast('Écrivez un objet et un message.', 'error');
-    if (/\[[^\]]+\]/.test(`${objet} ${texte}`)) return toast('Remplissez les champs entre [crochets] avant d’envoyer.', 'error');
-    const r = await outils.base.appelClient({ action: 'courriel_lead', lead: l.id, objet, texte, modele: f.modele.value });
-    if (!r.ok) return toast(r.erreur, 'error');
-    delete brouillons[`${l.id}:courriel`]; delete brouillons[`${l.id}:objet`]; modele = null;
-    await lire(); toast('Courriel envoyé ✓'); dessiner();
-  });
   if ('perdre' in b.dataset) return ouvrir(l.id, true);
   const etape = 'gagne' in b.dataset ? 'service' : b.dataset.aller;
   if (etape && etape !== l.etape) { perte = false; return uneFois(() => changerEtape(l, etape)); }
@@ -595,23 +621,10 @@ function envoiPage(form) {
       perte = false;
       if (!(await changerEtape(l, 'perdu', texte('raison')))) perte = true;
     } else if (!('appel' in form.dataset) && !('corriger' in form.dataset)) { // un appel se note avec les boutons de résultat
-      const type = 'note' in form.dataset ? 'note' : 'appel' in form.dataset ? 'appel' : 'courriel';
-      const resume = [texte('objet'), texte(type)].filter(Boolean).join('\n');
-      if (!resume && type !== 'appel') return toast('Écrivez quelques mots.', 'error');
-      const cle = `${l.id}:${type}`, brouillon = brouillons[cle];
+      const cle = `${l.id}:note`, resume = texte('note'), brouillon = brouillons[cle];
+      if (!resume) return toast('Écrivez quelques mots.', 'error');
       delete brouillons[cle];
-      const choisi = type === 'courriel' ? texte('modele') : '', objet = brouillons[`${l.id}:objet`];
-      const plus = type === 'appel' ? { resultat: texte('resultat') } : choisi ? { modele: choisi } : {};
-      delete brouillons[`${l.id}:objet`];
-      const inscrit = MODELES.find((m) => m.cle === choisi)?.texto ? 'texto' : type;
-      const avant = modele;
-      if (type === 'courriel') modele = null;
-      if (!(await enregistrer(l.id, { historique: trace(l, resume, inscrit, plus) }))) {
-        brouillons[cle] = brouillon ?? texte(type);
-        if (objet !== undefined) brouillons[`${l.id}:objet`] = objet;
-        modele = avant;
-        dessiner();
-      }
+      if (!(await enregistrer(l.id, { historique: trace(l, resume) }))) { brouillons[cle] = brouillon ?? resume; dessiner(); }
     }
   });
 }
@@ -737,7 +750,7 @@ if (zone) {
     const ajout = ev.target.closest('[data-ajouter]');
     if (ajout) return fiche(null, ajout.dataset.ajouter);
     const c = ev.target.closest('[data-ouvrir]');
-    if (c) return ouvrir(c.parentElement.dataset.id);
+    if (c) { outils.empiler('tab-pipeline', c.parentElement.dataset.id); return ouvrir(c.parentElement.dataset.id); }
     if (ouvert) actionPage(ev);
   });
   zone.addEventListener('change', (ev) => {
@@ -746,27 +759,7 @@ if (zone) {
   });
   zone.addEventListener('input', (ev) => {
     if (ev.target.id === 'pipe-recherche') dessiner();
-    if (ev.target.tagName === 'TEXTAREA' || ev.target.name === 'objet') brouillons[`${ouvert}:${ev.target.name}`] = ev.target.value;
-    if (ev.target.name === 'numero') localStorage.setItem('crm_pipe_numero', ev.target.value.trim());
-    // Le lien d'envoi suit ce qui est à l'écran
-    const form = ev.target.closest('form[data-courriel]'), lien = form?.querySelector('[data-envoi]');
-    if (lien) lien.href = lienEnvoi(client(), lien.href.startsWith('sms:'), form.elements.objet?.value || '', form.elements.courriel.value);
-  });
-  // Changer de modèle (ou de numéro) remplit de nouveau le message
-  zone.addEventListener('change', (ev) => {
-    if (!['modele', 'numero'].includes(ev.target.name)) return;
-    if (ev.target.name === 'modele') modele = ev.target.value;
-    delete brouillons[`${ouvert}:objet`];
-    delete brouillons[`${ouvert}:courriel`];
-    dessiner();
-  });
-  // Un message avec un champ encore vide ne part pas tel quel
-  zone.addEventListener('click', (ev) => {
-    const lien = ev.target.closest('a[data-envoi]'); // les boutons « data-envoi » sont ceux des documents (envois.js)
-    if (lien && /\[[^\]]+\]/.test(lien.closest('form').elements.courriel.value)) {
-      ev.preventDefault();
-      toast('Remplissez les champs entre [crochets] avant d’ouvrir le message.', 'error');
-    }
+    if (ev.target.tagName === 'TEXTAREA') brouillons[`${ouvert}:${ev.target.name}`] = ev.target.value;
   });
   zone.addEventListener('submit', (ev) => { ev.preventDefault(); envoiPage(ev.target); });
   zone.addEventListener('dragstart', (ev) => {
@@ -819,6 +812,8 @@ export async function annulerVente(id, ref, texte) {
   return champs ? enregistrer(id, champs) : false;
 }
 // Une soumission est partie : la carte avance à « Soumission », et une relance est prévue si rien d'autre ne l'est
+// Un fait important s'ajoute au dossier du client
+export async function noterLead(id, texte) { if (!leads.some((l) => l.id === id)) await lire(); const l = leads.find((x) => x.id === id); if (l) await enregistrer(id, { historique: trace(l, texte) }); }
 export async function noterEnvoi(id) {
   if (!leads.some((l) => l.id === id)) await lire();
   const l = leads.find((x) => x.id === id), rang = (c) => ETAPES.findIndex(([y]) => y === c);

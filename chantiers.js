@@ -1,6 +1,6 @@
 // Chantiers : tableau de production, page du chantier, dépenses, extras, photos.
-import { argent, argentCents, pourcent, heuresTexte, dateCourte, ymd, plusJours, nombre, cent, somme, totauxSoumission, lignesRetenues, coutantPrevu, parSt, CATEGORIES, joursDe, ouvrable, enConflit, heureTexte, dureeTexte, heuresDe, sousCible, rentabilite, netDe } from './calcul.js';
-import { $, e, ico, dire, essayer, confirmer, formulaire, poserChoix, fenetre, enTete, barre, vide, peindre, reduirePhoto, image, tel, kpi, onglets } from './outils.js';
+import { argent, argentCents, pourcent, heuresTexte, dateCourte, ymd, plusJours, nombre, cent, somme, totauxSoumission, lignesRetenues, coutantPrevu, parSt, CATEGORIES, joursDe, ouvrable, enConflit, devancer, heureTexte, dureeTexte, heuresDe, sousCible, rentabilite, netDe } from './calcul.js';
+import { $, e, ico, dire, essayer, confirmer, formulaire, poserChoix, fenetre, enTete, barre, vide, peindre, reduirePhoto, image, tel, kpi, onglets, boutonRetour } from './outils.js';
 import { S, garder, retirer, creerNumerote, modifierChantier, completer, chantierDe, equipeDe, employeDe, leadDe, soumissionDe, dans, nomChantier, presents, bilan, argentDe, ETAPES_CHANTIER, nomStatut, estEquipe, fichiers, membresDe, relire, avecProduction, mainPrevue, budgetPour, suivreEquipes, equipesMaison, sousTraitants } from './donnees.js';
 import { extraHtml } from './doc/documents.js';
 import { depotDe, apercuSolde, inscrireDepot, depotNonPaye, facturerSolde, recevoirDepot, champsDepot, etapeArgent, finaleEnPreparation } from './factures.js';
@@ -82,11 +82,16 @@ async function changerStatut(c, statut) {
   if (!c || c.statut === statut) return;
   if (statut === 'planifie' && !affectationsDe(c).length) return planifier(c.id);
   if (statut === 'termine') { dessiner(); return finirChantier(c.id); }
-  const auj = ymd();
+  const auj = ymd(), prevu = periode(c)?.debut;
+  // Commencé d'avance : le calendrier suit. L'horaire appartient au bureau : un employé ne le change pas
+  const avance = statut === 'en_cours' && !c.debut_reel && !estEquipe() ? devancer(affectationsDe(c), auj) : [];
   await essayer(async () => {
-    await modifierChantier(c.id, (x) => ({ statut, notes: trace(x, `Étape : ${nomStatut(statut)}`, { type: 'etape' }),
+    await modifierChantier(c.id, (x) => ({ statut, notes: trace(x, `Étape : ${nomStatut(statut)}${avance.length ? ` (devancé : prévu le ${dateCourte(prevu)})` : ''}`, { type: 'etape' }),
       ...(statut === 'en_cours' && !x.debut_reel ? { debut_reel: auj } : {}), ...(x.statut === 'termine' ? { fin_reelle: null } : {}) }));
-    dire(`${nomChantier(c)} : ${nomStatut(statut).toLowerCase()}`);
+    for (const x of avance) await garder('affectations', x);
+    if (!avance.length) dire(`${nomChantier(c)} : ${nomStatut(statut).toLowerCase()}`);
+    else if (affectationsDe(c).some((x) => dejaPris(x).length)) dire('Chantier commencé et devancé à aujourd’hui, mais cette équipe a maintenant deux chantiers en même temps.', 'error');
+    else dire('Chantier commencé. Le calendrier est devancé à aujourd’hui.');
   });
   dessiner();
 }
@@ -172,7 +177,7 @@ const ONGLETS = () => [['suivi', 'Suivi'], ...(estEquipe() ? [] : [['coutant', '
 function pageChantier(c) {
   const p = periode(c), info = (n, v) => (v ? `<div><dt>${n}</dt><dd>${v}</dd></div>` : ''), numero = tel(c.client?.telephone), b = estEquipe() ? null : bilan(c);
   const sur = presents(c.id), lie = c.soumission_id && soumissionDe(c.soumission_id), lead = c.lead_id && leadDe(c.lead_id);
-  return `<div class="kx-pipe-entete"><button type="button" data-retour>← Chantiers</button><div><h2>${e(nomChantier(c))}</h2><p>Chantier n° ${e(c.numero)}${rangJour(c) && c.statut === 'en_cours' ? ` · ${rangJour(c)}` : ''}${sur.length ? ` · ${sur.length} sur place` : ''}</p></div>
+  return `<div class="kx-pipe-entete">${boutonRetour('Chantiers')}<div><h2>${e(nomChantier(c))}</h2><p>Chantier n° ${e(c.numero)}${rangJour(c) && c.statut === 'en_cours' ? ` · ${rangJour(c)}` : ''}${sur.length ? ` · ${sur.length} sur place` : ''}</p></div>
       ${c.adresse ? `<a class="ui-btn ui-btn-outline" href="${lienItineraire(c)}" target="_blank" rel="noopener">${ico('boussole')} Itinéraire</a>` : ''}${estEquipe() ? '' : '<button type="button" data-action="modifier">Modifier</button>'}</div>
     ${barreEtapes(c, b)}${prochaineEtape(c, b)}
     ${c.statut === 'annule' ? '<p class="bandeau">Ce chantier est annulé.</p>' : ''}
@@ -465,7 +470,7 @@ export function demarrer(fournis) {
     if (d.vue) { vue = d.vue; return dessiner(); }
     if ('nouveau' in d) return nouveauChantier();
     if (d.ouvrir) return outils.ouvrirChantier(d.ouvrir);
-    if ('retour' in d) return outils.aller('p-chantiers');
+    if ('retour' in d) return outils.revenir('p-chantiers');
     if (!c) return;
     if (d.onglet) { onglet = d.onglet; return dessiner(); }
     if (d.statut) return changerStatut(c, d.statut);

@@ -8,8 +8,10 @@ import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
 import { ACTIONS_GMAIL, etatGmail } from './gmail.js';
 import { ACTIONS_LIGNE, envoyerTexto, etatLigne, ligneRecue, textoAuto } from './lignes.js';
+import { ACTIONS_VENTES } from './ventes.js';
+import { ACTIONS_MARQUE } from './marque.js';
 import { ACTIONS_QB, etatQuickBooks, synchroniser } from './quickbooks.js';
-import { ACTIONS_VIREMENTS, courrielRecu, etatVirements, preparerFinale } from './virements.js';
+import { ACTIONS_VIREMENTS, chantierPaye, courrielRecu, etatVirements, preparerFinale } from './virements.js';
 export { abonne, signer, textoAuto };
 
 const INVITATION_JOURS = 7;
@@ -25,10 +27,13 @@ export const ACTIONS = {
   ...ACTIONS_QB,
   ...ACTIONS_LIGNE,
   ...ACTIONS_GMAIL,
+  ...ACTIONS_MARQUE,
+  ...ACTIONS_VENTES,
   ...ACTIONS_VIREMENTS,
   ...ACTIONS_ABONNEMENT,
   branchements: async (x, corps) => {
-    const { c } = await membreDe(x, corps.compagnie), l = await x.db.tous('branchements', { compagnie_id: c.id }), g = (genre) => l.find((y) => y.genre === genre), { deps } = x;
+    const { c, m } = await membreDe(x, corps.compagnie, true), l = await x.db.tous('branchements', { compagnie_id: c.id }), g = (genre) => l.find((y) => y.genre === genre), { deps } = x;
+    if (m.role === 'vendeur') return x.bien({ textos: etatLigne(x, g('textos')), gmail: await etatGmail(x, c) });
     return x.bien({
       stripe: { offert: Boolean(stripePour(x, c.id)), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
       meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')), gmail: await etatGmail(x, c),
@@ -56,7 +61,7 @@ export const ACTIONS = {
 
   // --- Textos ---
   texto: async (x, corps) => {
-    const l = await x.db.un('leads', { id: String(corps.lead || '') }), { c, m } = await membreDe(x, l?.compagnie_id), t = x.texte(corps.texte, 640);
+    const l = await x.db.un('leads', { id: String(corps.lead || '') }), { c, m } = await membreDe(x, l?.compagnie_id, true), t = x.texte(corps.texte, 640);
     x.exiger(t.length > 1, 'Écrivez votre message.');
     x.exiger(!l.ne_pas_appeler, 'Cette personne a demandé de ne plus être contactée.');
     await envoyerTexto(x, c, l.telephone, t);
@@ -136,7 +141,7 @@ export const ACTIONS = {
     await x.limiter(`inviter:${(await x.sha256(courriel)).slice(0, 32)}`, 4, 24, 'Plusieurs invitations sont déjà parties vers ce courriel aujourd’hui. Vérifiez les courriels indésirables.');
     const jeton = x.hasard(32);
     await x.db.inserer('inscriptions', { jeton_hache: await x.sha256(jeton), donnees: { invitation: true, compagnie_id: c.id, entreprise: c.nom, nom: a.nom || '', courriel }, cree_le: x.le });
-    x.exiger(await x.essayer(() => x.poster({ de: c.nom, to: courriel, subject: `${c.nom} : votre accès au CRM`, html: x.courrielHtml(c, `Bonjour ${a.nom || ''},\n\n${m.nom || c.nom} vous donne accès à l’outil de ${c.nom}${a.role === 'equipe' ? ' : votre horaire, vos chantiers et vos heures, sur votre téléphone' : ''}.\n\nCliquez sur le bouton et choisissez votre mot de passe. Le lien fonctionne pendant ${INVITATION_JOURS} jours.`, `${x.site}/inscription.html#${jeton}`, 'Choisir mon mot de passe') })), 'L’invitation n’a pas pu partir. Vérifiez l’adresse et réessayez.', 502);
+    x.exiger(await x.essayer(() => x.poster({ de: c.nom, to: courriel, subject: `${c.nom} : votre accès au CRM`, html: x.courrielHtml(c, `Bonjour ${a.nom || ''},\n\n${m.nom || c.nom} vous donne accès à l’outil de ${c.nom}${a.role === 'equipe' ? ' : votre horaire, vos chantiers et vos heures, sur votre téléphone' : a.role === 'vendeur' ? ' : vos clients, vos soumissions et l’horaire des équipes' : ''}.\n\nCliquez sur le bouton et choisissez votre mot de passe. Le lien fonctionne pendant ${INVITATION_JOURS} jours.`, `${x.site}/inscription.html#${jeton}`, 'Choisir mon mot de passe') })), 'L’invitation n’a pas pu partir. Vérifiez l’adresse et réessayez.', 502);
     return x.bien();
   },
   confirmer: async (x, corps) => {
@@ -201,7 +206,8 @@ async function evenementStripe(x, ev) {
     await x.essayer(() => db.inserer('suivis', { compagnie_id: c.id, genre: 'facture', cible: f.id, type: 'paiement', texte: argentCents(montant), par: f.client?.nom || 'Client', le: x.le }));
     if (f.type === 'depot') await x.essayer(() => preparerFinale(x, c, f.chantier_id));
     await x.plusTard(() => synchroniser(x, c, f.id));
-    await x.prevenir(c, `Paiement reçu : ${argentCents(montant)}`, `${f.client?.nom || 'Votre client'} vient de payer ${argentCents(montant)} en ligne pour la facture n° ${f.numero}.`, `/#/factures/${f.id}`);
+    const fini = await chantierPaye(x, f);
+    await x.prevenir(c, fini ? 'chantier' : 'facture', fini ? `Chantier payé au complet : ${f.client?.nom || fini.nom}` : `Paiement reçu : ${argentCents(montant)}`, `${f.client?.nom || 'Votre client'} vient de payer ${argentCents(montant)} en ligne pour la facture n° ${f.numero}.${fini ? ' Tout le chantier est maintenant payé.' : ''}`, `/#/factures/${f.id}`);
     return;
   }
   await avisAbonnement(x, ev);

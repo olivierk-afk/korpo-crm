@@ -10,6 +10,13 @@ import { synchroniser } from './quickbooks.js';
 const domaine = (x) => x.deps.config?.depots_domaine || '';
 const offert = (x) => Boolean(domaine(x) && x.deps.lireCourriel && x.deps.secrets?.resend);
 const adresseDe = (x, b) => `depots-${b.cle}@${domaine(x)}`;
+// Le chantier terminé dont chaque facture est payée, sinon rien
+export async function chantierPaye(x, f) {
+  const ch = f.chantier_id && (await x.db.un('chantiers', { id: f.chantier_id }));
+  if (ch?.statut !== 'termine') return null;
+  const l = (await x.db.tous('factures', { chantier_id: ch.id })).filter((y) => y.statut !== 'annulee'), p = await x.db.tous('paiements', { facture_id: l.map((y) => y.id) });
+  return l.some((y) => y.type === 'finale') && l.every((y) => etatFacture(y, p, x.auj).etat === 'payee') ? ch : null;
+}
 export const etatVirements = (x, b) => ({ offert: offert(x), actif: Boolean(offert(x) && b?.actif), ...(offert(x) && b?.actif ? { adresse: adresseDe(x, b), code: b.donnees.code || '', code_pour: b.donnees.code_pour || '', dernier: b.donnees.dernier || '' } : {}) });
 const suivre = (x, f, texte, par) => x.essayer(() => x.db.inserer('suivis', { compagnie_id: f.compagnie_id, genre: 'facture', cible: f.id, type: 'paiement', texte, par, le: x.le }));
 
@@ -75,7 +82,7 @@ async function traiterAvis(x, c, b, m) {
   const g = auth && lireCodeGmail(source);
   if (g) return db.maj('branchements', b.id, { donnees: { ...b.donnees, code: g.code, code_pour: g.compte } });
   const avis = lireAvis(source);
-  if (!avis || !(avis.montant > 0)) return avis && de === INTERAC && auth && (await x.place(`virement-illisible:${c.id}`, 1, 24)) ? x.prevenir(c, 'Un avis de virement n’a pas pu être lu', 'Interac vous a envoyé un avis que le CRM n’a pas su lire. Regardez votre compte bancaire, puis inscrivez le paiement à la main.', '/#/factures') : null;
+  if (!avis || !(avis.montant > 0)) return avis && de === INTERAC && auth && (await x.place(`virement-illisible:${c.id}`, 1, 24)) ? x.prevenir(c, '', 'Un avis de virement n’a pas pu être lu', 'Interac vous a envoyé un avis que le CRM n’a pas su lire. Regardez votre compte bancaire, puis inscrivez le paiement à la main.', '/#/factures') : null;
   const r = await db.un('reglages', { compagnie_id: c.id }), chez = String(r?.interac_courriel || '').toLowerCase(), authentique = de === INTERAC && auth, bonne = authentique && Boolean(chez) && adresses(entetes.to || m.to).includes(chez);
   const t = await chercher(x, c, avis), seul = bonne && avis.depose && avis.reference && !avis.ambigu ? t.sur : null, p = t.sur || t.propose;
   const raison = !authentique ? 'non_verifie' : !bonne ? 'adresse' : !avis.depose ? 'a_accepter' : avis.ambigu || !avis.reference ? 'ambigu' : t.payee ? 'payee' : !t.numero ? 'numero' : p?.soumission && pareils(p.attendu, avis.montant) ? 'facture' : 'montant';
@@ -90,10 +97,11 @@ async function traiterAvis(x, c, b, m) {
   if (t.deja && bonne && avis.depose) return db.maj('virements', v.id, { statut: 'classe', raison: 'deja', facture_id: t.deja.facture.id });
   if (seul) {
     const f = seul.facture, fait = await inscrire(x, c, v, f, 'Interac');
-    if (fait) return x.prevenir(c, `${f.type === 'depot' ? 'Dépôt' : 'Paiement'} reçu : ${combien}`, `${qui} a payé ${combien} par virement Interac. ${f.type === 'depot' ? 'Le dépôt est inscrit dans le dossier de' : `Le paiement de la facture n° ${f.numero} est inscrit pour`} ${f.client?.nom || 'votre client'}${f.type === 'depot' ? ' et déduit de la facture finale' : ''}.`, `/#/factures/${f.id}`);
+    const fini = fait && (await chantierPaye(x, f));
+    if (fait) return x.prevenir(c, fini ? 'chantier' : 'facture', fini ? `Chantier payé au complet : ${f.client?.nom || fini.nom}` : `${f.type === 'depot' ? 'Dépôt' : 'Paiement'} reçu : ${combien}`, `${qui} a payé ${combien} par virement Interac. ${f.type === 'depot' ? 'Le dépôt est inscrit dans le dossier de' : `Le paiement de la facture n° ${f.numero} est inscrit pour`} ${f.client?.nom || 'votre client'}${f.type === 'depot' ? ' et déduit de la facture finale' : ''}.`, `/#/factures/${f.id}`);
   }
   if (!authentique && !(await x.place(`virement-douteux:${c.id}`, 5, 24))) return null;
-  return x.prevenir(c, `Virement à associer : ${combien}`, `${qui} : ${combien}${avis.message ? `, avec le message « ${avis.message} »` : ''}.\n\n${RAISONS[raison]}${p ? `\n\nClient probable : ${p.nom}.` : ''}\n\nRien n’est inscrit pour le moment. Ouvrez vos factures pour confirmer.`, '/#/factures');
+  return x.prevenir(c, 'virement', `Virement à associer : ${combien}`, `${qui} : ${combien}${avis.message ? `, avec le message « ${avis.message} »` : ''}.\n\n${RAISONS[raison]}${p ? `\n\nClient probable : ${p.nom}.` : ''}\n\nRien n’est inscrit pour le moment. Ouvrez vos factures pour confirmer.`, '/#/factures');
 }
 
 const rep = (statut, texte = '') => ({ statut, type: 'text/plain; charset=utf-8', texte });

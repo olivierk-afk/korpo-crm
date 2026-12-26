@@ -17,6 +17,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { traiter } from "./coeur.js";
 import { coffre } from "./quickbooks.js";
 import { entreprisesEssai } from "./commun.js";
+import { adressePublique, ipPublique } from "./marque.js";
 
 function serverKey(): string {
   try {
@@ -127,6 +128,31 @@ const gmail = env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET") && env("CRM
   return lireGoogle(await fetch(`https://oauth2.googleapis.com/${jeton ? "token" : "revoke"}`, { ...commun, body: new URLSearchParams({ ...corps, ...(jeton ? { client_id: env("GOOGLE_CLIENT_ID"), client_secret: env("GOOGLE_CLIENT_SECRET") } : {}) }) }));
 });
 
+// Une page publique, pour y lire le logo et les couleurs d'une entreprise. Chaque adresse, redirections comprises, doit
+// mener à Internet et non au réseau du serveur ; la lecture s'arrête à la taille permise.
+async function lireWeb(adresse: string, sortes: RegExp, max: number) {
+  const fin = AbortSignal.timeout(12000);
+  let url: string | null = adresse;
+  for (let saut = 0; saut < 5 && url; saut += 1) {
+    const hote = new URL(url).hostname, ips: string[] = [];
+    for (const type of ["A", "AAAA"]) {
+      const r = await (await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hote)}&type=${type}`, { headers: { accept: "application/dns-json" }, signal: fin })).json();
+      ips.push(...(r.Answer || []).filter((x: any) => x.type === 1 || x.type === 28).map((x: any) => String(x.data)));
+    }
+    if (!ips.length || !ips.every(ipPublique)) return null;
+    const res: Response = await fetch(url, { redirect: "manual", signal: fin, headers: { "User-Agent": "Mozilla/5.0 (compatible; KorpoCRM/1.0; lecture du logo)", "Accept-Language": "fr-CA,fr;q=0.9,en;q=0.5" } });
+    if ([301, 302, 303, 307, 308].includes(res.status)) { await res.body?.cancel(); url = adressePublique(res.headers.get("location") || "", url); continue; }
+    const type = res.headers.get("content-type") || "";
+    if (!res.ok || !sortes.test(type) || !res.body) { await res.body?.cancel(); return null; }
+    const morceaux: Uint8Array[] = []; let n = 0;
+    for await (const m of res.body) { n += m.length; if (n > max) return null; morceaux.push(m); }
+    const octets = new Uint8Array(n); let i = 0;
+    for (const m of morceaux) { octets.set(m, i); i += m.length; }
+    return { url, type, octets };
+  }
+  return null;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, serverKey(), { auth: { persistSession: false } });
@@ -163,7 +189,7 @@ Deno.serve(async (req: Request) => {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
-    stripe, telephonie, meta, intuit, gmail, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
+    stripe, telephonie, meta, intuit, gmail, lireWeb, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },

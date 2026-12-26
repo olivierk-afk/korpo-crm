@@ -1,6 +1,6 @@
 // Factures : dépôt, avancement, solde, retenue ; paiements ; comptes à recevoir ; impression.
 import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, netDe } from './calcul.js';
-import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi, barre } from './outils.js';
+import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi, barre, boutonRetour } from './outils.js';
 import { S, garder, retirer, relire, creerNumerote, chantierDe, soumissionDe, factureDe, nomChantier, bilan, argentDe, dans, provisoire } from './donnees.js';
 import { factureHtml, dateEcrite } from './doc/documents.js';
 import { ouvrirComptable } from './comptable.js';
@@ -47,7 +47,7 @@ export function ouvrir(id) { ouverte = id; }
 
 function page(f) {
   const t = etatDe(f), paiements = [...dans('paiements', 'facture_id', f.id)].sort((a, b) => b.le.localeCompare(a.le)), active = ['envoyee', 'partielle', 'retard'].includes(t.etat), c = chantierDe(f.chantier_id), attente = provisoire(f), manque = !S.reglages.no_tps || !S.reglages.no_tvq;
-  return `<div class="kx-pipe-entete no-print"><button type="button" data-retour>← Factures</button><div><h2>Facture n° ${e(f.numero)}</h2><p>${e(f.client?.nom || '')} · ${TYPES_FACTURE[f.type]}</p></div>${pastille(t, f)}<button type="button" class="ui-btn ui-btn-outline" data-action="imprimer">Imprimer ou PDF</button>${attente ? '<button type="button" class="ui-btn ui-btn-primary" data-action="chantier">Ouvrir le chantier</button>' : t.etat === 'brouillon' ? '<button type="button" class="ui-btn ui-btn-outline" data-action="modifier">Modifier</button><button type="button" class="ui-btn ui-btn-primary" data-action="envoyer">Envoyer au client</button>' : active ? '<button type="button" class="ui-btn ui-btn-primary" data-action="payer">Inscrire un paiement</button>' : ''}${f.type === 'depot' && active && !t.paye ? '<button type="button" class="ui-btn ui-btn-outline" data-action="demander">Demander le dépôt</button>' : ''}</div>
+  return `<div class="kx-pipe-entete no-print">${boutonRetour('Factures')}<div><h2>Facture n° ${e(f.numero)}</h2><p>${e(f.client?.nom || '')} · ${TYPES_FACTURE[f.type]}</p></div>${pastille(t, f)}<button type="button" class="ui-btn ui-btn-outline" data-action="imprimer">Imprimer ou PDF</button>${attente ? '<button type="button" class="ui-btn ui-btn-primary" data-action="chantier">Ouvrir le chantier</button>' : t.etat === 'brouillon' ? '<button type="button" class="ui-btn ui-btn-outline" data-action="modifier">Modifier</button><button type="button" class="ui-btn ui-btn-primary" data-action="envoyer">Envoyer au client</button>' : active ? '<button type="button" class="ui-btn ui-btn-primary" data-action="payer">Inscrire un paiement</button>' : ''}${f.type === 'depot' && active && !t.paye ? '<button type="button" class="ui-btn ui-btn-outline" data-action="demander">Demander le dépôt</button>' : ''}</div>
     <div class="deux-colonnes"><div>${factureHtml(f, t, S.compagnie, { reglages: S.reglages, chantier: c && { nom: nomChantier(c), adresse: c.adresse } })}</div><aside class="pile no-print">
       <section class="ui-card nuit"><div class="rang gros"><span>Solde</span><b>${argentCents(t.etat === 'brouillon' ? t.total : t.solde)}</b></div><div class="rang"><span>Total avec taxes</span><b>${argentCents(t.total)}</b></div><div class="rang"><span>Déjà payé</span><b>${argentCents(t.paye)}</b></div>${t.retard ? `<p>En retard de ${t.retard} jour${t.retard > 1 ? 's' : ''}</p>` : ''}</section>
       ${attente ? '<section class="ui-card"><h2 class="ui-title">Provisoire</h2><p class="aide">Le dépôt est déjà déduit. Quand les travaux seront finis, cette facture se mettra à jour avec les extras, puis vous pourrez l’envoyer.</p></section>' : ''}
@@ -225,7 +225,7 @@ export function demarrer(fournis) {
     const d = b.dataset;
     if ('nouvelle' in d) return nouvelleFacture();
     if ('comptable' in d) return ouvrirComptable();
-    if ('retour' in d) return outils.aller('p-factures');
+    if ('retour' in d) return outils.revenir('p-factures');
     if (d.virement) return gesteVirement(b, outils);
     if (d.filtre) { filtre = d.filtre; return dessiner(); }
     if (d.ouvrir) return outils.ouvrir('facture', d.ouvrir);

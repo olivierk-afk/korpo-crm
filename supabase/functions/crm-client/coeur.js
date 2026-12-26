@@ -1,6 +1,6 @@
 // Ce que le client d'une entreprise peut faire sans compte : lire, questionner, refuser, signer, demander.
 // Et ce que le bureau demande au serveur : envoyer un document. Aucune dépendance : essayé dans tests/essai.html.
-import { nombre, cent, argentCents, taxes, totauxSoumission, totauxFacture, etatFacture, venteLead, encre } from '../../../calcul.js';
+import { nombre, cent, argentCents, taxes, totauxSoumission, totauxFacture, etatFacture, venteLead, encre, avisChoisis } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { soumissionHtml, extraHtml, styleDocument, decidee } from '../../../doc/documents.js';
 import { courrielPropose } from '../../../doc/messages.js';
@@ -85,7 +85,9 @@ export async function traiter(corps, deps) {
 
   const place = async (cle, max, heures) => { if ((await db.compter(cle, new Date(maintenant - heures * 36e5).toISOString())) >= max) return false; await db.inserer('essais', { cle, le }); return true; };
   const boites = async (c) => (c.courriel ? [c.courriel] : (await db.tous('membres', { compagnie_id: c.id, role: 'proprietaire' })).map((m) => m.courriel)).slice(0, 3);
-  const alerter = async (c, subject, message, chemin, repondreA) => essayer(async () => Promise.all((await boites(c)).map((to) => poster({ de: 'CRM', to, repondreA, subject, html: courrielHtml(c, message, `${site}${chemin}`, 'Ouvrir la fiche') }))));
+  // Tout s'affiche dans la cloche du CRM ; l'entreprise choisit ce qui part aussi par courriel. Sans genre : toujours envoyé
+  const parCourriel = async (c, genre) => !genre || avisChoisis(await db.un('reglages', { compagnie_id: c.id })).includes(genre);
+  const alerter = async (c, genre, subject, message, chemin, repondreA) => essayer(async () => (await parCourriel(c, genre)) && Promise.all((await boites(c)).map((to) => poster({ de: 'CRM', to, repondreA, subject, html: courrielHtml(c, message, `${site}${chemin}`, 'Ouvrir la fiche') }))));
   // Une demande, d'où qu'elle vienne : la même personne garde sa fiche, une nouvelle en reçoit une, et l'entreprise est prévenue
   async function creerLead(c, { nom, tel = '', courriel = '', adresse = '', lat = null, lng = null, source, service = null, par = '', creation, ajout, objet, intro, photos = [], garderFiche = false }) {
     const connus = [...(courriel ? await db.tous('leads', { compagnie_id: c.id, courriel }) : []), ...(tel ? await db.tous('leads', { compagnie_id: c.id, telephone: ecritures(tel) }) : [])].sort((a, b) => (a.maj_le < b.maj_le ? 1 : -1)), qui = par || source;
@@ -97,7 +99,7 @@ export async function traiter(corps, deps) {
       id, compagnie_id: c.id, entreprise: nom, contact: nom, telephone: tel, courriel, adresse, lat, lng, source: SOURCES[source] || source || 'Site web', etape: 'nouveau', etape_depuis: le, consentement: true, ...suite,
       publicite: service?.cle || '', services: service ? [service.cle] : [], historique: [{ le, par: qui, type: 'creation', web: true, texte: creation, etape: 'nouveau' }, note], cree_le: le, maj_le: le }));
     const garnir = (t) => t.replaceAll('{nom}', lead.contact || lead.entreprise || nom);
-    await alerter(c, garnir(objet), [garnir(intro), [tel, courriel, adresse].filter(Boolean).join('\n'), note.texte, chemins.length && `${chemins.length} photo${chemins.length > 1 ? 's' : ''} dans la fiche.`, 'Rappelez vite : les premières minutes comptent.'].filter(Boolean).join('\n\n'), `/#/pipeline/${lead.id}`, courriel || undefined);
+    await alerter(c, 'demande', garnir(objet), [garnir(intro), [tel, courriel, adresse].filter(Boolean).join('\n'), note.texte, chemins.length && `${chemins.length} photo${chemins.length > 1 ? 's' : ''} dans la fiche.`, 'Rappelez vite : les premières minutes comptent.'].filter(Boolean).join('\n\n'), `/#/pipeline/${lead.id}`, courriel || undefined);
     return lead;
   }
   const plusTard = (travail) => (deps.plusTard ? deps.plusTard(() => essayer(travail)) : essayer(travail));
@@ -119,7 +121,7 @@ export async function traiter(corps, deps) {
       const g = Object.hasOwn(DOCS, corps.genre) && DOCS[corps.genre], d = g && membre && (await db.un(g.table, { id: String(corps.id || '') }));
       const moi = d && (await db.un('membres', { compagnie_id: d.compagnie_id, courriel: membre })), c = moi && (await db.un('compagnies', { id: d.compagnie_id }));
       // Même réponse pour « n'existe pas » et « pas à vous »
-      exiger(c && c.actif !== false && moi.role !== 'equipe', 'Document introuvable.', 404);
+      exiger(c && c.actif !== false && moi.role !== 'equipe' && (moi.role !== 'vendeur' || corps.genre === 'soumission'), 'Document introuvable.', 404);
       exiger(d.statut !== 'annulee', 'Ce document est annulé.', 409);
       exiger(abonne(c, auj), 'Votre essai est terminé. Abonnez-vous pour envoyer des documents.', 402);
       const premier = g.premier(d), ouvert = g.ouverts.includes(d.statut), seul = corps.lienSeul === true, adresse = ligne(corps.courriel, 160).toLowerCase();
@@ -222,14 +224,14 @@ export async function traiter(corps, deps) {
     }
 
     const bureau = courrielValide(lien.par || '') ? lien.par : c.courriel, dansCrm = `${site}/#/${g.page}/${lien.genre === 'extra' ? d.chantier_id : d.id}`, titre = g.nom(d);
-    const prevenir = (subject, message, plus = {}) => essayer(() => Promise.all([...new Set([bureau, plus.tous && c.courriel].filter((x) => courrielValide(x || '')))].map((to) => poster({ de: 'CRM', to, repondreA: courrielValide(client.courriel || '') ? client.courriel : undefined, subject, html: courrielHtml(c, message, dansCrm, 'Ouvrir dans le CRM'), attachments: plus.attachments }))));
+    const prevenir = (genre, subject, message, plus = {}) => essayer(async () => (await parCourriel(c, genre)) && Promise.all([...new Set([bureau, plus.tous && c.courriel].filter((x) => courrielValide(x || '')))].map((to) => poster({ de: 'CRM', to, repondreA: courrielValide(client.courriel || '') ? client.courriel : undefined, subject, html: courrielHtml(c, message, dansCrm, 'Ouvrir dans le CRM'), attachments: plus.attachments }))));
 
     if (action === 'question') {
       const q = texte(corps.texte, 2000);
       exiger(q.length > 2, 'Écrivez votre question.');
       await limiter(`question:${lien.cible}`, 20, 24, 'Vous avez envoyé plusieurs messages aujourd’hui. Appelez-nous plutôt.');
       await suivre(lien.genre, d, 'question', q, nomClient);
-      await prevenir(`Question de ${nomClient} · ${titre}`, `${nomClient} vous demande :\n\n${q}`);
+      await prevenir('question', `Question de ${nomClient} · ${titre}`, `${nomClient} vous demande :\n\n${q}`);
       return bien();
     }
 
@@ -241,7 +243,7 @@ export async function traiter(corps, deps) {
       const raison = texte(corps.texte, 1000);
       exiger(await db.maj(g.table, d.id, { statut: g.refuse }, { statut: g.ouverts }), 'Ce document vient de changer. Rechargez la page.', 409);
       await suivre(lien.genre, d, 'refus', raison, nomClient);
-      await prevenir(`${titre} : refusé par ${nomClient}`, `${nomClient} a refusé.${raison ? `\n\nRaison donnée : ${raison}` : '\n\nAucune raison donnée. Un appel peut encore tout changer.'}`);
+      await prevenir('refus', `${titre} : refusé par ${nomClient}`, `${nomClient} a refusé.${raison ? `\n\nRaison donnée : ${raison}` : '\n\nAucune raison donnée. Un appel peut encore tout changer.'}`);
       return bien();
     }
 
@@ -271,7 +273,7 @@ export async function traiter(corps, deps) {
       const copie = (preuve) => (soumission ? soumissionHtml({ ...contenu, statut: 'acceptee', options_choisies: choisies, signature }, vitrine(c), { preuve }) : extraHtml({ ...contenu, signature }, vitrine(c), { ...contenu, preuve })), fichier = (preuve) => [{ filename: soumission ? `soumission-${d.numero}-signee.html` : 'extra-signe.html', contenu: pageSignee(`${titre}, signée`, c, copie(preuve)) }];
       const chez = [lien.courriel, client.courriel].find((x) => courrielValide(x || '')), adresseClient = chez && (await essayer(() => nouveauLien(lien.genre, d, chez, lien.par)));
       const envoyes = chez && (await essayer(() => poster({ de: c.nom, to: chez, repondreA: bureau, subject: `${titre} : votre copie signée`, html: courrielHtml(c, `Merci ${nom},\n\nVotre accord est enregistré. Total : ${argentCents(t.total)}, taxes comprises.${t.depot ? `\n\nDépôt à la signature : ${argentCents(t.depot)}.${r?.paiement_texte ? `\n${r.paiement_texte}` : ''}` : ''}\n\nVotre copie signée est jointe. Vous pouvez aussi la revoir en ligne.`, adresseClient || `${site}/client.html#${jeton}`, g.bouton), attachments: fichier(false) })));
-      await prevenir(`Signé : ${titre} · ${nomClient}`, `${nom} vient de signer.\n\nTotal : ${argentCents(t.total)}, taxes comprises (${argentCents(t.net)} avant taxes).${t.depot ? `\nDépôt attendu : ${argentCents(t.depot)}.` : ''}`, { tous: true, attachments: fichier(true) });
+      await prevenir('vente', `Signé : ${titre} · ${nomClient}`, `${nom} vient de signer.\n\nTotal : ${argentCents(t.total)}, taxes comprises (${argentCents(t.net)} avant taxes).${t.depot ? `\nDépôt attendu : ${argentCents(t.depot)}.` : ''}`, { tous: true, attachments: fichier(true) });
       return bien({ courriel: Boolean(envoyes) });
     }
     throw new Refus('Action inconnue.');

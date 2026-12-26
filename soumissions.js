@@ -1,8 +1,8 @@
 // Soumissions : liste, préparation avec le coûtant interne, envoi au client, suivi, vente.
 import { cent, nombre, argent, argentCents, STATUTS, EN_ATTENTE, totauxSoumission, coutantSoumission, coutantPrevu, parSt, HEURES_JOUR, prixPourMarge, margeDe, pourcent, heuresTexte, somme, ymd, plusJours, dateCourte } from './calcul.js';
 import { soumissionHtml, lignesVues, decidee } from './doc/documents.js';
-import { $, e, dire, essayer, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide } from './outils.js';
-import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, avecProduction, leadDe, soumissionDe, equipesMaison, sousTraitants } from './donnees.js';
+import { $, e, dire, essayer, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide, boutonRetour } from './outils.js';
+import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, avecProduction, estVendeur, estPatron, planifie, leadDe, soumissionDe, equipesMaison, sousTraitants } from './donnees.js';
 import { sousTraitant } from './equipe.js';
 import { aRelancer, blocSuivi, envoyer, lien, questionOuverte, resumeSuivi } from './envois.js';
 
@@ -40,7 +40,7 @@ const GABARIT = `<div id="soum-liste">
         <section class="ui-card nuit" id="totaux"></section>
         <div id="soum-suivi"></div>
         <section class="ui-card champs" id="coutant" hidden></section>
-        <section class="ui-card champs" id="soum-articles"><h2 class="ui-title">Mes articles</h2><input id="chercher" type="search" class="ui-input" placeholder="Chercher un article" aria-label="Chercher un article"><div id="articles"></div></section>
+        <section class="ui-card champs" id="soum-articles"><h2 class="ui-title">Mes services et articles</h2><input id="chercher" type="search" class="ui-input" placeholder="Chercher un article" aria-label="Chercher un article"><div id="articles"></div></section>
       </aside>
     </div>
     <section class="ui-card soum-fin no-print" id="soum-fin" hidden></section>
@@ -112,22 +112,25 @@ const modeles = () => (S.reglages.modeles || []).filter((m) => m.nom && m.lignes
 // Une soumission part d'un modèle ou d'une page vide : la question ne se pose que s'il y a des modèles
 function commencer(plus = {}, services = []) {
   const l = [...modeles()].sort((a, b) => services.includes(b.service) - services.includes(a.service));
-  if (!l.length) return nouvelle(plus);
-  const f = fenetre(`<div class="kx-pipe-fiche choix-modele">${enTete('Nouvelle soumission')}<p>Partez d’un modèle : les étapes sont déjà écrites, il reste à mettre vos prix.</p>${l.map((m, k) => `<button type="button" class="doc-lien" data-modele="${k}"><b>${e(m.nom)}</b><small>${e(m.lignes.slice(0, 4).map((x) => x.nom).join(', '))}${m.lignes.length > 4 ? '…' : ''}</small></button>`).join('')}<button type="button" class="autre" data-modele="">Partir d’une page vide</button></div>`);
-  f.addEventListener('click', (ev) => { const b = ev.target.closest('[data-modele]'); if (!b) return; f.close(); nouvelle(b.dataset.modele === '' ? plus : { ...plus, lignes: structuredClone(l[b.dataset.modele].lignes) }); });
+  // Un service déjà décrit arrive avec son prix, ses matériaux et ses heures ; ceux que le client a demandés passent en premier
+  const fiches = S.articles.filter((a) => a.service && (a.description || nombre(a.prix) || nombre(a.cout))).sort((a, b) => services.includes(b.service) - services.includes(a.service) || a.nom.localeCompare(b.nom, 'fr'));
+  if (!l.length && !fiches.length) return nouvelle(plus);
+  const f = fenetre(`<div class="kx-pipe-fiche choix-modele">${enTete('Nouvelle soumission')}${fiches.length ? `<p>Partez d’un service : la description, le prix et la marge sont déjà là.</p>${fiches.map((a, k) => `<button type="button" class="doc-lien" data-service-k="${k}"><b>${e(a.nom)}</b><small>${nombre(a.prix) ? argentCents(a.prix) : 'Prix à inscrire'}</small></button>`).join('')}` : ''}${l.length ? `<p>${fiches.length ? 'Ou d’un modèle' : 'Partez d’un modèle'} : les étapes sont déjà écrites, il reste à mettre vos prix.</p>` : ''}${l.map((m, k) => `<button type="button" class="doc-lien" data-modele="${k}"><b>${e(m.nom)}</b><small>${e(m.lignes.slice(0, 4).map((x) => x.nom).join(', '))}${m.lignes.length > 4 ? '…' : ''}</small></button>`).join('')}<button type="button" class="autre" data-modele="">Partir d’une page vide</button></div>`);
+  f.addEventListener('click', (ev) => { const q = ev.target.closest('[data-service-k]'); if (q) { f.close(); return nouvelle({ ...plus, lignes: [ligneDe(fiches[q.dataset.serviceK])] }); } const b = ev.target.closest('[data-modele]'); if (!b) return; f.close(); nouvelle(b.dataset.modele === '' ? plus : { ...plus, lignes: structuredClone(l[b.dataset.modele].lignes) }); });
 }
+const ligneDe = (a) => ({ nom: a.nom, description: a.description, quantite: Number(a.quantite), prix: Number(a.prix), optionnel: false, ...(a.src ? { src: a.src } : {}), ...(planifie() ? { cout: Number(a.cout) || 0, heures: Number(a.heures) || 0 } : {}) });
 export const preparerSoumission = (l) => commencer(l ? { lead_id: l.id, client: { nom: l.entreprise, courriel: l.courriel, telephone: l.telephone, adresse: l.adresse || '', lat: l.lat ?? null, lng: l.lng ?? null } } : {}, l?.services || []);
 
 // Une ligne montre l'article, la quantité et le prix ; le reste s'ouvre au besoin et reste ouvert tant qu'on y travaille
 const depliees = new WeakSet();
 const resumeLigne = (l) => [parSt(l) ? sousTraitants().find((q) => q.id === l.st_id)?.nom || 'sous-traitant' : '', nombre(l.cout) && !parSt(l) ? `matériaux ${argent(l.cout * nombre(l.quantite))}` : '', nombre(l.heures) && !parSt(l) ? heuresTexte(l.heures * nombre(l.quantite)) : '', l.optionnel ? 'optionnel' : ''].filter(Boolean).join(' · ');
 function dessinerLignes() {
-  const bloque = fige() ? ' disabled' : '', interne = avecProduction();
+  const bloque = fige() ? ' disabled' : '', interne = planifie();
   $('lignes').innerHTML = s.lignes.map((l, k) => `<div class="ligne-soum" data-k="${k}">
     <div class="haut"><label>Article<input data-c="nom" maxlength="160" value="${e(l.nom)}"${bloque}></label><label>Quantité<input data-c="quantite" type="number" min="0" step="any" inputmode="decimal" value="${e(l.quantite)}"${bloque}></label><label>Prix unitaire<input data-c="prix" type="number" min="0" step="any" inputmode="decimal" value="${e(l.prix)}"${bloque}></label><b></b></div>
     <details class="plus-loin"${depliees.has(l) ? ' open' : ''}><summary>${interne ? 'Description, coûts et options' : 'Description et options'} <small>${e(resumeLigne(l))}</small></summary><label>Description visible par le client<textarea data-c="description" rows="2" maxlength="2000"${bloque}>${e(l.description)}</textarea></label>
     ${interne ? interneHtml(l, k, bloque) : ''}
-    <div class="bas"><label class="case"><input type="checkbox" data-c="optionnel"${l.optionnel ? ' checked' : ''}${bloque}> Optionnel : le client coche s’il le veut</label>${fige() ? '' : `<button type="button" class="garde">${ico('etoile')} Enregistrer cet article</button><button type="button" class="x">Retirer</button>`}</div></details></div>`).join('') || '<p class="aide">Ajoutez une ligne, ou choisissez un article enregistré.</p>';
+    <div class="bas"><label class="case"><input type="checkbox" data-c="optionnel"${l.optionnel ? ' checked' : ''}${bloque}> Optionnel : le client coche s’il le veut</label>${fige() ? '' : `${estVendeur() ? '' : `<button type="button" class="garde">${ico('etoile')} Enregistrer cet article</button>`}<button type="button" class="x">Retirer</button>`}</div></details></div>`).join('') || '<p class="aide">Ajoutez une ligne, ou choisissez un article enregistré.</p>';
 }
 // Ce que la ligne vous coûte : votre équipe (matériaux et heures) ou un sous-traitant (son prix et votre majoration)
 function interneHtml(l, k, bloque) {
@@ -153,7 +156,7 @@ function phraseEquipe(c) {
 }
 function calculer() {
   const p = prevu(), horaire = p.taux, com = nombre(S.reglages.commission);
-  if ($('soum-main')) $('soum-main').innerHTML = phraseEquipe(p);
+  if ($('soum-main')) $('soum-main').innerHTML = estVendeur() ? 'Le temps de l’équipe compte dans votre rentabilité.' : phraseEquipe(p);
   [...$('lignes').querySelectorAll('.ligne-soum')].forEach((el, k) => {
     const l = s.lignes[k], prix = cent(l.quantite * l.prix), c = coutantSoumission([l], horaire), m = el.querySelector('.interne em');
     el.querySelector('.haut b').textContent = argentCents(prix);
@@ -178,31 +181,48 @@ function dessinerCoutant(t, c, rang) {
   const boite = $('coutant'), horaire = c.taux;
   boite.hidden = !avecProduction();
   if (boite.hidden) return;
+  if (estVendeur()) return demanderPourcent();
   if (!c.total) { boite.innerHTML = '<h2 class="ui-title">Rentabilité prévue</h2><p class="aide">Choisissez votre équipe et inscrivez vos matériaux pour voir votre marge avant de vendre. Votre client ne voit jamais ces chiffres.</p>'; return; }
-  const pct = nombre(S.reglages.commission), commission = cent(t.net * pct / 100), cout = cent(c.total + commission), cible = nombre(S.reglages.marge_cible), marge = margeDe(t.net, cout), sous = cible && marge !== null && marge < cible;
+  const pct = nombre(S.reglages.commission), commission = cent(t.net * pct / 100), cout = cent(c.total + commission), cible = nombre(S.reglages.marge_cible), mini = nombre(S.reglages.marge_minimum), marge = margeDe(t.net, cout), sous = cible && marge !== null && marge < cible;
   boite.innerHTML = `<h2 class="ui-title">Rentabilité prévue</h2>${c.materiaux ? rang('Matériaux', argent(c.materiaux)) : ''}${c.sous_traitance ? rang('Sous-traitants', argent(c.sous_traitance)) : ''}${rang(`Main-d’œuvre (${c.heures.toLocaleString('fr-CA', { maximumFractionDigits: 1 })} h × ${horaire ? argentCents(horaire) : '?'})`, argent(c.main_oeuvre))}${commission ? rang(`Commission de vente (${pourcent(pct, 1)})`, argent(commission)) : ''}${rang('Marge brute', `${argent(t.net - cout)} · <span class="${sous ? 'mal' : 'bien'}">${pourcent(marge)}</span>`, 'fort')}
-    ${!horaire && c.heures ? '<p class="aide mal">Aucun taux horaire dans « Équipe » : la main-d’œuvre n’est pas comptée.</p>' : ''}${sous ? `<p class="aide">Pour votre cible de ${pourcent(cible)}, il faudrait ${argent(prixPourMarge(c.total, cible, pct))} avant taxes.</p>` : ''}<p class="aide">Visible par vous seulement.</p>`;
+    ${mini && marge !== null && marge < mini ? `<p class="aide mal">Sous votre minimum de ${pourcent(mini, 1)}.</p>` : ''}${!horaire && c.heures ? '<p class="aide mal">Aucun taux horaire dans « Équipe » : la main-d’œuvre n’est pas comptée.</p>' : ''}${sous ? `<p class="aide">Pour votre cible de ${pourcent(cible)}, il faudrait ${argent(prixPourMarge(c.total, cible, pct))} avant taxes.</p>` : ''}<p class="aide">Visible par vous seulement.</p>`;
+}
+// Le vendeur ne reçoit aucun coût : le serveur calcule et ne répond que le pourcentage. L'envoi n'est jamais bloqué
+let demande = 0, attenteDemande = null, demandee = '', reponse = null;
+function demanderPourcent() {
+  const corps = { action: 'rentabilite_vente', compagnie: S.compagnie.id, lignes: incluses().map(({ nom, quantite, prix, src }) => ({ nom, quantite, prix, src })), rabais: s.rabais, equipe_id: s.equipe_id || null, jours: s.jours || null, debut_prevu: s.debut_prevu || null }, cle = JSON.stringify(corps);
+  if (cle === demandee) return montrerPourcent();
+  demandee = cle; reponse = null; montrerPourcent();
+  clearTimeout(attenteDemande);
+  const n = demande += 1;
+  attenteDemande = setTimeout(async () => { const r = await outils.base.appelClient(corps).catch(() => null); if (n !== demande) return; reponse = r?.ok ? r : { erreur: true }; if (reponse.erreur) demandee = ''; montrerPourcent(); }, 450);
+}
+function montrerPourcent() {
+  const r = reponse, vide = !incluses().some((l) => nombre(l.prix) * nombre(l.quantite) > 0);
+  $('coutant').innerHTML = `<h2 class="ui-title">Rentabilité</h2><div aria-live="polite">${vide ? '<p class="aide">Ajoutez un service avec son prix pour voir votre pourcentage.</p>' : !r ? '<p class="aide">Calcul en cours…</p>' : r.erreur ? '<p class="aide mal">Le calcul n’a pas répondu. Vérifiez votre connexion.</p>'
+    : r.pct === null ? '<p class="aide">Aucun coût n’est enregistré pour ces travaux. Partez d’un service de votre liste, ou choisissez une équipe et des jours.</p>'
+      : `<p class="pct-vente ${r.sous ? 'mal' : 'bien'}">${pourcent(r.pct, 1)}</p>${r.minimum ? `<p class="${r.sous ? 'bandeau' : 'aide'}">${r.sous ? `Sous le minimum de ${pourcent(r.minimum, 1)}. Augmentez le prix ou réduisez le rabais avant d’envoyer.` : `Minimum à respecter : ${pourcent(r.minimum, 1)}`}</p>` : ''}${r.inconnues.length ? `<p class="aide mal">Coût inconnu pour : ${e(r.inconnues.join(', '))}. Le vrai pourcentage est plus bas.</p>` : ''}${r.salaires ? '<p class="aide mal">Un salaire manque : le vrai pourcentage est plus bas.</p>' : ''}`}</div>`;
 }
 const bouton = (id, texte, classe = 'ui-btn-outline') => `<button type="button" class="ui-btn ${classe}" data-action="${id}">${texte}</button>`;
 function dessinerTete() {
   const lie = chantierLie(), or = 'ui-btn-primary', depot = outils.depotAttendu(s) > 0;
   const principal = !fige() ? '<button type="button" class="ui-btn ui-btn-outline" id="enregistrer" data-action="enregistrer"></button>'
     : attend(s) ? (questionOuverte('soumission', s.id) ? bouton('repondre', 'Répondre', or) : bouton('relancer', 'Relancer', or))
-      : s.statut === 'refusee' ? bouton('brouillon', 'Modifier et renvoyer', or) : decidee(s) && avecProduction() ? (lie ? bouton('chantier', 'Ouvrir le chantier', depot ? undefined : or) : bouton('creer-chantier', 'Planifier le chantier', depot ? undefined : or)) + (depot ? bouton('depot', 'Demander le dépôt', or) : '') : '';
-  $('soum-tete').innerHTML = `<button type="button" data-retour>← Soumissions</button><div><h2>${s.numero ? `Soumission n° ${e(s.numero)}` : 'Nouvelle soumission'}</h2><p>${e(s.client.nom || 'Client à inscrire')}</p></div>${pastille(s)}${principal}`;
+      : s.statut === 'refusee' ? bouton('brouillon', 'Modifier et renvoyer', or) : decidee(s) && estVendeur() ? (depot ? bouton('depot', 'Demander le dépôt', or) : '') : decidee(s) && avecProduction() ? (lie ? bouton('chantier', 'Ouvrir le chantier', depot ? undefined : or) : bouton('creer-chantier', 'Planifier le chantier', depot ? undefined : or)) + (depot ? bouton('depot', 'Demander le dépôt', or) : '') : '';
+  $('soum-tete').innerHTML = `${boutonRetour('Soumissions')}<div><h2>${s.numero ? `Soumission n° ${e(s.numero)}` : 'Nouvelle soumission'}</h2><p>${e(s.client.nom || 'Client à inscrire')}</p></div>${pastille(s)}${principal}`;
   // Une soumission se termine en bas, après la dernière ligne : c'est là qu'on l'envoie ou qu'on la fait signer
   $('soum-fin').hidden = fige();
   $('soum-fin').innerHTML = fige() ? '' : `<div><h2 class="ui-title">Votre soumission est prête ?</h2><p id="fin-total"></p></div><div class="fin-boutons">${bouton('enregistrer', '')}${bouton('sur-place', 'Faire signer sur place')}${bouton('envoyer', 'Envoyer au client', or)}</div>`;
   dessinerEnregistrer();
   $('soum-actions').innerHTML = [s.lead_id && leadDe(s.lead_id) && ['lead', 'Fiche du client'], ['imprimer', 'Imprimer ou PDF'], ...(!s.id ? [] : [
     attend(s) && ['sur-place', 'Faire signer sur place'], !fige() && ['lien', 'Obtenir un lien'], attend(s) && ['lien', 'Copier le lien du client'], !fige() && ['remise', 'Déjà remise au client'], (!fige() || attend(s)) && ['vendre', 'Le client a dit oui'],
-    (attend(s) || (s.statut === 'vendue' && !lie)) && ['brouillon', 'Remettre en préparation'], ['dupliquer', 'Dupliquer'], ['modele', 'Enregistrer comme modèle'], attend(s) && ['annuler', 'Annuler la soumission', 'ui-btn-ghost'], !fige() && ['retirer', 'Supprimer', 'ui-btn-ghost']])].filter(Boolean).map((b) => bouton(...b)).join('');
+    (attend(s) || (s.statut === 'vendue' && !lie)) && ['brouillon', 'Remettre en préparation'], ['dupliquer', 'Dupliquer'], !estVendeur() && ['modele', 'Enregistrer comme modèle'], attend(s) && ['annuler', 'Annuler la soumission', 'ui-btn-ghost'], !fige() && ['retirer', 'Supprimer', 'ui-btn-ghost']])].filter(Boolean).map((b) => bouton(...b)).join('');
 }
 function dessinerEnregistrer() { const neuf = modifie || !s.id; for (const b of $('soum-fiche').querySelectorAll('[data-action=enregistrer]')) { b.disabled = !neuf; b.textContent = neuf ? 'Enregistrer' : 'Enregistré'; } }
 function dessinerArticles() {
   const q = $('chercher').value.trim().toLowerCase();
   $('articles').innerHTML = S.articles.filter((a) => !q || `${a.nom} ${a.description}`.toLowerCase().includes(q)).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
-    .map((a) => `<div class="article" data-id="${e(a.id)}"><div><b>${e(a.nom)}</b><small>${e(a.description)}</small><em>${argentCents(a.prix)}</em></div><button type="button" class="plus" aria-label="Ajouter ${e(a.nom)}">+</button><button type="button" class="x" aria-label="Supprimer l’article ${e(a.nom)}">✕</button></div>`).join('')
+    .map((a) => `<div class="article" data-id="${e(a.id)}"><div><b>${e(a.nom)}</b><small>${e(a.description)}</small><em>${argentCents(a.prix)}</em></div><button type="button" class="plus" aria-label="Ajouter ${e(a.nom)}">+</button>${estVendeur() ? '' : `<button type="button" class="x" aria-label="Supprimer l’article ${e(a.nom)}">✕</button>`}</div>`).join('')
     || '<p class="aide">Aucun article. Remplissez une ligne, puis « Enregistrer cet article ».</p>';
 }
 // Le document exact que le client reçoit ; la preuve de signature en plus, pour l'entreprise seulement
@@ -308,7 +328,7 @@ export function demarrer(fournis) {
   zone.addEventListener('click', async (ev) => {
     const b = ev.target.closest('button, [data-ouvrir]');
     if (!b) return;
-    if ('retour' in b.dataset) return outils.aller('p-soumissions');
+    if ('retour' in b.dataset) return outils.revenir('p-soumissions');
     if (b.dataset.vue) { vue = b.dataset.vue; return dessinerFiche(); }
     if (b.dataset.filtre) { filtre = b.dataset.filtre; return dessinerListe(); }
     if (b.dataset.ouvrir) return outils.aller('p-soumissions', b.dataset.ouvrir);
@@ -320,12 +340,12 @@ export function demarrer(fournis) {
     if (ligne && b.matches('.garde')) {
       const l = s.lignes[ligne.dataset.k];
       if (!l.nom.trim()) return dire('Donnez d’abord un nom à l’article.', 'error');
-      return essayer(async () => { await outils.base.enregistrerArticle({ compagnie_id: S.compagnie.id, nom: l.nom.trim(), description: l.description, quantite: l.quantite, prix: l.prix, ...(avecProduction() ? { cout: parSt(l) ? 0 : nombre(l.cout), heures: parSt(l) ? 0 : nombre(l.heures) } : {}) }); await relire('articles'); dessinerArticles(); b.innerHTML = `${ico('etoile')} Enregistré`; });
+      return essayer(async () => { await outils.base.enregistrerArticle({ compagnie_id: S.compagnie.id, nom: l.nom.trim(), description: l.description, quantite: l.quantite, prix: l.prix, ...(avecProduction() && estPatron() ? { cout: parSt(l) ? 0 : nombre(l.cout), heures: parSt(l) ? 0 : nombre(l.heures) } : {}) }); await relire('articles'); dessinerArticles(); b.innerHTML = `${ico('etoile')} Enregistré`; });
     }
     if (!article) return;
     const a = S.articles.find((x) => x.id === article.dataset.id);
     if (b.matches('.plus')) {
-      s.lignes.push({ nom: a.nom, description: a.description, quantite: Number(a.quantite), prix: Number(a.prix), optionnel: false, ...(avecProduction() ? { cout: Number(a.cout) || 0, heures: Number(a.heures) || 0 } : {}) });
+      s.lignes.push(ligneDe(a));
       change(); dessinerLignes(); calculer(); return dire(`Ajouté : ${a.nom}`);
     }
     if (await confirmer('Supprimer cet article ?', `« ${a.nom} » ne sera plus proposé. Les soumissions déjà faites ne changent pas.`)) essayer(async () => { await retirer('articles', a.id); dessinerArticles(); }, 'Rien n’a été supprimé.');

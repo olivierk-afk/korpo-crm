@@ -11,10 +11,16 @@ for (const t of [...BUREAU, ...PRODUCTION]) S[t] = [];
 
 let base;
 export const estEquipe = () => S.profil?.role === 'equipe';
+// Le vendeur : ses clients, ses soumissions et l'horaire. La base ne lui envoie aucun coût, taux ni profit
+export const estVendeur = () => S.profil?.role === 'vendeur';
+export const estPatron = () => S.profil?.role === 'proprietaire';
+const VENDEUR = ['membres', 'leads', 'soumissions', 'articles', 'suivis', 'equipes', 'employes', 'chantiers', 'affectations'];
 export const avecProduction = () => S.compagnie?.production !== false;
+// Peut planifier et facturer : le bureau, si l'entreprise a la production
+export const planifie = () => avecProduction() && !estVendeur();
 export function ouvrirDonnees(b, compagnie, profil) { base = b; Object.assign(S, { compagnie, profil }); }
 
-const permis = (t) => (estEquipe() ? PRODUCTION : [...BUREAU, ...(avecProduction() ? PRODUCTION : [])]).includes(t);
+const permis = (t) => (estEquipe() ? PRODUCTION : estVendeur() ? VENDEUR : [...BUREAU, ...(avecProduction() ? PRODUCTION : [])]).includes(t);
 export async function relire(...tables) {
   await Promise.all(tables.map(async (t) => {
     if (t === 'reglages') { S.reglages = (await base.reglages(S.compagnie.id)) || {}; poserConges(S.reglages.conges); return; }
@@ -108,7 +114,9 @@ export function ouvrirInstantane(x) { S.horsLigne = true; S.reglages = x.reglage
 // Écrit seulement si personne n'a changé la ligne depuis sa lecture. Sinon : null, et la version à jour est relue.
 export async function garderSi(table, id, champs, lu) {
   const plus = { ...champs, maj_le: new Date().toISOString() };
-  if (!(await base.modifierSi(table, id, plus, lu))) { await relire(table); return null; }
+  const fait = await base.modifierSi(table, id, plus, lu);
+  if (!fait) { await relire(table); return null; }
+  if (fait !== true) Object.assign(plus, fait);
   S[table] = S[table].map((x) => (x.id === id ? { ...x, ...plus } : x));
   return S[table].find((x) => x.id === id);
 }
