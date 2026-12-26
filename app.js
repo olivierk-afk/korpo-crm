@@ -182,12 +182,21 @@ $('menu-compte').addEventListener('click', async (ev) => {
 const CLOCHE = ['leads', 'soumissions', 'suivis', 'extras', 'factures', 'paiements', 'virements', 'chantiers', 'affectations', 'equipes', 'employes', 'heures', 'quickbooks'];
 let connues = null, relu = 0, enRelecture = false;
 const cleAlerte = (a) => `${a.titre}|${a.vers.join()}|${a.nouvelle || ''}`;
+// Le nombre sur la cloche ne compte que ce qui n'a pas encore été vu sur cet appareil. Aucun nom n'y est gardé, seulement une empreinte.
+const cleVues = () => `crm_cloche:${S.compagnie.id}:${S.profil?.courriel || ''}`;
+const empreinteAlerte = (a) => { const t = `${a.titre.replace(/ de \d+ j$/, '')}|${a.vers.join()}|${a.nouvelle || ''}|${a.vers[0] === 'lead' ? S.leads.find((x) => x.id === a.vers[1])?.relance_le || '' : ''}`; let h = 5381, g = 52711; for (const c of t) { const n = c.codePointAt(0); h = Math.imul(h, 33) ^ n; g = Math.imul(g, 31) ^ n; } return `${(h >>> 0).toString(36)}${(g >>> 0).toString(36)}`; };
+let vuesIci = [];
+const lireVues = () => { try { return JSON.parse(localStorage.getItem(cleVues())) || []; } catch { return vuesIci; } };
+function noterVues(liste) { vuesIci = liste.map(empreinteAlerte); try { localStorage.setItem(cleVues(), JSON.stringify(vuesIci)); } catch { /* stockage refusé */ } }
+$('menu-alertes').addEventListener('toggle', (ev) => { if (ev.newState === 'open' && S.compagnie) { noterVues(alertes()); $('b-alertes').querySelector('.pastille')?.remove(); } });
 function dessinerAlertes(annoncer = false) {
   if (!S.compagnie || estEquipe()) return;
   const liste = alertes(), neuves = annoncer && connues ? liste.filter((a) => a.nouvelle && !connues.has(cleAlerte(a))) : [];
   connues = new Set(liste.map(cleAlerte));
   if (neuves.length) dire(neuves.length === 1 ? neuves[0].titre : `${neuves.length} nouvelles alertes : ouvrez la cloche`);
-  $('b-alertes').innerHTML = `${ico('cloche')}${liste.length ? `<span class="pastille">${liste.length > 99 ? '99+' : liste.length}</span>` : ''}`;
+  if ($('menu-alertes').matches(':popover-open')) noterVues(liste);
+  const vues = new Set(lireVues()), nombre = liste.filter((a) => !vues.has(empreinteAlerte(a))).length;
+  $('b-alertes').innerHTML = `${ico('cloche')}${nombre ? `<span class="pastille">${nombre > 99 ? '99+' : nombre}</span>` : ''}`;
   $('menu-alertes').innerHTML = `<header><b>À faire et alertes</b><small>${liste.length ? `${liste.length} à regarder` : 'Rien ne presse.'}</small></header><hr><ul>${liste.map((a, k) => `<li><button type="button" data-k="${k}">${ico(a.icone, `kx-ico ${a.niveau === 'grave' ? 'mal' : ''}`)}<span>${e(a.titre)}<small>${e(a.detail)}</small></span></button></li>`).join('')}</ul>`;
   $('menu-alertes').onclick = (ev) => { const b = ev.target.closest('[data-k]'); if (b) { $('menu-alertes').hidePopover(); ouvrir(...liste[b.dataset.k].vers); } };
 }

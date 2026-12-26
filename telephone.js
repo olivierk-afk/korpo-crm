@@ -10,11 +10,14 @@ const installe = () => matchMedia('(display-mode: standalone)').matches || navig
 const capable = () => Boolean(navigator.serviceWorker && window.PushManager && window.Notification);
 const abonnement = async () => (capable() ? (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) || null : null);
 const octets = (t) => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+// Un abonnement fait avec une ancienne clé du serveur ne reçoit plus rien : l'appareil n'est pas vraiment activé
+const bonneCle = (a) => { const cle = S.branchements?.telephone?.cle, sienne = a?.options?.applicationServerKey; return !cle || !sienne || [...new Uint8Array(sienne)].join() === [...octets(cle)].join(); };
 
 async function etat() {
   if (!capable()) return iphone() && !installe() ? 'installer' : 'impossible';
   if (Notification.permission === 'denied') return 'bloque';
-  return Notification.permission === 'granted' && (await abonnement()) ? 'actif' : 'inactif';
+  const a = Notification.permission === 'granted' && (await abonnement());
+  return a && bonneCle(a) ? 'actif' : 'inactif';
 }
 const MOTS = {
   installer: '<p>Sur un iPhone, le CRM doit d’abord être sur votre écran d’accueil :</p><ol class="etapes-simples"><li>Dans Safari, touchez <b>Partager</b> (le carré avec une flèche).</li><li>Choisissez <b>Sur l’écran d’accueil</b>, puis <b>Ajouter</b>.</li><li>Ouvrez le CRM avec sa nouvelle icône et connectez-vous.</li><li>Revenez ici et touchez <b>Activer</b>.</li></ol>',
@@ -41,18 +44,21 @@ export async function ouvrirTelephone() {
 }
 const clair = (m) => Object.assign(new Error(m), { clair: true });
 const reussi = (r) => { if (!r.ok) throw clair(r.erreur); return r; };
+async function abonner(cle) {
+  const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('sw.js'));
+  if (!reg.active) await navigator.serviceWorker.ready;
+  const voulu = { userVisibleOnly: true, applicationServerKey: octets(cle) };
+  let a;
+  try { a = await reg.pushManager.subscribe(voulu); } catch (x) { if (x.name !== 'InvalidStateError') throw x; await (await reg.pushManager.getSubscription())?.unsubscribe(); a = await reg.pushManager.subscribe(voulu); }
+  try { reussi(await appeler('telephone_ajouter', { abonnement: a.toJSON() })); } catch (x) { await a.unsubscribe(); throw x; }
+}
 const GESTES = {
   activer: async () => {
     // La demande de permission doit suivre le toucher, avant tout appel au serveur
     if ((await Notification.requestPermission()) !== 'granted') throw clair('Les alertes n’ont pas été permises.');
     const cle = S.branchements?.telephone?.cle || reussi(await appeler('branchements')).telephone?.cle;
     if (!cle) throw clair('Les alertes ne sont pas disponibles en ce moment.');
-    const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('sw.js'));
-    if (!reg.active) await navigator.serviceWorker.ready;
-    const voulu = { userVisibleOnly: true, applicationServerKey: octets(cle) };
-    let a;
-    try { a = await reg.pushManager.subscribe(voulu); } catch (x) { if (x.name !== 'InvalidStateError') throw x; await (await reg.pushManager.getSubscription())?.unsubscribe(); a = await reg.pushManager.subscribe(voulu); }
-    try { reussi(await appeler('telephone_ajouter', { abonnement: a.toJSON() })); } catch (x) { await a.unsubscribe(); throw x; }
+    await abonner(cle);
     dire('Les alertes sont actives sur cet appareil.');
   },
   essayer: async () => { reussi(await appeler('telephone_essai', { endpoint: (await abonnement())?.endpoint })); dire('Alerte envoyée : elle arrive dans quelques secondes.'); },
@@ -68,5 +74,9 @@ async function retirer() {
 export const quitter = async () => { try { await Promise.race([retirer(), new Promise((ok) => setTimeout(ok, 4000))]); } catch (x) { console.warn(x); } };
 // À l'ouverture : l'appareil déjà activé reste relié à la bonne personne et à la bonne entreprise
 export async function rappeler() {
-  try { const a = S.branchements?.telephone?.offert && (await etat()) === 'actif' && (await abonnement()); if (a) await appeler('telephone_ajouter', { abonnement: a.toJSON() }); } catch (x) { console.warn(x); }
+  try {
+    const { offert, cle } = S.branchements?.telephone || {}, a = offert && capable() && Notification.permission === 'granted' && (await abonnement());
+    if (!a) return;
+    if (bonneCle(a)) await appeler('telephone_ajouter', { abonnement: a.toJSON() }); else { await a.unsubscribe(); await abonner(cle); await appeler('telephone_retirer', { endpoint: a.endpoint }); }
+  } catch (x) { console.warn(x); }
 }
