@@ -186,7 +186,8 @@ export const bilan = (c, budget = dans('budgets', 'chantier_id', c.id)[0]) => re
 export function mainPrevue(b, affectations) {
   const parts = affectations.filter((a) => a.equipe_id && !equipeDe(a.equipe_id)?.sous_traitant).map((a) => ({ equipe_id: a.equipe_id, jours: Math.max(1, joursDe(a).length), parJour: heuresJour(a), debut: a.debut })), t = tauxEquipes(parts, S.employes, S.taux);
   // Pas encore à l'horaire : l'estimation de la soumission tient jusqu'au choix de l'équipe
-  const heures = b.heures_auto === false || !parts.length ? nombre(b.heures) : t.heures;
+  // Une équipe encore sans membre ne travaille pas gratuitement : l'estimation tient aussi
+  const heures = b.heures_auto === false || !parts.length ? nombre(b.heures) : t.heures || nombre(b.heures);
   return { ...t, heures, main_oeuvre: b.main_oeuvre_auto === false ? nombre(b.main_oeuvre) : cent(heures * t.taux) };
 }
 // Une fois le chantier commencé, les heures prévues ne bougent plus : sinon un retard ne se verrait jamais

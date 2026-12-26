@@ -147,12 +147,12 @@ function phraseEquipe(c) {
   const h = (n) => heuresTexte(n), nb = (n, mot) => `${n.toLocaleString('fr-CA')} ${mot}${n >= 2 ? 's' : ''}`;
   if (c.vides.length) return '<span class="mal">Cette équipe n’a aucun membre : ajoutez-les dans la page « Équipe ».</span>';
   const manque = c.manque.length ? `<br><span class="mal">Sans taux horaire : ${e(c.manque.join(', '))}. Inscrivez-le dans la page « Équipe » pour un calcul juste.</span>` : '';
-  if (c.compte) return `${nb(c.compte.gens, 'employé')} × ${nb(c.compte.jours, 'jour')} × ${HEURES_JOUR} h = ${h(c.heures)}, à ${argentCents(c.taux)} l’heure en moyenne : <b>${argent(c.main_oeuvre)}</b>${c.lignes && Math.abs(c.lignes - c.heures) >= 1 ? `<br>Vos lignes prévoient ${h(c.lignes)}.` : ''}${manque}`;
+  if (c.compte) return `${nb(c.compte.gens, 'employé')} × ${nb(c.compte.jours, 'jour')} × ${HEURES_JOUR} h = ${h(c.heures)}, à ${argentCents(c.taux)} l’heure en moyenne : <b>${argent(c.main_oeuvre)}</b>${c.lignes && Math.abs(c.lignes - c.heures) >= 1 ? `<br>${c.lignes > c.heures ? `<span class="mal">Vos lignes prévoient ${h(c.lignes)}, soit ${h(c.lignes - c.heures)} de plus. Ajoutez des jours, sinon ce coût manque dans votre marge.</span>` : `Vos lignes prévoient ${h(c.lignes)}.`}` : ''}${manque}`;
   if (c.lignes) return `${h(c.lignes)} dans vos lignes, à ${argentCents(c.taux)} l’heure${c.moyenne ? ' (moyenne du personnel)' : ''} : <b>${argent(c.main_oeuvre)}</b>${manque}`;
   return `Choisissez une équipe et un nombre de jours : le coût se calcule avec le salaire de chacun.${manque}`;
 }
 function calculer() {
-  const p = prevu(), horaire = p.taux;
+  const p = prevu(), horaire = p.taux, com = nombre(S.reglages.commission);
   if ($('soum-main')) $('soum-main').innerHTML = phraseEquipe(p);
   [...$('lignes').querySelectorAll('.ligne-soum')].forEach((el, k) => {
     const l = s.lignes[k], prix = cent(l.quantite * l.prix), c = coutantSoumission([l], horaire), m = el.querySelector('.interne em');
@@ -166,7 +166,7 @@ function calculer() {
       aide.hidden = !(plusieurs && x.some(Boolean)); aide.textContent = `Pour ${q.toLocaleString('fr-CA')} unités : ${x.filter(Boolean).join(' et ')}.`;
     }
     // Avec une équipe et des jours, une ligne sans heures n'a pas sa part de main-d'œuvre : pas de marge trompeuse
-    if (m) m.textContent = c.total && prix && !(p.compte && !parSt(l) && !nombre(l.heures)) ? `Marge ${pourcent(margeDe(prix, c.total))}` : '';
+    if (m) m.textContent = c.total && prix && !(p.compte && !parSt(l) && !nombre(l.heures)) ? `Marge ${pourcent(margeDe(prix, c.total + prix * com / 100))}` : '';
   });
   const t = totaux(), rang = (a, b, c = '') => `<div class="rang ${c}"><span>${a}</span><b>${b}</b></div>`;
   $('totaux').innerHTML = `${!decidee(s) && s.lignes.some((l) => l.optionnel) ? `<p>${cochees.length ? 'Avec les options cochées dans l’aperçu' : 'Sans les options'}</p>` : ''}${rang('Sous-total', argentCents(t.sous))}${t.rabais ? rang('Rabais', '− ' + argentCents(t.rabais)) : ''}${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'gros')}${t.depot ? rang('Dépôt à la signature', argentCents(t.depot)) : ''}`;
@@ -179,9 +179,9 @@ function dessinerCoutant(t, c, rang) {
   boite.hidden = !avecProduction();
   if (boite.hidden) return;
   if (!c.total) { boite.innerHTML = '<h2 class="ui-title">Rentabilité prévue</h2><p class="aide">Choisissez votre équipe et inscrivez vos matériaux pour voir votre marge avant de vendre. Votre client ne voit jamais ces chiffres.</p>'; return; }
-  const cible = nombre(S.reglages.marge_cible), marge = margeDe(t.net, c.total), sous = cible && marge !== null && marge < cible;
-  boite.innerHTML = `<h2 class="ui-title">Rentabilité prévue</h2>${c.materiaux ? rang('Matériaux', argent(c.materiaux)) : ''}${c.sous_traitance ? rang('Sous-traitants', argent(c.sous_traitance)) : ''}${rang(`Main-d’œuvre (${c.heures.toLocaleString('fr-CA', { maximumFractionDigits: 1 })} h × ${horaire ? argentCents(horaire) : '?'})`, argent(c.main_oeuvre))}${rang('Marge brute', `${argent(t.net - c.total)} · <span class="${sous ? 'mal' : 'bien'}">${pourcent(marge)}</span>`, 'fort')}
-    ${!horaire && c.heures ? '<p class="aide mal">Aucun taux horaire dans « Équipe » : la main-d’œuvre n’est pas comptée.</p>' : ''}${sous ? `<p class="aide">Pour votre cible de ${pourcent(cible)}, il faudrait ${argent(prixPourMarge(c.total, cible))} avant taxes.</p>` : ''}<p class="aide">Visible par vous seulement.</p>`;
+  const pct = nombre(S.reglages.commission), commission = cent(t.net * pct / 100), cout = cent(c.total + commission), cible = nombre(S.reglages.marge_cible), marge = margeDe(t.net, cout), sous = cible && marge !== null && marge < cible;
+  boite.innerHTML = `<h2 class="ui-title">Rentabilité prévue</h2>${c.materiaux ? rang('Matériaux', argent(c.materiaux)) : ''}${c.sous_traitance ? rang('Sous-traitants', argent(c.sous_traitance)) : ''}${rang(`Main-d’œuvre (${c.heures.toLocaleString('fr-CA', { maximumFractionDigits: 1 })} h × ${horaire ? argentCents(horaire) : '?'})`, argent(c.main_oeuvre))}${commission ? rang(`Commission de vente (${pourcent(pct, 1)})`, argent(commission)) : ''}${rang('Marge brute', `${argent(t.net - cout)} · <span class="${sous ? 'mal' : 'bien'}">${pourcent(marge)}</span>`, 'fort')}
+    ${!horaire && c.heures ? '<p class="aide mal">Aucun taux horaire dans « Équipe » : la main-d’œuvre n’est pas comptée.</p>' : ''}${sous ? `<p class="aide">Pour votre cible de ${pourcent(cible)}, il faudrait ${argent(prixPourMarge(c.total, cible, pct))} avant taxes.</p>` : ''}<p class="aide">Visible par vous seulement.</p>`;
 }
 const bouton = (id, texte, classe = 'ui-btn-outline') => `<button type="button" class="ui-btn ${classe}" data-action="${id}">${texte}</button>`;
 function dessinerTete() {
@@ -253,7 +253,7 @@ function vendre(sans) {
       const recu = await garderSi('soumissions', s.id, { statut: 'vendue', options_choisies: (v.options || []).map(Number), vendue_le: new Date().toISOString() }, s.maj_le);
       if (!recu) { dessiner(); dire('Cette soumission vient de changer. Vérifiez la version à jour, puis recommencez.', 'error'); return; }
       const net = totauxSoumission(recu).net;
-      if (leadDe(recu.lead_id)) await outils.noterVente(recu.lead_id, net, `Soumission n° ${recu.numero} vendue : ${argent(net)} avant taxes`);
+      if (leadDe(recu.lead_id)) await outils.noterVente(recu.lead_id, net, `Soumission n° ${recu.numero} vendue : ${argent(net)} avant taxes`, recu.id);
       charger(recu); dessiner(); dire('Vente enregistrée.');
       if (avecProduction()) setTimeout(() => essayer(() => outils.creerChantier(recu)));
     }
@@ -271,7 +271,7 @@ const ACTIONS = {
   depot: () => outils.demanderDepot({ soumission: s }),
   vendre: async () => { if (await pret()) vendre(); },
   chantier: () => outils.ouvrirChantier(chantierLie().id), 'creer-chantier': () => essayer(() => outils.creerChantier(s)), lead: () => outils.ouvrir('lead', s.lead_id),
-  brouillon: async () => { if (!attend(s) || (await confirmer('Remettre en préparation ?', 'Le client ne pourra plus l’accepter tant que vous ne l’aurez pas renvoyée.', 'Remettre en préparation'))) await passer({ statut: 'brouillon', options_choisies: null, vendue_le: null }, 'Soumission remise en préparation.'); },
+  brouillon: async () => { if (!attend(s) || (await confirmer('Remettre en préparation ?', 'Le client ne pourra plus l’accepter tant que vous ne l’aurez pas renvoyée.', 'Remettre en préparation'))) { const { id, lead_id, numero } = s, vendue = decidee(s); if ((await passer({ statut: 'brouillon', options_choisies: null, vendue_le: null }, 'Soumission remise en préparation.')) && vendue && s.statut === 'brouillon' && leadDe(lead_id)) await outils.annulerVente(lead_id, id, `Soumission n° ${numero} remise en préparation : sa vente ne compte plus`); } },
   annuler: async () => { if (await confirmer('Annuler cette soumission ?', 'Le lien du client cessera de fonctionner.', 'Annuler la soumission')) await passer({ statut: 'annulee' }, 'Soumission annulée.'); },
   modele: () => formulaire({ titre: 'Enregistrer comme modèle', bouton: 'Enregistrer le modèle', aide: 'Vos prochaines soumissions de ce genre partiront de ces lignes, avec les mêmes prix.', champs: [{ nom: 'nom', titre: 'Nom du modèle', requis: true, max: 60, valeur: '', exemple: 'Salle de bain complète' }],
     envoyer: async (v) => { const l = modeles().filter((m) => m.nom.toLowerCase() !== v.nom.toLowerCase()); await garderReglages({ modeles: [...l, { cle: `m_${Date.now().toString(36)}`, nom: v.nom, service: leadDe(s.lead_id)?.services?.[0] || '', lignes: s.lignes.map(({ st_id, ...x }) => x) }] }); dire('Modèle enregistré.'); } }),

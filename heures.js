@@ -1,5 +1,5 @@
 // Heures : pointage, qui est au travail, semaine de chacun, approbation, export. Et « Ma journée » pour l'équipe.
-import { ymd, plusJours, semaineDe, debutSemaine, dateCourte, dateLongue, heuresDe, heuresTexte, dureeTexte, midi, heureTexte, travaille, joursDe, conge, nombre, somme } from './calcul.js';
+import { ymd, plusJours, semaineDe, debutSemaine, dateCourte, dateLongue, heuresDe, heuresTexte, dureeTexte, midi, heureTexte, travaille, joursDe, conge, nombre, somme, HEURES_JOUR } from './calcul.js';
 import { $, e, ico, dire, essayer, formulaire, fenetre, enTete, peindre, vide, initiales, telecharger, csv, tel, kpi } from './outils.js';
 import { S, noterHeure, retirerHeure, quandEnvoye, enAttente, refuses, oublierRefus, garderTous, chantierDe, employeDe, equipeDe, nomChantier, moi, mesEmployes, enCours, prevues, estEquipe, modifierChantier, dans } from './donnees.js';
 import { optionsChantiers, lienItineraire, ajouterPhoto, nouvelleDepense, rangJour, cocherTache } from './chantiers.js';
@@ -14,7 +14,10 @@ const instant = (iso) => +new Date(iso);
 export const heureCourte = (iso) => { const d = new Date(iso); return heureTexte(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`); };
 export const lieu = (h) => (h.chantier_id ? nomChantier(chantierDe(h.chantier_id)) : GENRES.find(([g]) => g === h.genre)?.[1] || 'Autre');
 export const chrono = (h) => `<b data-chrono="${e(h.debut)}" data-pause="${Number(h.pause) || 0}">${dureeTexte(heuresDe(h))}</b>`;
-const oublie = (h) => !h.fin && heuresDe(h) > 14;
+const LIMITE = 14; // au-delà, personne n'a travaillé tout ce temps : l'arrêt a été oublié
+const oublie = (h) => !h.fin && heuresDe({ ...h, pause: 0 }) > LIMITE;
+export const OUBLI = 'Arrêt oublié';
+export const aVerifierHeures = (h) => Boolean(h.fin) && !h.approuve && !h.corrige_par && String(h.note).includes(OUBLI);
 
 // ---------- Commencer et arrêter ----------
 const AVIS = 'Votre position est notée une seule fois, à ce moment précis. Elle n’est jamais suivie ensuite, et vous pouvez refuser.';
@@ -27,7 +30,9 @@ export async function commencer(ids, ligne) {
   for (const id of ids) {
     const ouvert = enCours().find((h) => h.employe_id === id);
     // Changer de chantier : l'ancien pointage s'arrête quand le nouveau commence
-    if (ouvert) await noterHeure( { id: ouvert.id, fin: new Date(Math.max(instant(debut), instant(ouvert.debut))).toISOString() });
+    // Oublié la veille : une journée normale est inscrite, à vérifier, au lieu de toute la nuit
+    if (ouvert && (instant(debut) - instant(ouvert.debut)) / 36e5 > LIMITE) await noterHeure({ id: ouvert.id, fin: new Date(instant(ouvert.debut) + (HEURES_JOUR + 0.5) * 36e5).toISOString(), pause: 30, note: [ouvert.note, `${OUBLI} : ${HEURES_JOUR} h inscrites, à vérifier.`].filter(Boolean).join(' ') });
+    else if (ouvert) await noterHeure( { id: ouvert.id, fin: new Date(Math.max(instant(debut), instant(ouvert.debut))).toISOString() });
     await noterHeure( { employe_id: id, chantier_id: null, genre: 'travail', fin: null, pause: 0, note: '', ...ligne, debut });
   }
 }
@@ -37,6 +42,7 @@ async function premierPointage(ligne) {
   if (c && ['a_planifier', 'planifie'].includes(c.statut)) await modifierChantier(c.id, (x) => ({ statut: 'en_cours', debut_reel: x.debut_reel || ymd(new Date(debut)), notes: [...(x.notes || []), { le: new Date().toISOString(), par: S.profil.nom, type: 'etape', texte: 'Étape : En cours (premier pointage)' }] }));
 }
 function arreter(h) {
+  if (oublie(h)) { dire(`Ce pointage dure depuis plus de ${LIMITE} heures. Inscrivez la vraie heure de fin.`, 'error'); return corrigerHeure(h); }
   const qui = employeDe(h.employe_id);
   formulaire({ titre: 'Arrêter le pointage', bouton: 'Arrêter', aide: `${qui?.nom || ''} · ${lieu(h)}, depuis ${heureCourte(h.debut)} (${dureeTexte(heuresDe(h))}).`,
     champs: [{ type: 'pastilles', nom: 'pause', titre: 'Pause non payée', valeur: String(Number(h.pause) || 0), options: [['0', 'Aucune'], ['15', '15 min'], ['30', '30 min'], ['45', '45 min'], ['60', '1 h']] }, { nom: 'note', titre: 'Note (facultative)', valeur: h.note }],
@@ -75,6 +81,9 @@ export function ouvrirPointage(chantier = null) {
       if (!v.chantier_id && v.genre === 'travail') { dire('Choisissez un chantier, ou un autre genre que « Travail ».', 'error'); return false; }
       const debut = v.depuis ? new Date(`${ymd()}T${v.depuis}:00`) : new Date();
       if (debut > new Date()) { dire('L’heure de début n’est pas encore passée.', 'error'); return false; }
+      // Les mêmes heures ne se paient pas deux fois
+      const croise = S.heures.find((x) => x.fin && ids.includes(x.employe_id) && instant(x.fin) > +debut);
+      if (croise) { dire(`${employeDe(croise.employe_id)?.nom || 'Cette personne'} a déjà des heures jusqu’à ${heureCourte(croise.fin)}. Commencez après.`, 'error'); return false; }
       if (estEquipe()) localStorage.setItem('crm_position', v.position ? 'oui' : 'non');
       await commencer(ids, { chantier_id: v.chantier_id || null, genre: v.genre, debut: debut.toISOString(), ...(v.position ? await position() : {}) });
       outils.rafraichir(); dire(ids.length > 1 ? `${ids.length} personnes pointées.${plusTard()}` : `Pointage commencé.${plusTard()}`);

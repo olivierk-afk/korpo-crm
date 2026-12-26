@@ -91,7 +91,7 @@ function part() {
   const f = zone.querySelector('[data-form=objectifs]'), p = f.querySelector('[data-part]');
   if (!p) return;
   const v = nombre(f.elements.objectif_ventes.value), g = nombre(f.elements.frais_generaux.value);
-  p.textContent = v && g ? `Chaque dollar vendu doit payer ${(Math.round((g / v) * 1000) / 10).toLocaleString('fr-CA')} ¢ de frais généraux. Le CRM retire cette part du profit de chaque chantier.` : 'Avec ces deux montants, le CRM calcule votre vrai profit par chantier.';
+  p.textContent = v && g ? `Chaque dollar vendu doit payer ${(Math.round((g / v) * 1000) / 10).toLocaleString('fr-CA')} ¢ de frais généraux. Le CRM retire cette part du profit de chaque chantier.` : g ? 'Inscrivez aussi votre objectif de ventes : sans lui, vos frais généraux ne sont pas retirés du profit.' : 'Avec ces deux montants, le CRM calcule votre vrai profit par chantier.';
 }
 const envois = {
   modeles: async (d) => { await garderReglages({ modeles: (S.reglages.modeles || []).map((m) => ({ ...m, nom: String(d.get(`m_${m.cle}`) || '').trim() || m.nom })) }); },

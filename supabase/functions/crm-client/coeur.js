@@ -254,7 +254,7 @@ export async function traiter(corps, deps) {
       await essayer(() => suivre(lien.genre, d, 'signature', argentCents(t.total), nom));
       if (soumission) await essayer(async () => {
         const client2 = (await db.un('etapes', { compagnie_id: c.id, etape: 'service' }))?.nom || 'Client';
-        await modifier('leads', d.lead_id, (l) => venteLead(l, t.net, `Soumission n° ${d.numero} acceptée et signée en ligne : ${argentCents(t.net)} avant taxes`, nom, client2, le));
+        await modifier('leads', d.lead_id, (l) => venteLead(l, t.net, `Soumission n° ${d.numero} acceptée et signée en ligne : ${argentCents(t.net)} avant taxes`, nom, client2, le, d.id));
       }); else await essayer(() => modifier('chantiers', d.chantier_id, (x) => ({ notes: [...(x.notes || []), { le, par: nom, type: 'etape', texte: `Extra « ${d.titre} » : accepté et signé en ligne` }] })));
 
       const copie = (preuve) => (soumission ? soumissionHtml({ ...contenu, statut: 'acceptee', options_choisies: choisies, signature }, vitrine(c), { preuve }) : extraHtml({ ...contenu, signature }, vitrine(c), { ...contenu, preuve })), fichier = (preuve) => [{ filename: soumission ? `soumission-${d.numero}-signee.html` : 'extra-signe.html', contenu: pageSignee(`${titre}, signée`, c, copie(preuve)) }];

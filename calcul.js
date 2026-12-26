@@ -1,6 +1,7 @@
 // Calculs du CRM : aucune page, aucune base. Chaque règle est vérifiée dans tests/calcul.html.
 
-export const cent = (x) => Math.round(x * 100) / 100;
+// Au cent le plus proche. 1,005 s'écrit 1,00499… dans l'ordinateur : sans la correction, un demi-cent sur mille tombait du mauvais côté
+export const cent = (x) => { const n = Math.sign(x) * Math.round(Math.abs(x) * 100 + 1e-6) / 100; return n === 0 ? 0 : n; };
 export const nombre = (v) => Math.max(0, Number(v) || 0);
 export const somme = (liste, quoi) => liste.reduce((t, x) => t + (Number(typeof quoi === 'function' ? quoi(x) : x[quoi]) || 0), 0);
 export const argent = (n) => `${(Math.round(Number(n) || 0) || 0).toLocaleString('fr-CA')} $`;
@@ -31,7 +32,8 @@ export function taxes(net) {
 // Les lignes qui comptent : les options seulement si le client les a prises
 export const lignesRetenues = (s) => (s.lignes || []).filter((l, k) => !l.optionnel || (s.options_choisies || []).includes(k));
 export function totauxSoumission(s, lignes = lignesRetenues(s)) {
-  const sous = cent(somme(lignes, (l) => l.quantite * l.prix));
+  // La somme des lignes comme le client les voit, chacune au cent
+  const sous = cent(somme(lignes, (l) => cent(nombre(l.quantite) * nombre(l.prix))));
   const rabais = Math.min(sous, nombre(s.rabais)), net = cent(sous - rabais), t = taxes(net);
   return { sous, rabais, net, ...t, depot: cent(t.total * Math.min(100, nombre(s.depot_pct)) / 100) };
 }
@@ -54,12 +56,15 @@ export function coutantPrevu(s, lignes, employes, taux) {
   return { ...c, lignes: c.heures, heures: t.heures, main_oeuvre, total: cent(c.materiaux + main_oeuvre + c.sous_traitance), taux: t.taux, moyenne: t.moyenne, manque: t.manque, vides: t.vides, compte };
 }
 // Marge (sur le prix) et majoration (sur le coût) : deux choses différentes
-export const prixPourMarge = (cout, marge) => (marge < 100 ? cent(cout / (1 - marge / 100)) : 0);
+// La commission se paie sur le prix : elle compte dans le prix à demander, sinon la marge visée n'est jamais atteinte
+export const prixPourMarge = (cout, marge, commission = 0) => (marge + commission < 100 ? cent(cout / (1 - (marge + commission) / 100)) : 0);
 export const margeDe = (prix, cout) => (prix > 0 ? ((prix - cout) / prix) * 100 : null);
 
 // ---------- Heures et main-d'œuvre ----------
+export const HEURES_MAX = 16; // un pointage oublié ne gonfle pas le coût du chantier pendant des jours
 export function heuresDe(h, maintenant = Date.now()) {
-  return Math.max(0, ((h.fin ? +new Date(h.fin) : maintenant) - new Date(h.debut)) / 36e5 - (Number(h.pause) || 0) / 60);
+  const brut = ((h.fin ? +new Date(h.fin) : maintenant) - new Date(h.debut)) / 36e5;
+  return Math.max(0, (h.fin ? brut : Math.min(HEURES_MAX, brut)) - (Number(h.pause) || 0) / 60);
 }
 // Le taux en vigueur ce jour-là : une augmentation ne change pas les chantiers passés
 export function tauxDe(taux, employe, jour) {
@@ -67,15 +72,20 @@ export function tauxDe(taux, employe, jour) {
   for (const t of taux) if (t.employe_id === employe && t.depuis <= jour && (!choisi || t.depuis > choisi.depuis)) choisi = t;
   return choisi;
 }
+// Un taux moyen garde ses décimales : arrondi au cent, il fausserait le total de plusieurs centaines d'heures
+const fin8 = (x) => Math.round(x * 1e8) / 1e8;
 export const tauxCharge = (t) => Number(t.taux) * (1 + (Number(t.charges) || 0) / 100);
 // Sans taux inscrit, le coût est inconnu (null) : il n'est jamais compté comme gratuit
 export function coutHeures(h, taux, maintenant) {
   const t = tauxDe(taux, h.employe_id, ymd(new Date(h.debut)));
   return t ? heuresDe(h, maintenant) * tauxCharge(t) * (Number(h.majoration) || 1) : null;
 }
+// Le personnel de bureau ne travaille pas sur les chantiers : son salaire est dans les frais généraux
+export const BUREAU = 'Bureau et ventes';
+export const surChantier = (x) => x.actif !== false && x.metier !== BUREAU;
 export function tauxMoyen(employes, taux, jour = ymd()) {
-  const connus = employes.filter((x) => x.actif !== false).map((x) => tauxDe(taux, x.id, jour)).filter(Boolean).map(tauxCharge);
-  return connus.length ? cent(somme(connus, (x) => x) / connus.length) : 0;
+  const terrain = employes.filter(surChantier), connus = (terrain.length ? terrain : employes.filter((x) => x.actif !== false)).map((x) => tauxDe(taux, x.id, jour)).filter(Boolean).map(tauxCharge);
+  return connus.length ? fin8(somme(connus, (x) => x) / connus.length) : 0;
 }
 
 // Le coût d'une heure pour les équipes choisies, selon leurs jours et leurs membres. Sans équipe : la moyenne du personnel.
@@ -91,7 +101,7 @@ export function tauxEquipes(parts, employes, taux) {
     const n = p.jours * p.parJour * gens.length;
     poids += n; total += n * (somme(connus, (x) => x) / connus.length);
   }
-  return { taux: poids ? cent(total / poids) : tauxMoyen(employes, taux), moyenne: !poids, manque: [...manque], vides: [...vides], heures: cent(somme(parts, (p) => p.jours * p.parJour * employes.filter((x) => x.actif !== false && x.equipe_id === p.equipe_id).length)) };
+  return { taux: poids ? fin8(total / poids) : tauxMoyen(employes, taux), moyenne: !poids, manque: [...manque], vides: [...vides], heures: cent(somme(parts, (p) => p.jours * p.parJour * employes.filter((x) => x.actif !== false && x.equipe_id === p.equipe_id).length)) };
 }
 // La journée d'une équipe : son horaire moins une demi-heure de dîner, sinon 8 h
 export function heuresJour(a) {
@@ -103,6 +113,11 @@ export function heuresJour(a) {
 export const CATEGORIES = [['main_oeuvre', 'Main-d’œuvre'], ['materiaux', 'Matériaux'], ['sous_traitance', 'Sous-traitance'], ['equipement', 'Équipement'], ['permis', 'Permis et disposition'], ['autre', 'Autres']];
 const zero = () => Object.fromEntries(CATEGORIES.map(([c]) => [c, 0]));
 
+// Le taux actuel de chacun, en moyenne
+function tauxPersonnel(taux) {
+  const l = [...new Set(taux.map((t) => t.employe_id))].map((id) => tauxDe(taux, id, ymd())).filter(Boolean);
+  return l.length ? somme(l, tauxCharge) / l.length : 0;
+}
 // frais : part des frais généraux sur chaque dollar vendu (0,18 = 18 %)
 export function rentabilite({ chantier, budget, extras = [], depenses = [], heures = [], taux = [], frais = 0, cible = 0 }, maintenant = Date.now()) {
   const b = budget || {}, acceptes = extras.filter((x) => x.statut === 'accepte'), fini = chantier.statut === 'termine';
@@ -118,14 +133,19 @@ export function rentabilite({ chantier, budget, extras = [], depenses = [], heur
     heuresReelles += n;
     if (c === null) sansTaux += n; else reel.main_oeuvre += c;
   }
+  // Des heures sans taux ne sont jamais gratuites : on les estime au taux du chantier, du budget, puis du personnel
+  const connues = heuresReelles - sansTaux, repli = connues > 0 ? reel.main_oeuvre / connues : nombre(b.heures) && nombre(b.main_oeuvre) ? b.main_oeuvre / b.heures : tauxPersonnel(taux);
+  reel.main_oeuvre += sansTaux * repli;
   for (const d of depenses) reel[d.categorie in reel ? d.categorie : 'autre'] += Number(d.montant) || 0;
 
   // À la fin : la main-d'œuvre suit l'avancement, le reste ne descend jamais sous le budget avant la fin
-  const suit = avance >= 5 && heuresReelles > 0;
-  const heuresProjetees = fini ? heuresReelles : suit ? heuresReelles / (avance / 100) : Math.max(heuresPrevues, heuresReelles);
+  // Sous 20 % d'avancement, une première journée projetée sur tout le chantier ne voudrait rien dire
+  const suit = avance >= 20 && heuresReelles > 0;
+  const heuresProjetees = fini ? heuresReelles || heuresPrevues : suit ? heuresReelles / (avance / 100) : Math.max(heuresPrevues, heuresReelles);
   for (const [c] of CATEGORIES) {
     reel[c] = cent(reel[c]);
-    projete[c] = fini ? reel[c] : c === 'main_oeuvre' && suit ? cent(reel[c] / (avance / 100)) : Math.max(prevu[c], reel[c]);
+    // Terminé, mais rien d'inscrit alors qu'un coût était prévu : on garde le prévu, sinon le profit serait gonflé d'autant
+    projete[c] = fini ? reel[c] || prevu[c] : c === 'main_oeuvre' && suit ? cent(reel[c] / (avance / 100)) : Math.max(prevu[c], reel[c]);
   }
   const commission = cent(revenu * nombre(b.commission) / 100);
   const total = (x) => cent(somme(CATEGORIES, ([c]) => x[c]) + commission);
@@ -142,7 +162,11 @@ export function rentabilite({ chantier, budget, extras = [], depenses = [], heur
   for (const [c, n] of CATEGORIES.slice(1)) if (prevu[c] && reel[c] > prevu[c] * 1.02) alertes.push(['attention', `${n} : ${argent(reel[c] - prevu[c])} de plus que prévu`]);
   if (revenu > 0 && marge.projetee < 0) alertes.push(['grave', `Perte projetée de ${argent(-marge.projetee)}`]);
   else if (revenu > 0 && sousCible(pct, cible)) alertes.push(['attention', `Marge ${fini ? 'finale' : 'projetée'} de ${pourcent(pct)}, sous la cible de ${pourcent(cible)}`]);
-  if (sansTaux) alertes.push(['info', `${heuresTexte(sansTaux)} sans taux horaire`]);
+  if (fini) for (const [c, n] of CATEGORIES) {
+    if (prevu[c] && !reel[c]) alertes.push(['attention', c === 'main_oeuvre' ? `Main-d’œuvre : aucune heure inscrite. Le montant prévu de ${argent(prevu[c])} est utilisé.` : `${n} : aucune dépense inscrite. Le montant prévu de ${argent(prevu[c])} est utilisé.`]);
+    else if (reel[c] < prevu[c] * 0.5) alertes.push(['attention', `${n} : ${argent(reel[c])} inscrits sur ${argent(prevu[c])} prévus. En manque-t-il ?`]);
+  }
+  if (sansTaux) alertes.push(['info', repli ? `${heuresTexte(sansTaux)} sans taux horaire, estimées à ${argentCents(repli)} l’heure` : `${heuresTexte(sansTaux)} sans taux horaire : leur coût n’est pas compté`]);
 
   return { revenu, contrat, ajouts, prevu, reel, projete, commission, couts, marge, pct, pctPrevu, fraisGeneraux, profit, pctProfit: margeDe(revenu, revenu - profit),
     heuresPrevues, heuresReelles, heuresProjetees, sansTaux, avance, margeHeure: heuresProjetees ? marge.projetee / heuresProjetees : null, alertes };
@@ -170,7 +194,7 @@ export function netDe(total) {
 // La facture finale : tout ce qui a été vendu, puis ce qui a déjà été facturé en moins. Son sous-total est exactement ce qui reste.
 export function lignesFinales({ contrat, soumission = null, extras = [], factures = [], payee = () => false }) {
   const t = soumission && totauxSoumission(soumission), lignes = [];
-  if (t && Math.abs(t.net - contrat) < 0.01) {
+  if (t && Math.abs(t.net - contrat) < 0.05) { // au plus quelques cents d'arrondi, remis sur la première ligne
     for (const l of lignesRetenues(soumission)) lignes.push({ nom: l.nom, description: l.description || '', quantite: Number(l.quantite), prix: Number(l.prix), montant: cent(l.quantite * l.prix) });
     if (t.rabais) lignes.push({ nom: 'Rabais', montant: -t.rabais });
     const ecart = cent(contrat - somme(lignes, 'montant'));
@@ -180,6 +204,9 @@ export function lignesFinales({ contrat, soumission = null, extras = [], facture
   for (const f of factures.filter((y) => y.statut !== 'annulee' && y.type !== 'retenue').sort((a, b) => a.numero - b.numero)) lignes.push({ nom: `${f.type === 'depot' ? 'Dépôt' : 'Montant'} déjà ${payee(f) ? 'payé' : 'facturé'} (facture n° ${f.numero})`, montant: -totauxFacture(f).sous });
   return lignes;
 }
+// Une facture finale corrigée à la main garde ses lignes : seules les déductions suivent les autres factures
+const DEDUCTION = /^(Dépôt|Montant) déjà (payé|facturé) \(facture n° \d+\)$/;
+export const ajusterDeductions = (actuelles, nouvelles) => [...actuelles.filter((l) => !DEDUCTION.test(l.nom)), ...nouvelles.filter((l) => DEDUCTION.test(l.nom))];
 // QuickBooks refuse les montants négatifs : une facture avec un escompte ou une retenue y entre en une seule ligne, au montant net
 export function lignesNettes(f) {
   const t = totauxFacture(f), lignes = (f.lignes || []).filter((l) => Number(l.montant));
@@ -195,7 +222,7 @@ export function facturation(revenu, factures, paiements) {
   const actives = factures.filter((f) => f.statut !== 'annulee'), totaux = actives.map((f) => ({ f, ...totauxFacture(f) }));
   const travaux = totaux.filter((x) => x.f.type !== 'retenue');
   const facture = cent(somme(travaux, 'sous')), libere = cent(somme(totaux.filter((x) => x.f.type === 'retenue'), 'sous'));
-  return { facture, reste: Math.max(0, cent(revenu - facture)), retenue: Math.max(0, cent(somme(travaux, 'retenue') - libere)),
+  return { facture, reste: Math.max(0, cent(revenu - facture)), trop: Math.max(0, cent(facture - revenu)), retenue: Math.max(0, cent(somme(travaux, 'retenue') - libere)),
     encaisse: cent(somme(paiements.filter((p) => actives.some((f) => f.id === p.facture_id)), 'montant')) };
 }
 
@@ -274,21 +301,49 @@ export const chance = (etape) => CHANCES[etape] ?? 50; // les colonnes ajoutées
 export const importe = (l) => (l.historique || []).some((h) => h.importe);
 export const ancienClient = (l) => l.etape === 'service' && importe(l) && !l.historique.some((h) => h.etape === 'service');
 // Une soumission vendue fait du lead un client : les mêmes champs, depuis le CRM ou depuis la signature en ligne
-export function venteLead(l, montant, texte, par, client = 'Client', le = new Date().toISOString()) {
-  const historique = [...(l.historique || []), { le, par, texte, type: 'modif' }], services = l.services || [];
-  return { valeur: nombre(montant), relance_le: null, relance_heure: '', activite: '', ...(services.length === 1 && !(l.services_vendus || []).length ? { services_vendus: services } : {}),
+// Chaque vente garde son montant et sa date dans l'historique : une deuxième vente s'ajoute, elle n'efface pas la première.
+// ref : la soumission vendue. Revendue après une correction, elle ne compte qu'une fois.
+export function venteLead(l, montant, texte, par, client = 'Client', le = new Date().toISOString(), ref = '') {
+  const services = l.services || [], deja = l.etape === 'service' && !ancienClient(l), avant = [...(l.historique || [])], quand = (h) => 'vente' in h, revendue = Boolean(ref) && avant.some((h) => h.ref === ref);
+  if (deja && !avant.some(quand)) {
+    // Gagné à la main il y a longtemps : c'était une autre vente. Récemment : c'est celle-ci, au prix de la soumission
+    const k = avant.findLastIndex((h) => h.etape === 'service');
+    if (nombre(l.valeur) && ecartJours(jourVente(l), ymd(new Date(le))) > 30) { if (k >= 0) avant[k] = { ...avant[k], vente: nombre(l.valeur) }; else avant.unshift({ le: l.etape_depuis, par, texte: 'Vente précédente', type: 'modif', vente: nombre(l.valeur) }); }
+  } else if (deja && !revendue) {
+    // Le montant a été corrigé à la main depuis : la correction reste sur la dernière vente
+    const k = avant.findLastIndex((h) => h.vente > 0), ecart = cent(nombre(l.valeur) - somme(avant, 'vente'));
+    if (k >= 0 && ecart) avant[k] = { ...avant[k], vente: Math.max(0, cent(avant[k].vente + ecart)) };
+  }
+  const historique = [...avant.map((h) => (ref && h.ref === ref ? { ...h, vente: 0 } : h)), { le, par, texte, type: 'modif', vente: nombre(montant), ...(ref ? { ref } : {}) }];
+  return { valeur: cent(somme(historique, 'vente')), relance_le: null, relance_heure: '', activite: '', ...(services.length === 1 && !(l.services_vendus || []).length ? { services_vendus: services } : {}),
     ...(l.etape === 'service' && !ancienClient(l) ? { historique } : { etape: 'service', etape_depuis: le, perdu_raison: '', historique: [...historique, { le, par, texte: `Déplacé vers « ${client} »`, type: 'etape', etape: 'service' }] }) };
+}
+// Une soumission vendue remise en préparation : sa vente ne compte plus. Rien à faire si elle n'avait pas été notée.
+export function annulerVente(l, ref, texte, par, le = new Date().toISOString()) {
+  const montant = somme((l.historique || []).filter((h) => h.ref === ref), 'vente');
+  return montant ? { valeur: Math.max(0, cent(nombre(l.valeur) - montant)), historique: [...l.historique.map((h) => (h.ref === ref ? { ...h, vente: 0 } : h)), { le, par, texte, type: 'modif' }] } : null;
+}
+// Les ventes d'un client : une date et un montant chacune
+export function ventesDe(l) {
+  if (ancienClient(l)) return [];
+  const notees = (l.historique || []).filter((h) => 'vente' in h), liste = notees.filter((h) => h.vente > 0).map((h) => ({ jour: ymd(new Date(h.le)), montant: Number(h.vente) })).sort((a, b) => a.jour.localeCompare(b.jour));
+  if (l.etape !== 'service') return liste; // de retour dans le pipeline pour un autre projet : ses ventes passées restent
+  if (!notees.length || (!liste.length && nombre(l.valeur))) return [{ jour: jourVente(l), montant: nombre(l.valeur) }];
+  const ecart = cent(nombre(l.valeur) - somme(liste, 'montant'));
+  if (liste.length && ecart) liste.at(-1).montant = Math.max(0, cent(liste.at(-1).montant + ecart));
+  return liste;
 }
 export const jourVente = (l) => ymd(new Date((l.historique || []).filter((h) => h.etape === 'service').pop()?.le || l.etape_depuis));
 const jourPerte = (l) => ymd(new Date((l.historique || []).filter((h) => h.etape === 'perdu').pop()?.le || l.etape_depuis));
 // Le montant unique seulement : le montant mensuel n'est jamais additionné avec lui
 export function bilanVentes(leads, de, a) {
   const dans = (jour) => jour >= de && jour <= a;
-  const gagnes = leads.filter((l) => l.etape === 'service' && !ancienClient(l) && dans(jourVente(l))), perdus = leads.filter((l) => l.etape === 'perdu' && dans(jourPerte(l)));
+  const parClient = leads.map((l) => [l, ventesDe(l)]), ventes = parClient.flatMap(([, v]) => v).filter((v) => dans(v.jour)), gagnes = parClient.filter(([, v]) => v.some((x) => dans(x.jour))).map(([l]) => l), perdus = leads.filter((l) => l.etape === 'perdu' && dans(jourPerte(l)));
   const recus = leads.filter((l) => !importe(l) && dans(ymd(new Date(l.cree_le))));
-  const cycle = gagnes.map((l) => Math.max(0, ecartJours(ymd(new Date(l.cree_le)), jourVente(l))));
-  const montant = somme(gagnes, 'valeur'), decides = gagnes.length + perdus.length;
-  return { gagnes, perdus, recus, montant, taux: decides ? (gagnes.length / decides) * 100 : null, cycle: cycle.length ? somme(cycle, (x) => x) / cycle.length : null, moyenne: gagnes.length ? montant / gagnes.length : null };
+  // Le délai de vente se mesure sur la première vente d'un client seulement
+  const cycle = parClient.filter(([, v]) => v.length && dans(v[0].jour)).map(([l, v]) => Math.max(0, ecartJours(ymd(new Date(l.cree_le)), v[0].jour)));
+  const montant = cent(somme(ventes, 'montant')), decides = gagnes.length + perdus.length;
+  return { gagnes, perdus, recus, montant, taux: decides ? (gagnes.length / decides) * 100 : null, cycle: cycle.length ? somme(cycle, (x) => x) / cycle.length : null, moyenne: ventes.length ? montant / ventes.length : null };
 }
 
 // Délai avant le premier contact, en heures : la médiane, pour qu'un seul lead oublié ne fausse pas tout

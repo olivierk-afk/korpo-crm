@@ -1,5 +1,5 @@
 // Factures : dépôt, avancement, solde, retenue ; paiements ; comptes à recevoir ; impression.
-import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, netDe } from './calcul.js';
+import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, netDe } from './calcul.js';
 import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi, barre } from './outils.js';
 import { S, garder, retirer, relire, creerNumerote, chantierDe, soumissionDe, factureDe, nomChantier, bilan, argentDe, dans, provisoire } from './donnees.js';
 import { factureHtml, dateEcrite } from './doc/documents.js';
@@ -100,9 +100,12 @@ export async function depotNonPaye(c) {
   await garder('factures', { id: f.id, statut: 'annulee' });
   suivreQb(f.id);
 }
-export async function facturerSolde(c) {
+// Une autre facture du chantier a changé : la facture finale en préparation déduit le bon montant
+export async function suivreFinale(id) { const c = chantierDe(id); if (c && c.statut !== 'annule' && finaleEnPreparation(c)) await facturerSolde(c, true); }
+// suivre : les travaux sont finis et la facture a pu être corrigée à la main, seules les déductions changent
+export async function facturerSolde(c, suivre = false) {
   await relire('factures', 'paiements', 'extras', 'budgets');
-  const deja = finaleEnPreparation(c), lignes = lignesSolde(c, deja?.id);
+  const deja = finaleEnPreparation(c), calculees = lignesSolde(c, deja?.id), lignes = suivre && deja && !provisoire(deja, c) ? ajusterDeductions(deja.lignes || [], calculees) : calculees;
   if (deja) {
     if (sommeLignes(lignes) < 0.01) { await retirer('factures', deja.id); return null; }
     const change = Math.abs(sommeLignes(lignes) - sommeLignes(deja.lignes)) >= 0.01, dates = c.statut === 'termine' && provisoire(deja, c) ? { le: ymd(), echeance: plusJours(ymd(), nombre(S.reglages.delai_paiement ?? 30)), retenue_pct: retenueDe(c) } : null;
@@ -181,14 +184,21 @@ function modifier(f) {
     envoyer: async (v) => {
       const lignes = [...form.querySelectorAll('.ligne-f')].map((l) => { const [nom, montant] = l.querySelectorAll('input'); const avant = f.lignes?.[l.dataset.rang || -1] || {}, m = cent(Number(montant.value) || 0); return { ...(avant.description ? { description: avant.description } : {}), ...(avant.quantite && avant.montant === m ? { quantite: avant.quantite, prix: avant.prix } : {}), nom: nom.value.trim(), montant: m }; }).filter((l) => l.nom || l.montant);
       if (!lignes.length || somme(lignes, 'montant') <= 0) { dire('Le total doit être plus grand que zéro.', 'error'); return false; }
+      const avant = totauxFacture(f).sous;
       await garder('factures', { id: f.id, client: { ...f.client, nom: v.client, courriel: v.courriel, adresse: v.adresse_client }, lignes, retenue_pct: nombre(v.retenue_pct), le: v.le, echeance: v.echeance, note: v.note });
+      if (f.type !== 'finale' && Math.abs(avant - sommeLignes(lignes)) >= 0.01) await suivreFinale(f.chantier_id);
       dessiner(); dire('Facture modifiée.');
     } });
 }
+// Une facture encore en brouillon est déjà déduite de la finale : si elle ne part jamais, son montant n'est jamais demandé au client
+async function rienOublie(f) {
+  const l = f.type !== 'finale' ? [] : dans('factures', 'chantier_id', f.chantier_id).filter((x) => x.id !== f.id && x.statut === 'brouillon' && x.type !== 'retenue');
+  return !l.length || confirmer('Une facture n’est pas partie', `${l.map((x) => `La facture n° ${x.numero}, de ${argentCents(totauxFacture(x).total)},`).join(' ')} n’a pas été envoyée, mais son montant est déjà déduit de celle-ci. Envoyez-la aussi, ou supprimez-la pour que son montant revienne ici.`, 'Envoyer celle-ci quand même');
+}
 const actions = {
   imprimer: () => print(), modifier,
-  envoyer: (f) => envoyer('facture', f.id), relancer: (f) => envoyer('facture', f.id, 'relance'), lien: (f) => essayer(() => lien('facture', f.id)),
-  remise: async (f) => { if (await confirmer('Marquer comme envoyée ?', 'Pour une facture remise en main propre ou envoyée autrement. Aucun courriel ne part, et elle ne se modifie plus.', 'Marquer comme envoyée')) essayer(async () => { await garder('factures', { id: f.id, statut: 'envoyee', envoyee_le: new Date().toISOString() }); dessiner(); dire('Facture envoyée : elle compte dans vos comptes à recevoir.'); suivreQb(f.id); }); },
+  envoyer: async (f) => { if (await rienOublie(f)) envoyer('facture', f.id); }, relancer: (f) => envoyer('facture', f.id, 'relance'), lien: async (f) => { if (f.statut !== 'brouillon' || (await rienOublie(f))) await essayer(() => lien('facture', f.id)); },
+  remise: async (f) => { if ((await rienOublie(f)) && await confirmer('Marquer comme envoyée ?', 'Pour une facture remise en main propre ou envoyée autrement. Aucun courriel ne part, et elle ne se modifie plus.', 'Marquer comme envoyée')) essayer(async () => { await garder('factures', { id: f.id, statut: 'envoyee', envoyee_le: new Date().toISOString() }); dessiner(); dire('Facture envoyée : elle compte dans vos comptes à recevoir.'); suivreQb(f.id); }); },
   demander: (f) => outils.demanderDepot({ chantier: chantierDe(f.chantier_id) }),
   payer: (f, p = null) => { const t = etatDe(f); formulaire({ titre: 'Paiement reçu', champs: [{ type: 'nombre', nom: 'montant', titre: 'Montant ($)', valeur: p ? p.montant : t.solde, requis: true }, { type: 'date', nom: 'le', titre: 'Reçu le', valeur: p?.le || ymd() }, { type: 'pastilles', nom: 'moyen', titre: 'Moyen', options: MOYENS.map((m) => [m, m]), valeur: p?.moyen || 'Virement' }, { nom: 'note', titre: 'Note', valeur: p?.note, exemple: 'Numéro du chèque ou de confirmation' }],
     envoyer: async (v) => {
@@ -197,13 +207,13 @@ const actions = {
       const depot = f.type === 'depot' && chantierDe(f.chantier_id);
       await garder('paiements', { ...(p ? { id: p.id } : { facture_id: f.id }), montant: cent(v.montant), le: v.le, moyen: v.moyen, note: v.note });
       dessiner(); dire(etatDe(factureDe(f.id)).etat === 'payee' ? 'Facture payée au complet.' : 'Paiement inscrit.');
-      if (depot && depot.statut !== 'annule') await facturerSolde(depot);
+      if (depot && depot.statut !== 'annule') await facturerSolde(depot, true);
       suivreQb(f.id);
     },
     retirer: p && (async () => { await retirer('paiements', p.id); dessiner(); dire('Paiement retiré.'); suivreQb(f.id); }) }); },
   chantier: (f) => outils.ouvrirChantier(f.chantier_id),
-  supprimer: async (f) => { if (await confirmer('Supprimer ce brouillon ?', `La facture n° ${f.numero} n’a pas été envoyée. Elle sera supprimée pour de bon.`)) essayer(async () => { await retirer('factures', f.id); outils.aller('p-factures'); }, 'Rien n’a été supprimé.'); },
-  annuler: async (f) => { if (await confirmer('Annuler cette facture ?', `La facture n° ${f.numero} reste dans la liste, mais ne compte plus. Prévenez votre client si elle a été envoyée.`, 'Annuler la facture')) essayer(async () => { if (!etatDe(factureDe(f.id)).paye) await garder('factures', { id: f.id, statut: 'annulee' }); dessiner(); suivreQb(f.id); }); }
+  supprimer: async (f) => { if (await confirmer('Supprimer ce brouillon ?', `La facture n° ${f.numero} n’a pas été envoyée. Elle sera supprimée pour de bon.`)) essayer(async () => { await retirer('factures', f.id); if (f.type !== 'finale') await suivreFinale(f.chantier_id); outils.aller('p-factures'); }, 'Rien n’a été supprimé.'); },
+  annuler: async (f) => { if (await confirmer('Annuler cette facture ?', `La facture n° ${f.numero} reste dans la liste, mais ne compte plus. Prévenez votre client si elle a été envoyée.`, 'Annuler la facture')) essayer(async () => { if (!etatDe(factureDe(f.id)).paye) { await garder('factures', { id: f.id, statut: 'annulee' }); if (f.type !== 'finale') await suivreFinale(f.chantier_id); } dessiner(); suivreQb(f.id); }); }
 };
 export function demarrer(fournis) {
   outils = fournis;

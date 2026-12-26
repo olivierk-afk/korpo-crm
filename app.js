@@ -3,7 +3,7 @@ import { baseSupabase } from './base.js';
 import { encre, contraste, argent, totauxSoumission, STATUTS } from './calcul.js';
 import { $, e, ico, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
 import { S, ouvrirDonnees, relire, toutRelire, estEquipe, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
-import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, noterEnvoi, voirClients } from './pipeline.js';
+import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, annulerVente, noterEnvoi, voirClients } from './pipeline.js';
 import * as importer from './importer.js';
 import { styleDocument, marque } from './doc/documents.js';
 import { demarrerEnvois } from './envois.js';
@@ -24,6 +24,16 @@ import { demarrerQb, qbBranche, suivreQb } from './quickbooks.js';
 // Les pages d'essai (dossier tests) fournissent une fausse base : rien n'est envoyé.
 const base = (() => { try { return window.parent !== window && window.parent.CRM_ESSAI; } catch { return null; } })() || baseSupabase();
 const couleur = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
+
+// Un navigateur en anglais ignore la virgule dans un nombre : « 12,50 » deviendrait 1250. On en fait un point.
+// Suivie de trois chiffres, c'est plutôt « 2,500 » pour 2500.
+const virgule = new WeakSet();
+document.addEventListener('beforeinput', (ev) => {
+  if (ev.data !== ',' || ev.target.type !== 'number' || /^fr/i.test(navigator.language)) return;
+  ev.preventDefault();
+  if (document.execCommand('insertText', false, '.')) virgule.add(ev.target);
+}, true);
+document.addEventListener('input', (ev) => { if (virgule.has(ev.target) && /^\d{1,3}\.\d{3}$/.test(ev.target.value)) { virgule.delete(ev.target); ev.target.value = ev.target.value.replace('.', ''); } }, true);
 
 // ---------- Pages : pour qui, et avec quoi ----------
 const PAGES = {
@@ -254,7 +264,7 @@ async function demarrerEnLigne() {
 async function ouvrirApplication(compagnie, profil, charger) {
   ouvrirDonnees(base, compagnie, profil);
   brancherAdresses(base.chercherAdresse);
-  const outils = { base, compagnie, profil: S.profil, aller, adresse, ouvrir, noterVente, noterEnvoi, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
+  const outils = { base, compagnie, profil: S.profil, aller, adresse, ouvrir, noterVente, annulerVente, noterEnvoi, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
     creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, demanderDepot: depot.demanderDepot, depotAttendu: depot.depotAttendu, etatDemande: depot.etatDemande, signerSurPlace: depot.signerSurPlace, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
   habiller(); dessinerMenus(); dessinerCompte();
   demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils); depot.demarrer(outils); importer.demarrer({ ...outils, voirClients: (anciens) => { voirClients(anciens); return aller('tab-pipeline'); } });

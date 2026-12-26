@@ -6,6 +6,7 @@ import { comptes } from './factures.js';
 import { aVerifier } from './virements.js';
 import { aRelancer, ilYA, questionOuverte, suivisDe } from './envois.js';
 import { refusQb } from './quickbooks.js';
+import { aVerifierHeures } from './heures.js';
 
 const s = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 export function alertes(maintenant = new Date()) {
@@ -31,6 +32,7 @@ export function alertes(maintenant = new Date()) {
   }
   if (avecProduction()) for (const x of S.leads) if (x.etape === 'service' && !ancienClient(x) && ecartJours(jourVente(x), auj) <= 14 && !S.chantiers.some((c) => c.lead_id === x.id) && !S.soumissions.some((y) => y.lead_id === x.id && ['acceptee', 'vendue'].includes(y.statut))) ajouter(74, 'casque', `${x.entreprise} : gagné`, 'Planifiez son chantier', ['gagne', x.id]);
   if (!avecProduction()) return l.sort((a, b) => b.poids - a.poids);
+  for (const h of S.heures.filter(aVerifierHeures)) ajouter(84, 'horloge', `Heures à vérifier : ${employeDe(h.employe_id)?.nom || ''}`, `Arrêt oublié le ${dateCourte(ymd(new Date(h.debut)))} : 8 h inscrites`, ['p-heures']);
   for (const h of S.heures) if (!h.fin && heuresDe(h, +maintenant) > 14) ajouter(85, 'horloge', `Pointage oublié : ${employeDe(h.employe_id)?.nom || ''}`, `Ouvert depuis le ${dateCourte(ymd(new Date(h.debut)))}`, ['p-heures']);
   const heure = maintenant.getHours() + maintenant.getMinutes() / 60;
   for (const a of S.affectations.filter((x) => travaille(x, auj) && x.equipe_id)) {

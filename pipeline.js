@@ -1,7 +1,7 @@
 // Pipeline : repris du portail Korpo (js/56-pipeline.js), un par entreprise cliente.
 // Valeur par colonne, prochaine activité sur chaque carte, barre d'étapes dans la
 // fiche, « Perdu » avec sa raison. Les données passent toutes par base.js.
-import { argent, argentCents, totauxSoumission, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead, ancienClient } from './calcul.js';
+import { argent, argentCents, totauxSoumission, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead, annulerVente as sansVente, ancienClient } from './calcul.js';
 import { $, e, choix, champAdresse, dire as toast, essayer, ico, tel as chiffres } from './outils.js';
 import { S, relire, fichiers, avecProduction } from './donnees.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, traces, zoneEnvoi } from './envois.js';
@@ -798,11 +798,16 @@ export async function ouvrirLead(id) { await renderPipeline(); if (leads.some((l
 export const fermerLead = () => { ouvert = null; };
 export const voirClients = (anciens) => { ouvert = null; vue = anciens ? 'anciens' : 'cours'; $('pipe-recherche').value = ''; };
 // Une soumission vendue : le lead devient client, avec le montant de la soumission
-export async function noterVente(id, montant, texte) {
+export async function noterVente(id, montant, texte, ref = '') {
   if (!leads.some((l) => l.id === id)) await lire();
   const l = leads.find((x) => x.id === id);
   if (!l) return false;
-  return enregistrer(id, venteLead(l, montant, texte, profil.nom, nomEtape('service')));
+  return enregistrer(id, venteLead(l, montant, texte, profil.nom, nomEtape('service'), undefined, ref));
+}
+export async function annulerVente(id, ref, texte) {
+  if (!leads.some((l) => l.id === id)) await lire();
+  const l = leads.find((x) => x.id === id), champs = l && sansVente(l, ref, texte, profil.nom);
+  return champs ? enregistrer(id, champs) : false;
 }
 // Une soumission est partie : la carte avance à « Soumission », et une relance est prévue si rien d'autre ne l'est
 export async function noterEnvoi(id) {

@@ -21,7 +21,9 @@ export const METIERS = {
 };
 // Les types d'employés proposés : ceux des services choisis d'abord, puis ceux de toutes les entreprises
 const OUVRIERS = { general: 'Charpentier-menuisier', toiture: 'Couvreur', excavation: 'Opérateur', pavage: 'Paveur', portes: 'Installateur', paysagement: 'Paysagiste', peinture: 'Peintre', electricite: 'Électricien', plomberie: 'Plombier' };
-export const CHEF = 'Chef d’équipe', BUREAU = 'Bureau et ventes';
+import { BUREAU } from './calcul.js';
+export { BUREAU };
+export const CHEF = 'Chef d’équipe';
 export function typesEmploye(services = [], deja = []) {
   const siens = services.map((s) => OUVRIERS[/^s_([a-z]+)_\d+$/.exec(s.cle)?.[1]]).filter(Boolean);
   return [...new Set([...(siens.length ? siens : ['Ouvrier spécialisé']), 'Manœuvre', 'Apprenti', CHEF, BUREAU, ...deja.filter(Boolean)])];

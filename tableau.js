@@ -1,5 +1,5 @@
 // Tableau de bord sur mesure : chaque personne choisit ses cartes et leur ordre.
-import { ymd, plusJours, ecartJours, midi, argent, pourcent, nombre, somme, heuresTexte, heuresDe, bilanVentes, premierContact, chance, jourVente, totauxSoumission, dateCourte, sousCible, semaineDe, ferme, travaille, ancienClient } from './calcul.js';
+import { ymd, plusJours, ecartJours, midi, argent, pourcent, nombre, somme, heuresTexte, heuresDe, bilanVentes, premierContact, chance, ventesDe, totauxSoumission, dateCourte, sousCible, semaineDe, ferme, travaille } from './calcul.js';
 import { $, e, ico, essayer, dire, peindre, vide, barre } from './outils.js';
 import { S, avecProduction, preferences, leadDe, chantierDe, employeDe, equipeDe, nomChantier, bilan, presents, enCours, equipesMaison } from './donnees.js';
 import { etapesPipeline, aFaireLead } from './pipeline.js';
@@ -26,11 +26,12 @@ const PERIODES = {
 };
 export function bornes(cle = periode, auj = ymd()) {
   const [nom, mois, debut, avant] = PERIODES[cle], de = debut(auj), avantDe = premier(de, -mois);
-  return { nom, de, a: auj, avantDe, avantA: plusJours(avantDe, ecartJours(de, auj)), mois: cle === 'annee' ? midi(auj).getMonth() + 1 : cle === 'trimestre' ? (midi(auj).getMonth() % 3) + 1 : mois, avant, fin: plusJours(premier(auj, cle === 'mois' || cle === 'douze' ? 1 : cle === 'trimestre' ? 3 - (midi(auj).getMonth() % 3) : 12 - midi(auj).getMonth()), -1) };
+  return { nom, de, a: auj, avantDe, avantA: [plusJours(avantDe, ecartJours(de, auj)), plusJours(de, -1)].sort()[0], mois: cle === 'annee' ? midi(auj).getMonth() + 1 : cle === 'trimestre' ? (midi(auj).getMonth() % 3) + 1 : mois, avant, fin: plusJours(premier(auj, cle === 'mois' || cle === 'douze' ? 1 : cle === 'trimestre' ? 3 - (midi(auj).getMonth() % 3) : 12 - midi(auj).getMonth()), -1) };
 }
 // Toutes les ventes : les leads devenus clients, et les soumissions vendues sans lead
 export function ventes() {
-  return [...S.leads.filter((l) => l.etape === 'service' && !ancienClient(l)).map((l) => ({ nom: l.entreprise, vers: `lead|${l.id}`, jour: jourVente(l), montant: nombre(l.valeur), mensuel: nombre(l.mensuel), source: l.source || 'Sans source', services: l.services_vendus?.length ? l.services_vendus : l.services || [], vendeur: l.responsable || 'Sans responsable' })),
+  // Un client qui achète deux fois fait deux ventes, chacune à sa date ; son contrat mensuel ne compte qu'une fois
+  return [...S.leads.flatMap((l) => ventesDe(l).map((v, i, t) => [l, v, i === t.length - 1])).map(([l, v, derniere]) => ({ nom: l.entreprise, vers: `lead|${l.id}`, jour: v.jour, montant: v.montant, mensuel: derniere ? nombre(l.mensuel) : 0, source: l.source || 'Sans source', services: l.services_vendus?.length ? l.services_vendus : l.services || [], vendeur: l.responsable || 'Sans responsable' })),
     ...S.soumissions.filter((x) => decidee(x) && !leadDe(x.lead_id)).map((x) => ({ nom: x.client?.nom || 'Sans nom', vers: `soumission|${x.id}`, jour: ymd(new Date(x.vendue_le || x.acceptee_le || x.cree_le)), montant: totauxSoumission(x).net, mensuel: 0, source: 'Sans source', services: [], vendeur: 'Sans responsable' }))];
 }
 const entre = (liste, de, a) => liste.filter((v) => v.jour >= de && v.jour <= a);
@@ -56,7 +57,7 @@ const CARTES = {
   }],
   performance: ['Performance de vente', false, false, (b) => {
     const x = bilanVentes(S.leads, b.de, b.a), y = bilanVentes(S.leads, b.avantDe, b.avantA), pc = premierContact(x.recus), pcAvant = premierContact(y.recus), delai = (h) => (h === null ? '—' : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${Math.round(h)} h` : s(Math.round(h / 24), 'jour')), case1 = (nom, valeur, note, fl) => `<div><small>${nom}</small><b>${valeur}${fl}</b><span class="ecart">${note}</span></div>`;
-    return `<div class="quatre">${case1('Clients gagnés', pourcent(x.taux), `${x.gagnes.length} sur ${x.gagnes.length + x.perdus.length} réponses`, ecart(x.taux, y.taux, { points: true }))}${case1('Vente moyenne', x.moyenne === null ? '—' : argent(x.moyenne), 'par client', ecart(x.moyenne, y.moyenne))}${case1('Délai de vente', x.cycle === null ? '—' : s(Math.round(x.cycle), 'jour'), 'de la demande au oui', ecart(x.cycle, y.cycle, { inverse: true }))}${case1('Nouveaux clients potentiels', String(x.recus.length), b.nom.toLowerCase(), ecart(x.recus.length, y.recus.length))}${case1('Premier contact', delai(pc), 'après la demande', ecart(pc, pcAvant, { inverse: true }))}</div><p class="aide">Flèches : contre ${b.avant}.</p>`;
+    return `<div class="quatre">${case1('Clients gagnés', pourcent(x.taux), `${x.gagnes.length} sur ${x.gagnes.length + x.perdus.length} réponses`, ecart(x.taux, y.taux, { points: true }))}${case1('Vente moyenne', x.moyenne === null ? '—' : argent(x.moyenne), 'par vente', ecart(x.moyenne, y.moyenne))}${case1('Délai de vente', x.cycle === null ? '—' : s(Math.round(x.cycle), 'jour'), 'de la demande au oui', ecart(x.cycle, y.cycle, { inverse: true }))}${case1('Nouveaux clients potentiels', String(x.recus.length), b.nom.toLowerCase(), ecart(x.recus.length, y.recus.length))}${case1('Premier contact', delai(pc), 'après la demande', ecart(pc, pcAvant, { inverse: true }))}</div><p class="aide">Flèches : contre ${b.avant}.</p>`;
   }],
   entonnoir: ['De la demande à la vente', false, false, (b) => {
     const recus = bilanVentes(S.leads, b.de, b.a).recus, passe = (l, etapes) => etapes.includes(l.etape) || (l.historique || []).some((h) => etapes.includes(h.etape)), contacte = recus.filter((l) => l.etape !== 'nouveau' && !(l.etape === 'perdu' && !(l.historique || []).some((h) => ['appel', 'courriel', 'texto'].includes(h.type))) || (l.historique || []).some((h) => ['appel', 'courriel', 'texto'].includes(h.type)));

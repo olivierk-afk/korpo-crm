@@ -2,7 +2,7 @@
 // Le CRM ne touche ni au compte bancaire ni à l'argent. Il inscrit seul un paiement seulement si l'avis est authentique, déposé,
 // et que le numéro et le montant sont exacts. Dans tous les autres cas, il propose et une personne confirme.
 // Réception des courriels : https://resend.com/docs/dashboard/receiving/introduction
-import { nombre, cent, somme, plusJours, argentCents, etatFacture, totauxSoumission, lignesFinales } from '../../../calcul.js';
+import { nombre, cent, somme, plusJours, argentCents, etatFacture, totauxSoumission, lignesFinales, ajusterDeductions } from '../../../calcul.js';
 import { abonne, garderBranchement, membreDe, pareil, patron, signer } from './commun.js';
 import { INTERAC, lireAvis, lireCodeGmail, nombresDe } from './avis.js';
 import { synchroniser } from './quickbooks.js';
@@ -21,7 +21,8 @@ export async function preparerFinale(x, c, chantier_id) {
   const paiements = factures.length ? await db.tous('paiements', { facture_id: factures.map((f) => f.id) }) : [], deja = factures.find((f) => f.type === 'finale' && f.statut === 'brouillon');
   const lignes = lignesFinales({ contrat: nombre(b?.contrat), soumission: s, extras, factures: factures.filter((f) => f.id !== deja?.id), payee: (f) => etatFacture(f, paiements, x.auj).etat === 'payee' });
   if (cent(somme(lignes, 'montant')) < 0.01) return null;
-  if (deja) return db.maj('factures', deja.id, { lignes }, { statut: 'brouillon' });
+  // Travaux finis : la facture a pu être corrigée à la main, seules les déductions changent
+  if (deja) return db.maj('factures', deja.id, { lignes: ch.statut === 'termine' && deja.le >= (ch.fin_reelle || '') ? ajusterDeductions(deja.lignes || [], lignes) : lignes }, { statut: 'brouillon' });
   for (let k = 0; ; k += 1) {
     const numero = Math.max(3000, ...(await db.tous('factures', { compagnie_id: c.id })).map((f) => Number(f.numero) || 0)) + 1;
     try { return await db.inserer('factures', { compagnie_id: c.id, chantier_id, numero, type: 'finale', client: { ...ch.client, adresse: ch.adresse }, lignes, retenue_pct: nombre(b?.retenue), le: x.auj, echeance: plusJours(x.auj, nombre(r?.delai_paiement ?? 30)), note: '', statut: 'brouillon' }); } catch (err) { if (err?.code !== '23505' || k > 2) throw err; }

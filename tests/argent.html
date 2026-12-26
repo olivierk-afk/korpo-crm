@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Argent : cas réels du CRM</title><style>body{font:14px system-ui;margin:12px}</style></head><body><pre id="resume">…</pre>
+<script type="module">
+// Des cas de chantier calculés à la main, là où une erreur coûterait cher. Complète tests/calcul.html.
+import * as c from '../calcul.js';
+import { BUREAU } from '../metiers.js';
+const r = [], dit = (ok, quoi, recu, attendu) => r.push(ok ? `✓ ${quoi}` : `✗ ${quoi} : reçu ${JSON.stringify(recu)}, attendu ${JSON.stringify(attendu)}`);
+const egal = (recu, attendu, quoi) => dit(JSON.stringify(recu) === JSON.stringify(attendu), quoi, recu, attendu);
+const essai = (quoi, f) => { try { f(); } catch (x) { r.push(`✗ ${quoi} : ${x.message}`); } };
+const h = (jour, de, a, plus = {}) => ({ employe_id: 'e1', debut: `${jour}T${de}:00`, fin: a ? `${jour}T${a}:00` : null, pause: 0, majoration: 1, ...plus });
+const taux = [{ employe_id: 'e1', depuis: '2026-01-01', taux: 40, charges: 25 }]; // 50 $ l'heure
+
+// ---------- Taxes : recalculées en cents entiers, sans virgule flottante ----------
+essai('taxes', () => {
+  let faux = 0, premier = null;
+  for (let n = 1; n <= 3000000; n += 37) { const t = c.taxes(n / 100), tps = Math.floor((n * 5 + 50) / 100), tvq = Math.floor((n * 9975 + 50000) / 100000); if (Math.round(t.tps * 100) !== tps || Math.round(t.tvq * 100) !== tvq || Math.round(t.total * 100) !== n + tps + tvq) { faux += 1; premier ??= n / 100; } }
+  egal([faux, premier], [0, null], 'TPS et TVQ justes au cent près, de 0,01 $ à 30 000 $');
+  egal([c.cent(1.005), c.cent(-1.005), c.cent(8.575), c.cent(-20.125)], [1.01, -1.01, 8.58, -20.13], 'arrondi au cent, montants négatifs compris');
+});
+// ---------- Soumission : le sous-total est la somme des lignes que le client voit ----------
+essai('lignes', () => {
+  // 3 lignes de 33,335 $ : le client voit 33,34 trois fois, donc 100,02 $
+  const s = { lignes: [1, 2, 3].map(() => ({ nom: 'A', quantite: 1, prix: 33.335 })) };
+  egal(c.totauxSoumission(s).sous, 100.02, 'sous-total = somme des lignes affichées');
+  egal(c.lignesFinales({ contrat: 100.01, soumission: s }).map((l) => l.montant), [33.33, 33.34, 33.34], 'une vente d’avant, à un cent près, garde ses lignes et son prix');
+});
+// ---------- Un chantier fini sans dépenses inscrites ----------
+// Contrat 20 000 ; prévu : 6 000 matériaux, 2 000 sous-traitance, 80 h à 50 $ = 4 000
+const budget = { contrat: 20000, heures: 80, main_oeuvre: 4000, materiaux: 6000, sous_traitance: 2000 };
+essai('fini', () => {
+  const x = c.rentabilite({ chantier: { statut: 'termine' }, budget, taux });
+  egal([x.couts.projete, x.marge.projetee], [12000, 8000], 'terminé, rien d’inscrit : 8 000 $ de marge, pas 20 000 $');
+  dit(x.alertes.filter((a) => /inscrit/.test(a[1])).length >= 1, 'et le CRM dit ce qui n’a pas été inscrit', x.alertes, 'une alerte');
+  const y = c.rentabilite({ chantier: { statut: 'termine' }, budget, taux, depenses: [{ categorie: 'materiaux', montant: 5500 }, { categorie: 'sous_traitance', montant: 2100 }], heures: [h('2026-05-04', '07:00', '15:00')] });
+  egal([y.projete.materiaux, y.projete.sous_traitance, y.projete.main_oeuvre], [5500, 2100, 400], 'terminé, coûts inscrits : seuls les vrais comptent');
+});
+// ---------- Des heures sans taux horaire ----------
+essai('sans taux', () => {
+  // 8 h connues à 50 $ et 8 h d'un employé sans taux : estimées à 50 $
+  const x = c.rentabilite({ chantier: { statut: 'termine' }, budget: { contrat: 5000 }, taux, heures: [h('2026-05-04', '07:00', '15:00'), h('2026-05-04', '07:00', '15:00', { employe_id: 'inconnu' })] });
+  egal([x.reel.main_oeuvre, x.sansTaux], [800, 8], '8 h sans taux estimées à 400 $, jamais à 0 $');
+});
+// ---------- Un pointage oublié ----------
+essai('oublié', () => {
+  const x = c.heuresDe(h('2026-05-04', '07:00', null), +new Date('2026-05-07T07:00:00'));
+  dit(x <= 16, 'pointage oublié pendant 3 jours : au plus 16 h, pas 72 h (3 600 $)', x, '16 au plus');
+});
+// ---------- Le bureau n'est pas sur le chantier ----------
+essai('bureau', () => {
+  const gens = [{ id: 'a', actif: true, metier: 'Couvreur' }, { id: 'b', actif: true, metier: BUREAU }], t = [{ employe_id: 'a', depuis: '2026-01-01', taux: 30, charges: 0 }, { employe_id: 'b', depuis: '2026-01-01', taux: 60, charges: 0 }];
+  egal([c.tauxMoyen(gens, t), c.tauxMoyen(gens.slice(1), t)], [30, 60], 'taux moyen sans le personnel de bureau');
+  // 3 employés à 20, 20 et 21 $ : moyenne 20,3333 ; 1 000 h = 20 333,33 $
+  const g3 = ['x', 'y', 'z'].map((id) => ({ id, equipe_id: 'Q', actif: true })), t3 = [20, 20, 21].map((n, i) => ({ employe_id: 'xyz'[i], depuis: '2026-01-01', taux: n, charges: 0 }));
+  const p = c.coutantPrevu({ equipe_id: 'Q', jours: 40 }, [], g3, t3);
+  egal([p.heures, p.main_oeuvre], [960, 19520], 'grande équipe : le taux moyen n’est pas arrondi avant de multiplier');
+});
+// ---------- Prix pour une marge, commission comprise ----------
+essai('commission', () => {
+  // Coût 6 000, cible 40 %, commission 5 % : 6 000 ÷ 0,55 = 10 909,09 ; reste 10 909,09 − 6 000 − 545,45 = 4 363,64 = 40 %
+  egal(c.prixPourMarge(6000, 40, 5), 10909.09, 'prix pour 40 % de marge après 5 % de commission');
+  const b = c.rentabilite({ chantier: { statut: 'planifie' }, budget: { contrat: 10909.09, materiaux: 6000, commission: 5 }, taux: [] });
+  egal(Math.round(b.pct * 100) / 100, 40, 'et le chantier affiche bien 40 %');
+  egal(c.prixPourMarge(100, 97, 5), 0, 'marge et commission impossibles : aucun prix');
+});
+// ---------- Deux ventes au même client ----------
+essai('ventes', () => {
+  const l0 = { etape: 'formation', etape_depuis: '2026-03-01T12:00:00', cree_le: '2026-02-20T12:00:00', valeur: 10000, historique: [], services: [] };
+  const l1 = { ...l0, ...c.venteLead(l0, 12000, 'Soumission 1', 'A', 'Gagné', '2026-03-10T12:00:00', 's1') };
+  const l2 = { ...l1, ...c.venteLead(l1, 3000, 'Soumission 2', 'A', 'Gagné', '2026-12-05T12:00:00', 's2') };
+  const mois = (l, m) => c.bilanVentes([l], `2026-${m}-01`, `2026-${m}-31`).montant;
+  egal([l1.valeur, mois(l1, '03')], [12000, 12000], 'première vente : 12 000 $ en mars');
+  egal([l2.valeur, mois(l2, '03'), mois(l2, '12')], [15000, 12000, 3000], 'deuxième vente : 12 000 $ en mars et 3 000 $ en décembre');
+  const l3 = { ...l2, ...c.venteLead(l2, 3500, 'Soumission 2 refaite', 'A', 'Gagné', '2026-12-08T12:00:00', 's2') };
+  egal([l3.valeur, mois(l3, '12')], [15500, 3500], 'la même soumission revendue ne compte qu’une fois');
+  const g = { ...l0, etape: 'service', etape_depuis: '2026-05-02T12:00:00', historique: [{ etape: 'service', le: '2026-05-02T12:00:00' }] }, g1 = { ...g, ...c.venteLead(g, 10500, 'Soumission', 'A', 'Gagné', '2026-05-03T12:00:00', 's9') };
+  egal([mois(g, '05'), g1.valeur, mois(g1, '05')], [10000, 10500, 10500], 'gagné à la main puis soumission signée : une seule vente, au bon prix');
+  const g2 = { ...g1, valeur: 11000 };
+  egal(mois(g2, '05'), 11000, 'montant corrigé à la main : la vente suit');
+  const a = { ...l1, ...c.annulerVente(l1, 's1', 'Remise en préparation', 'A', '2026-03-11T12:00:00') };
+  egal([a.valeur, mois(a, '03')], [0, 0], 'soumission remise en préparation : la vente ne compte plus');
+});
+// ---------- Facturé en trop ----------
+essai('trop', () => {
+  const f = [{ id: 'f', type: 'progressive', statut: 'envoyee', lignes: [{ montant: 10000 }] }];
+  egal((({ reste, trop }) => [reste, trop])(c.facturation(8000, f, [])), [0, 2000], 'facturé 10 000 $ sur 8 000 $ : 2 000 $ de trop, signalés');
+});
+// ---------- Une chaîne complète, au cent près ----------
+essai('chaîne', () => {
+  // 1 000 cas : dépôt taxes comprises + facture finale = total signé, à 3 cents près
+  let pire = 0;
+  for (let i = 0; i < 1000; i += 1) {
+    const s = { statut: 'vendue', depot_pct: 5 + (i % 46), rabais: i % 3 ? 0 : 125.55, lignes: [{ nom: 'A', quantite: 1 + (i % 7), prix: 311.17 + i * 1.37 }, { nom: 'B', quantite: 10.5, prix: 9.95 + i / 100 }] }, t = c.totauxSoumission(s);
+    const depot = { id: 'd', numero: 1, type: 'depot', statut: 'envoyee', lignes: [{ montant: c.netDe(t.depot) }] }, fin = c.totauxFacture({ lignes: c.lignesFinales({ contrat: t.net, soumission: s, factures: [depot] }) });
+    pire = Math.max(pire, Math.abs(c.cent(c.totauxFacture(depot).total + fin.total - t.total)));
+  }
+  dit(pire <= 0.03, `dépôt + facture finale = total signé, sur 1 000 soumissions (écart maximal ${pire} $)`, pire, 0.03);
+});
+document.getElementById('resume').textContent = (r.every((t) => t[0] === '✓') ? `✓ Tout passe (${r.length})\n` : `✗ ${r.filter((t) => t[0] === '✗').length} échecs sur ${r.length}\n`) + r.join('\n');
+</script></body></html>
