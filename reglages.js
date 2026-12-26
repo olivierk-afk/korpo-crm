@@ -6,7 +6,7 @@ import { servicesValides } from './pipeline.js';
 import { METIERS, departMetier } from './metiers.js';
 import { compteNeuf, noterEtape, pretePourVendre } from './depart.js';
 import { servicesHtml, abonnementCarte, lireServices, demarrerServices } from './services.js';
-export { finirMeta } from './services.js';
+export { finirGmail, finirMeta } from './services.js';
 export { finirQb } from './quickbooks.js';
 
 export const tables = ['reglages'], fixe = true; // jamais redessiné tout seul : la saisie resterait en plan

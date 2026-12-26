@@ -49,14 +49,14 @@ export function envoyer(genre, id, type = 'envoi') {
   const propose = courrielPropose(genre, type, d, { nom: client.nom, moi: S.profil.nom, compagnie: S.compagnie.nom, ...g.faits(d) });
   return formulaire({
     titre: { envoi: `Envoyer : ${g.titre(d)}`, relance: 'Relancer le client', reponse: 'Répondre au client' }[type], bouton: 'Envoyer le courriel',
-    aide: question ? `« ${question.texte} »` : type === 'envoi' ? 'Un bouton vers le document est ajouté au courriel. Vous verrez ici quand le client l’ouvre, le lit et répond.' : '',
+    aide: question ? `« ${question.texte} »` : `${type === 'envoi' ? 'Un bouton vers le document est ajouté au courriel. Vous verrez ici quand le client l’ouvre, le lit et répond.' : ''}${S.branchements?.gmail?.actif ? ` Part de ${S.branchements.gmail.adresse}.` : ''}`.trim(),
     champs: [{ nom: 'courriel', titre: 'Courriel du client', type: 'email', requis: true, max: 160, valeur: dernier || client.courriel }, { nom: 'objet', titre: 'Objet', requis: true, max: 150, valeur: propose.objet }, { nom: 'message', titre: 'Message', type: 'texte', lignes: 10, max: 3000, requis: true, valeur: propose.message }],
     envoyer: async (v) => {
       if (type === 'reponse' && v.message.replace(/\s+/g, ' ').trim() === propose.message.replace(/\s+/g, ' ').trim()) { dire('Écrivez votre réponse avant d’envoyer.', 'error'); return false; }
       if (neuf && v.courriel !== client.courriel) await g.garderClient(d, { ...client, courriel: v.courriel });
       const r = await outils.base.appelClient({ action: 'envoyer', genre, id, ...v, reponse: type === 'reponse' });
       if (!r.ok) { dire(r.erreur, 'error'); return false; }
-      dire(`Courriel envoyé à ${v.courriel}.`);
+      if (r.perdu) { S.branchements.gmail.actif = false; dire('Courriel envoyé, mais de l’adresse du CRM. Reconnectez votre Gmail dans Réglages, Options.', 'error'); } else dire(`Courriel envoyé à ${v.courriel}.`);
       await apres(genre, id);
     },
     autre: question ? ['J’ai déjà répondu autrement', async () => { await garder('suivis', { genre, cible: id, type: 'repondu', texte: '', par: S.profil.nom, le: new Date().toISOString() }); outils.rafraichir(); }]

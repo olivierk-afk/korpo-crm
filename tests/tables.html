@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <html lang="fr"><head><meta charset="utf-8"><title>Tables et accès du CRM</title><style>body{font:14px system-ui;margin:16px}pre{white-space:pre-wrap}</style></head><body><h1>Tables et accès du CRM</h1>
-<p>Choisissez les huit fichiers SQL du dossier <code>korpo-ventes/supabase/sql</code>. Tout se passe dans une base PostgreSQL temporaire de ce navigateur : la vraie base n’est jamais appelée.</p>
+<p>Choisissez les dix fichiers SQL du dossier <code>korpo-ventes/supabase/sql</code>. Tout se passe dans une base PostgreSQL temporaire de ce navigateur : la vraie base n’est jamais appelée.</p>
 <input type="file" id="fichiers" multiple accept=".sql"><pre id="resume">En attente des fichiers…</pre>
 <script type="module">
 const resume = document.getElementById('resume'), r = [];
-document.getElementById('fichiers').onchange = async (ev) => { const f = [...ev.target.files]; const lire = async (nom) => f.find((x) => x.name.includes(nom)).text(); await essayer([await lire('crm_soumissions'), await lire('crm_pipeline'), await lire('crm_chantiers'), await lire('crm_services'), await lire('crm_depot_interac'), await lire('crm_forfaits'), await lire('crm_virements'), await lire('crm_consignes')]); };
+document.getElementById('fichiers').onchange = async (ev) => { const f = [...ev.target.files]; const lire = async (nom) => f.find((x) => x.name.includes(nom)).text(); await essayer([await lire('crm_soumissions'), await lire('crm_pipeline'), await lire('crm_chantiers'), await lire('crm_services'), await lire('crm_depot_interac'), await lire('crm_forfaits'), await lire('crm_virements'), await lire('crm_consignes'), await lire('crm_gmail'), await lire('crm_photos_acces')]); };
 window.essayer = essayer;
 export async function essayer(sql) {
   const { PGlite } = await import('https://cdn.jsdelivr.net/npm/@electric-sql/pglite@0.2.17/dist/index.js');
@@ -18,6 +18,7 @@ export async function essayer(sql) {
     create table storage.objects (id uuid default gen_random_uuid(), bucket_id text, name text, owner_id text default auth.uid()::text); alter table storage.objects enable row level security;
     create function storage.foldername(n text) returns text[] language sql immutable as $$ select (string_to_array(n, '/'))[1:array_length(string_to_array(n, '/'), 1) - 1] $$;
     grant usage on schema auth, storage, public to anon, authenticated, service_role; grant all on storage.objects to authenticated;
+    create function public.korpo_est_membre() returns boolean language sql stable as $$ select public.korpo_is_admin() $$; create policy equipe_seulement on storage.objects as restrictive for all to authenticated using ((select public.korpo_est_membre())) with check ((select public.korpo_est_membre()));
     alter default privileges in schema public grant all on tables to anon, authenticated, service_role;`);
   for (const [i, s] of sql.entries()) { try { await db.exec(s); r.push(`✓ fichier ${i + 1} appliqué`); } catch (e) { r.push(`✗ fichier ${i + 1} : ${e.message} ${e.position || ''} ${e.where || ''}`); return fin(); } }
   const QUI = { alex: ['alex@exemple.test', 1], bureau: ['bureau@exemple.test', 2], sam: ['sam@exemple.test', 3], karim: ['karim@exemple.test', 4], voisin: ['voisin@exemple.test', 5], korpo: ['korpo@exemple.test', 6] };
@@ -54,6 +55,7 @@ export async function essayer(sql) {
   await oui('bureau', `update crm_heures set approuve = true where id = '${u(40)}' returning id`, 'bureau : approuve'); await non('karim', `update crm_heures set note = 'x' where id = '${u(40)}' returning id`, 'heures approuvées : l’équipe n’y touche plus'); await non('karim', `delete from crm_heures where id = '${u(40)}' returning id`, 'heures approuvées : l’équipe ne les supprime pas');
   await oui('karim', `insert into crm_depenses(compagnie_id, chantier_id, categorie, montant, par) values (${plein}, '${u(20)}', 'materiaux', 50, 'karim@exemple.test') returning id`, 'équipe : inscrit une dépense'); await non('karim', `insert into crm_depenses(compagnie_id, chantier_id, categorie, montant, par) values (${plein}, '${u(20)}', 'materiaux', 50, 'alex@exemple.test') returning id`, 'équipe : pas au nom d’un autre'); await non('sam', 'select * from crm_depenses', 'équipe : ne voit pas les dépenses des autres'); await oui('bureau', 'select * from crm_depenses', 'bureau : voit toutes les dépenses');
   await oui('karim', `insert into crm_photos(compagnie_id, chantier_id, chemin) values (${plein}, '${u(20)}', '${A}/chantiers/x/1.jpg') returning id`, 'équipe : ajoute une photo'); await non('sam', 'delete from crm_photos returning id', 'équipe : ne supprime pas la photo d’un autre');
+  await non('karim', `insert into storage.objects(bucket_id, name) values ('preuves-ventes', '${A}/chantiers/x/1.jpg') returning id`, 'client du CRM : jamais les fichiers du portail');
   for (const d of ['chantiers', 'recus']) await oui('karim', `insert into storage.objects(bucket_id, name) values ('crm-photos', '${A}/${d}/x/1.jpg') returning id`, `équipe : téléverse dans ${d}`); await non('karim', `insert into storage.objects(bucket_id, name) values ('crm-photos', '${B}/chantiers/x/1.jpg')  returning id`, 'fichiers : pas chez une autre entreprise'); const fs = await comme('sam', 'select name from storage.objects'); r.push(`${fs.length === 1 && /chantiers/.test(fs[0].name) ? '✓' : '✗'} équipe : voit les photos, pas les reçus des autres`); await non('voisin', 'select name from storage.objects', 'fichiers : autre entreprise, rien'); await non('sam', 'delete from storage.objects returning id', 'fichiers : l’équipe ne retire pas ceux des autres');
 
   const S = (champs) => `update crm_soumissions set ${champs}, maj_le = now() where id = '${u(2)}' returning id`;
@@ -86,7 +88,9 @@ export async function essayer(sql) {
   // Services branchés, paiements en ligne et abonnement
   const C = (ch) => `update crm_compagnies set ${ch} where id = '${A}' returning id`;
   await oui('serveur', `insert into crm_branchements(compagnie_id, genre, cle, donnees) values ('${A}', 'meta', '99', '{"jeton":"secret"}') returning id`, 'serveur : branche un service');
-  for (const t of ['branchements', 'textos_refus', 'inscriptions']) for (const q of ['alex', 'anonyme']) await non(q, `select * from crm_${t}`, `crm_${t} fermé (${q})`);
+  await oui('serveur', `insert into crm_boites(compagnie_id, courriel, jeton) values ('${A}', 'bureau@exemple.test', 'x') returning id`, 'serveur : relie le Gmail d’un membre'); await non('serveur', `insert into crm_boites(compagnie_id, courriel) values ('${A}', 'inconnu@exemple.test') returning id`, 'pas de Gmail pour quelqu’un sans accès');
+  for (const t of ['boites', 'branchements', 'textos_refus', 'inscriptions']) for (const q of ['alex', 'anonyme']) await non(q, `select * from crm_${t}`, `crm_${t} fermé (${q})`);
+  await db.exec(`delete from crm_membres where compagnie_id = '${A}' and courriel = 'bureau@exemple.test'`); const bo = await comme('serveur', 'select * from crm_boites'); r.push(`${Array.isArray(bo) && !bo.length ? '✓' : '✗'} accès retiré : son Gmail est effacé`); await db.exec(`insert into crm_membres(compagnie_id, courriel, role) values ('${A}', 'bureau@exemple.test', 'membre')`);
   await non('serveur', `insert into crm_branchements(compagnie_id, genre, cle) values ('${B}', 'meta', '99') returning id`, 'une page ne sert qu’à une entreprise');
   for (const x of [`abonnement = 'actif'`, `essai_fin = '2099-01-01'`, `stripe_client = 'x'`, `forfait = 'petit'`]) await non('alex', C(x), `propriétaire : ne change pas ${x.split(' ')[0]}`);
   await non('bureau', `insert into crm_paiements(compagnie_id, facture_id, montant, reference) values ('${A}', '${u(30)}', 1, 'stripe:faux') returning id`, 'bureau : pas de faux paiement en ligne');

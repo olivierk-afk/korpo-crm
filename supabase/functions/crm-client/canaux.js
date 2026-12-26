@@ -6,6 +6,7 @@ import { echapper as e } from '../../../doc/texte.js';
 import { METIERS, departMetier } from '../../../metiers.js';
 import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement.js';
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
+import { ACTIONS_GMAIL, etatGmail } from './gmail.js';
 import { ACTIONS_LIGNE, envoyerTexto, etatLigne, ligneRecue, textoAuto } from './lignes.js';
 import { ACTIONS_QB, etatQuickBooks, synchroniser } from './quickbooks.js';
 import { ACTIONS_VIREMENTS, courrielRecu, etatVirements, preparerFinale } from './virements.js';
@@ -23,13 +24,14 @@ const pageMeta = async (x, b, p) => {
 export const ACTIONS = {
   ...ACTIONS_QB,
   ...ACTIONS_LIGNE,
+  ...ACTIONS_GMAIL,
   ...ACTIONS_VIREMENTS,
   ...ACTIONS_ABONNEMENT,
   branchements: async (x, corps) => {
     const { c } = await membreDe(x, corps.compagnie), l = await x.db.tous('branchements', { compagnie_id: c.id }), g = (genre) => l.find((y) => y.genre === genre), { deps } = x;
     return x.bien({
       stripe: { offert: Boolean(stripePour(x, c.id)), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
-      meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')),
+      meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')), gmail: await etatGmail(x, c),
       abonnement: await etatAbonnement(x, c)
     });
   },

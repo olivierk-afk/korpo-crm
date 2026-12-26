@@ -40,7 +40,9 @@ export async function envoyerTexto(x, c, tel, texte) {
 export async function textoAuto(x, c, genre, tel, nom) {
   const t = (await x.db.un('reglages', { compagnie_id: c.id }))?.textos || {};
   if (t[genre] !== true) return '';
-  const texte = garnir(t[`${genre}_texte`] || TEXTOS[genre], c, nom).slice(0, 480);
+  // Le nom de l'entreprise et le moyen d'arrêter restent toujours là, même si le texte a été réécrit
+  const ecrit = garnir(t[`${genre}_texte`] || TEXTOS[genre], c, nom), corps = ecrit.toLowerCase().includes(c.nom.toLowerCase()) ? ecrit : `${c.nom} : ${ecrit}`, fin = ' ARRET pour ne plus recevoir de textos.';
+  const texte = /\barr[eêÊ]t\b|\bstop\b/i.test(corps.slice(0, 480)) ? corps.slice(0, 480) : corps.slice(0, 480 - fin.length) + fin;
   try { await envoyerTexto(x, c, tel, texte); return texte; } catch (err) { console.warn(err.message); return ''; }
 }
 

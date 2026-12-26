@@ -20,10 +20,11 @@ const attendre = '<p class="aide">Lecture…</p>';
 export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Options</h2><p class="aide">Rien n’est obligatoire ici : le CRM fonctionne déjà. Touchez une option quand vous en avez besoin.</p><div>${etat ? contenu() : attendre}</div></section>`;
 export const abonnementCarte = () => `<section class="ui-card champs" id="abonnement-crm"><div>${etat ? abonnementHtml(etat.abonnement) : attendre}</div></section>`;
 function contenu() {
-  const { stripe, textos, meta, lead, quickbooks, virements } = etat, t = S.reglages.textos || {}, prod = avecProduction(), bientot = [];
+  const { stripe, textos, meta, lead, quickbooks, virements, gmail } = etat, t = S.reglages.textos || {}, prod = avecProduction(), bientot = [];
   const message = (cle, titre) => `<label class="case"><input type="checkbox" name="${cle}"${t[cle] ? ' checked' : ''}> ${titre}</label><label>Texte envoyé<textarea name="${cle}_texte" rows="3" maxlength="480">${e(t[`${cle}_texte`] || TEXTOS[cle])}</textarea></label>`;
   const siOffert = (offert, nom, html) => { if (offert) return html(); bientot.push(nom); return ''; };
   const liste = [
+    siOffert(gmail?.offert, 'l’envoi avec votre Gmail', () => gmailHtml(gmail)),
     prod && (demandeDepot() || virements?.offert) && interacHtml(virements),
     prod && siOffert(stripe.offert, 'le paiement des factures par carte', () => option('carte', 'Être payé par carte', 'Un bouton « Payer par carte » apparaît sur vos factures.', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', stripe.etat === 'actif' ? '<p class="aide">L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">Le paiement passe par Stripe, une entreprise spécialisée. L’argent va dans votre propre compte. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`, stripe.etat === 'incomplet')),
     ligneHtml(textos, message),
@@ -57,6 +58,19 @@ function changerForfait(rythme) {
     if (!r.ok) { dire(r.erreur, 'error'); return false; }
     dire(`Votre forfait est maintenant : ${forfaitDe(r.forfait).nom}.`); await lireServices(outils.zone);
   } });
+}
+// ---------- Mon Gmail : chacun relie le sien ----------
+function gmailHtml(g) {
+  const perdu = g.adresse && !g.actif;
+  return option('gmail', 'Envoyer avec mon Gmail', 'Vos clients reçoivent vos courriels de votre vraie adresse.', g.actif ? e(g.adresse) : perdu ? 'À reconnecter' : '', g.actif ? `<p class="aide">Vos soumissions, vos factures et vos courriels partent de <b>${e(g.adresse)}</b>. Vous les retrouvez dans les messages envoyés de votre Gmail, et les réponses arrivent dans votre boîte.</p><div class="kx-pipe-avenir">${b('gmail', 'Changer d’adresse', false, true)}${b('gmail-retirer', 'Déconnecter', false, true)}</div>`
+    : `<p class="aide">${perdu ? `Google a coupé la connexion avec <b>${e(g.adresse)}</b>, par exemple après un changement de mot de passe. En attendant, vos courriels partent de l’adresse du CRM.` : 'Choisissez votre compte Google, puis acceptez. Le CRM peut <b>envoyer</b> des courriels pour vous ; il ne peut pas lire votre boîte. Chaque personne du bureau connecte la sienne.'}</p><div class="kx-pipe-avenir">${b('gmail', perdu ? 'Reconnecter mon Gmail' : 'Connecter mon Gmail', true, true)}${perdu ? b('gmail-retirer', 'Ne plus utiliser Gmail', false, true) : ''}</div>`, Boolean(perdu));
+}
+export async function finirGmail(code, jeton) {
+  const r = await appeler({ action: 'gmail_finir', code: code || '', etat: jeton });
+  if (!r.ok) return dire(r.erreur, 'error');
+  S.branchements = { ...S.branchements, gmail: { offert: true, adresse: r.adresse, actif: true } };
+  if (etat) await lireServices(outils.zone);
+  dire(`Vos courriels partent maintenant de ${r.adresse}.`);
 }
 // ---------- Virements Interac ----------
 function interacHtml(v) {
@@ -141,6 +155,8 @@ const GESTES = {
   ligne: async () => { brancherLigne(); return null; },
   'ligne-retirer': async () => ((await confirmer('Débrancher votre ligne ?', 'Votre numéro continue de fonctionner. Les textos reçus et les appels manqués n’arriveront plus dans le CRM.', 'Débrancher')) ? appeler({ action: 'ligne_retirer' }) : null),
   ...GESTES_QB,
+  gmail: async () => { const r = await appeler({ action: 'gmail_relier' }); if (r.ok) partir(r.url); return r; },
+  'gmail-retirer': async () => ((await confirmer('Déconnecter votre Gmail ?', 'Vos courriels partiront de l’adresse du CRM, et les réponses arriveront encore dans votre boîte.', 'Déconnecter')) ? appeler({ action: 'gmail_retirer' }) : null),
   virements: async (zone) => {
     const champ = zone.querySelector('[data-interac] input');
     if (!S.reglages.interac_courriel) { dire('Inscrivez d’abord le courriel où vous recevez vos virements, puis enregistrez.', 'error'); champ?.focus(); return null; }

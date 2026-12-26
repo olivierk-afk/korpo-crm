@@ -9,6 +9,8 @@
 //   CRM_CHIFFRE (longue phrase au hasard, à ne plus changer) : suffit pour brancher les lignes téléphoniques des entreprises
 //   CRM_DEPOTS_DOMAINE (sous-domaine qui reçoit les avis de virement, par exemple depots.korposolutions.com), CRM_RESEND_SECRET (whsec_…),
 //   CRM_RESEND_LECTURE : clé Resend qui peut lire les courriels reçus, si RESEND_API_KEY ne le peut pas
+//   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, avec CRM_CHIFFRE : envoyer avec le Gmail de chacun
+//   GOOGLE_ESSAI_COMPAGNIES : avant l'accord de Google, les seules entreprises qui voient Gmail
 //   INTUIT_CLIENT_ID, INTUIT_CLIENT_SECRET, avec CRM_CHIFFRE · INTUIT_ESSAI=oui pour leur bac à sable
 // Les inscriptions sont ouvertes ; CRM_INSCRIPTIONS=non les ferme. CRM_CONDITIONS_URL remplace la page des conditions.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
@@ -111,6 +113,20 @@ const intuit = env("INTUIT_CLIENT_ID") && env("INTUIT_CLIENT_SECRET") && env("CR
   return lireIntuit(await fetch(u, { ...commun, headers: { Authorization: `Bearer ${plus.acces}`, Accept: "application/json", ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined }));
 });
 
+// Google : obtenir ou retirer un accès, et envoyer un courriel. Rien d'autre n'est demandé.
+async function lireGoogle(res: Response) {
+  const r = await res.json().catch(() => ({}));
+  if (res.ok) return r;
+  const f = r?.error, code = typeof f === "string" ? f : String(f?.errors?.[0]?.reason || f?.status || "");
+  throw Object.assign(new Error((typeof f === "object" && f?.message) || r?.error_description || `Google ${res.status}`), { statut: res.status, code });
+}
+const gmail = env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET") && env("CRM_CHIFFRE") && (async (quoi: string, corps: any, acces = "") => {
+  const commun = { method: "POST", signal: AbortSignal.timeout(20000) };
+  if (quoi === "envoyer") return lireGoogle(await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { ...commun, headers: { Authorization: `Bearer ${acces}`, "Content-Type": "application/json" }, body: JSON.stringify(corps) }));
+  const jeton = quoi === "jeton";
+  return lireGoogle(await fetch(`https://oauth2.googleapis.com/${jeton ? "token" : "revoke"}`, { ...commun, body: new URLSearchParams({ ...corps, ...(jeton ? { client_id: env("GOOGLE_CLIENT_ID"), client_secret: env("GOOGLE_CLIENT_SECRET") } : {}) }) }));
+});
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, serverKey(), { auth: { persistSession: false } });
@@ -147,11 +163,11 @@ Deno.serve(async (req: Request) => {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
-    stripe, telephonie, meta, intuit, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
+    stripe, telephonie, meta, intuit, gmail, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },
-    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase(), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID") },
+    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase(), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
     secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN"), resend: env("CRM_RESEND_SECRET") },
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim(), agent: req.headers.get("user-agent") || "",
   });

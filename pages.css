@@ -243,3 +243,4 @@ html body .option summary small { font-weight: 400; }
 /* Réglages au téléphone : les cinq onglets restent tous visibles */
 @media (max-width: 640px) { html body #p-reglages .tete .kx-segments { display: grid; grid-template-columns: repeat(6, 1fr); width: 100%; border-radius: 1.4rem; overflow: visible; } #p-reglages .tete .kx-segments > button { grid-column: span 2; } #p-reglages .tete .kx-segments > button:nth-child(n+4) { grid-column: span 3; } }
 html body .champs .forfaits { grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); } html body .champs .forfaits.rythme { grid-template-columns: 1fr 1fr; }
+html body .kx-pipe-page [data-courriel] .kx-pipe-avenir button.plein, html body [data-courriel] .kx-pipe-avenir button[data-gmail].plein { background: var(--or); color: var(--sur-or, #242426); border-color: transparent; font-weight: 700; }

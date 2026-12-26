@@ -1,0 +1,115 @@
+// Envoyer avec le Gmail de la personne. Le CRM demande seulement le droit d'envoyer : il ne peut pas lire la boîte.
+// Chaque membre du bureau relie sa propre adresse (table crm_boites, fermée à tous sauf au serveur).
+// https://developers.google.com/workspace/gmail/api/guides/sending
+import { abonne, membreDe, pareil } from './commun.js';
+
+const DROIT = 'https://www.googleapis.com/auth/gmail.send';
+const offert = (x, compagnie_id) => { const essai = x.deps.config?.gmail_essai; return Boolean(x.deps.gmail && x.deps.coffre && (!essai || essai.includes(String(compagnie_id)))); };
+const boiteDe = (x, compagnie_id, courriel) => x.db.un('boites', { compagnie_id, courriel });
+
+// ---------- Le message ----------
+const en64 = (t) => btoa(Array.from(new TextEncoder().encode(t), (o) => String.fromCharCode(o)).join(''));
+const lignes = (t) => en64(t).replace(/.{76}/g, '$&\r\n');
+// Un en-tête accentué se découpe en morceaux de 75 caractères au plus, sans couper une lettre en deux
+function entete(t) {
+  const propre = String(t || '').replace(/[\r\n\t\0]+/g, ' ').trim();
+  if (/^[\x20-\x7e]*$/.test(propre) && propre.length < 60 && !propre.includes('=?')) return propre;
+  const parts = [''];
+  for (const l of propre) { if (new TextEncoder().encode(parts.at(-1) + l).length > 42) parts.push(''); parts[parts.length - 1] += l; }
+  return parts.map((p) => `=?UTF-8?B?${en64(p)}?=`).join('\r\n ');
+}
+const nomEcrit = (n) => { const propre = String(n || '').replace(/["\\<>]/g, ''), c = entete(propre); return c.startsWith('=?') ? c : `"${c}"`; };
+export function ecrireMessage({ de, adresse, to, subject, texte, html }) {
+  const partie = (type, t) => `Content-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${lignes(t)}`, coupe = `crm_${crypto.randomUUID()}`;
+  const tete = [`From: ${nomEcrit(de)} <${adresse}>`, `To: ${to}`, `Subject: ${entete(subject)}`, 'MIME-Version: 1.0'].join('\r\n');
+  return html ? `${tete}\r\nContent-Type: multipart/alternative; boundary="${coupe}"\r\n\r\n--${coupe}\r\n${partie('text/plain', texte)}\r\n--${coupe}\r\n${partie('text/html', html)}\r\n--${coupe}--` : `${tete}\r\n${partie('text/plain', texte)}`;
+}
+const pourUrl = (t) => en64(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+// ---------- L'accès ----------
+class ARelier extends Error {}
+const bientot = (s) => new Date(Date.now() + Number(s || 3600) * 1000).toISOString();
+async function acces(x, b, neuf) {
+  const { gmail, coffre } = x.deps, garde = !neuf && b.acces && new Date(b.acces_fin) - Date.now() > 12e4 && (await coffre.ouvrir(b.acces).catch(() => ''));
+  if (garde) return garde;
+  const jeton = await coffre.ouvrir(b.jeton).catch(() => { throw new ARelier(); });
+  const r = await gmail('jeton', { grant_type: 'refresh_token', refresh_token: jeton }).catch((err) => { throw err.code === 'invalid_grant' ? new ARelier() : err; });
+  Object.assign(b, await x.db.maj('boites', b.id, { acces: await coffre.fermer(r.access_token), acces_fin: bientot(r.expires_in) }));
+  return r.access_token;
+}
+const droitPerdu = (err) => err.statut === 401 || (err.statut === 403 && /insufficient|permission|scope/i.test(`${err.code} ${err.message}`));
+
+// Rend « gmail » si c'est parti, « perdu » si la personne doit relier son compte de nouveau, « panne » sinon, et null si rien n'est relié
+export async function envoyerGmail(x, c, par, m) {
+  if (!par || !offert(x, c.id)) return null;
+  const b = await boiteDe(x, c.id, par);
+  if (!b?.actif) return null;
+  // Un accès retiré ou réduit à l'équipe de chantier n'envoie plus rien
+  const membre = await x.db.un('membres', { compagnie_id: c.id, courriel: par });
+  if (!membre || membre.role === 'equipe') return null;
+  const raw = pourUrl(ecrireMessage({ ...m, adresse: b.adresse }));
+  try {
+    try { await x.deps.gmail('envoyer', { raw }, await acces(x, b)); } catch (err) {
+      if (err.statut !== 401) throw err;
+      await x.deps.gmail('envoyer', { raw }, await acces(x, b, true));
+    }
+    return 'gmail';
+  } catch (err) {
+    console.error('Gmail', err.statut, err.code, err.message);
+    if (!(err instanceof ARelier) && !droitPerdu(err)) return 'panne';
+    await x.db.maj('boites', b.id, { actif: false, acces: '', acces_fin: null, jeton: '' });
+    return 'perdu';
+  }
+}
+export async function etatGmail(x, c) {
+  const b = offert(x, c.id) ? await boiteDe(x, c.id, x.membre) : null;
+  return { offert: offert(x, c.id), adresse: b?.adresse || '', actif: b?.actif === true };
+}
+
+export const ACTIONS_GMAIL = {
+  gmail_relier: async (x, corps) => {
+    const { c } = await membreDe(x, corps.compagnie), { db } = x;
+    x.exiger(offert(x, c.id), 'La connexion à Gmail n’est pas encore offerte.');
+    const etat = `gm-${x.hasard(24)}`, b = await boiteDe(x, c.id, x.membre), champs = { etat, etat_le: x.le };
+    if (b) await db.maj('boites', b.id, champs); else await db.inserer('boites', { compagnie_id: c.id, courriel: x.membre, adresse: '', jeton: '', acces: '', acces_fin: null, actif: false, ...champs });
+    return x.bien({ url: `https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: x.deps.config.gmail_app, response_type: 'code', scope: `openid email ${DROIT}`, redirect_uri: `${x.site}/`, access_type: 'offline', prompt: 'consent', login_hint: b?.adresse || x.membre, state: etat })}` });
+  },
+  gmail_finir: async (x, corps) => {
+    const { c } = await membreDe(x, corps.compagnie), { db, deps } = x, b = await boiteDe(x, c.id, x.membre);
+    x.exiger(offert(x, c.id) && b?.etat && pareil(corps.etat, b.etat) && x.maintenant - new Date(b.etat_le) < 36e5, 'Cette connexion est expirée. Recommencez.', 409);
+    await db.maj('boites', b.id, { etat: '', etat_le: null }); // une seule fois
+    x.exiger(corps.code, 'Gmail n’est pas connecté. Vous pouvez recommencer quand vous voulez.');
+    const r = await deps.gmail('jeton', { grant_type: 'authorization_code', code: String(corps.code), redirect_uri: `${x.site}/` }).catch((err) => { console.error('Gmail', err.statut, err.code); return null; });
+    x.exiger(r, 'Google n’a pas terminé la connexion. Recommencez.', 502);
+    x.exiger(String(r.scope || '').split(' ').includes(DROIT) && r.refresh_token, 'Il manque votre accord pour l’envoi. Recommencez et cochez la case « Envoyer des courriels en votre nom ».');
+    // Le jeton d'identité vient directement de Google, par une connexion chiffrée
+    let qui = {};
+    try { qui = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(r.id_token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (o) => o.charCodeAt(0)))); } catch { /* illisible */ }
+    const adresse = String(qui.email || '').toLowerCase();
+    x.exiger(x.courrielValide(adresse) && qui.email_verified !== false, 'Google n’a pas donné votre adresse. Recommencez.');
+    await db.maj('boites', b.id, { adresse, actif: true, jeton: await deps.coffre.fermer(r.refresh_token), acces: await deps.coffre.fermer(r.access_token), acces_fin: bientot(r.expires_in) });
+    return x.bien({ adresse });
+  },
+  gmail_retirer: async (x, corps) => {
+    const { c } = await membreDe(x, corps.compagnie), b = await boiteDe(x, c.id, x.membre);
+    if (!b) return x.bien();
+    if (b.jeton && x.deps.gmail && x.deps.coffre) await x.essayer(async () => x.deps.gmail('retirer', { token: await x.deps.coffre.ouvrir(b.jeton) }));
+    await x.db.retirer('boites', { id: b.id });
+    return x.bien();
+  },
+  // Un courriel à un client de la liste. Sans Gmail, le CRM ouvre la messagerie de la personne : rien ne part de l'adresse de Korpo.
+  courriel_lead: async (x, corps) => {
+    const l = await x.db.un('leads', { id: String(corps.lead || '') }), { c, m } = await membreDe(x, l?.compagnie_id), objet = x.ligne(corps.objet, 200), message = x.texte(corps.texte, 3000), to = String(l.courriel || '').trim().toLowerCase();
+    x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour envoyer des courriels.', 402);
+    x.exiger(!l.ne_pas_appeler, 'Cette personne a demandé de ne plus être contactée.');
+    x.exiger(x.courrielValide(to), 'Le courriel de ce client n’est pas valide.');
+    x.exiger(objet && message, 'Écrivez un objet et un message.');
+    x.exiger(!/\[[^\]]+\]/.test(`${objet} ${message}`), 'Remplissez les champs entre [crochets] avant d’envoyer.');
+    await x.limiter(`envoi:${c.id}`, 200, 24, 'Limite de 200 envois par jour atteinte. Réessayez demain.');
+    const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to, subject: objet, texte: message });
+    x.exiger(r === 'gmail', r === 'panne' ? 'Gmail n’a pas confirmé l’envoi. Regardez vos messages envoyés avant de réessayer.' : 'Votre Gmail n’est plus connecté. Reconnectez-le dans Réglages, Options.', 502);
+    const modele = x.ligne(corps.modele, 40);
+    await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: m.nom || m.courriel, type: 'courriel', texte: `${objet}\n${message}`, ...(modele ? { modele } : {}) }] }));
+    return x.bien();
+  }
+};

@@ -14,7 +14,7 @@ export function baseEssai(genre) {
   let n = 0, hasard = 7;
   const id = (p) => `${p}-${++n}`, alea = () => { hasard = (hasard * 16807) % 2147483647; return hasard / 2147483647; };
   const demo = ['toiture', 'equipe'].includes(genre), courriel = genre === 'equipe' ? 'samuel@exemple.test' : 'a@exemple.test';
-  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'autres'].map((t) => [t, []]));
+  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'boites', 'autres'].map((t) => [t, []]));
   let etapes = [], preferences = null;
   const mettre = (t, x) => { const l = { id: x.id || id(t), compagnie_id: 'c1', ...x }; T[t].push(l); return l; };
   const compagnie = { id: 'c1', nom: 'Toitures Essai', couleur: '#26364a', accent: '#f2b04a', adresse: '1, rue Fictive, Longueuil', telephone: '450 555-0100', courriel: 'info@exemple.test', rbq: '0000-0000-00', production: true };
@@ -182,6 +182,25 @@ export function baseEssai(genre) {
     if (panne?.apres) throw panne.apres; // passé là-bas, mais la réponse s'est perdue
     return copie(r);
   };
+  // Faux Google : un code sert une fois, un accès retiré le reste, et chaque courriel envoyé est relu comme par une vraie boîte
+  const google = etat.google = { n: 0, adresse: 'alex@gmail.test', droits: 'openid email https://www.googleapis.com/auth/gmail.send', retire: false, panne: null, envois: [], perimes: new Set() };
+  const refusG = (statut, code) => Object.assign(new Error(code), { statut, code }), un64 = (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '')), (o) => o.charCodeAt(0)));
+  const gmail = async (quoi, corps, acces) => {
+    etat.appels.push({ nom: 'gmail', quoi, corps: copie(corps) });
+    if (quoi === 'retirer') { google.retire = true; return {}; }
+    if (quoi === 'jeton') {
+      if (corps.grant_type === 'refresh_token' ? google.retire || corps.refresh_token !== 'gr' : corps.code !== 'bon') throw refusG(400, 'invalid_grant');
+      google.n += 1;
+      if (corps.code) google.retire = false;
+      return { access_token: `ga${google.n}`, expires_in: 3599, scope: google.droits, ...(corps.code ? { refresh_token: 'gr', id_token: `x.${btoa(JSON.stringify({ email: google.adresse, email_verified: true })).replace(/=+$/, '')}.y` } : {}) };
+    }
+    if (google.panne) throw google.panne;
+    if (google.retire || google.perimes.has(acces) || acces !== `ga${google.n}`) throw refusG(401, 'authError');
+    const brut = un64(corps.raw), [tete, ...reste] = brut.split('\r\n\r\n'), plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b) => un64(b)), champ = (n) => mot(new RegExp(`^${n}: (.*)$`, 'm').exec(plat)?.[1] || ''), corpsBrut = reste.join('\r\n\r\n'), coupe = /boundary="([^"]+)"/.exec(plat)?.[1];
+    const parts = coupe ? corpsBrut.split(`--${coupe}`).slice(1, -1).map((p) => un64(p.split('\r\n\r\n')[1])) : [un64(corpsBrut)];
+    google.envois.push({ brut, tete, de: champ('From'), a: champ('To'), objet: champ('Subject'), texte: parts[0], html: parts[1] || '' });
+    return { id: `m${google.envois.length}` };
+  };
   // Faux Twilio, JustCall et Zapier : refusent les mauvaises clés, retiennent ce qu'on y change
   const lignes = etat.lignes = { twilio: [{ sid: 'PN1', phone_number: '+14505550199', capabilities: { sms: true, voice: true }, sms_url: 'https://ancien.test/sms', voice_url: 'https://demo.twilio.com/welcome/voice/' }, { sid: 'PN2', phone_number: '+14505550198', capabilities: { sms: true, voice: true }, sms_url: '', voice_url: 'https://standard.test/appel' }, { sid: 'PN3', phone_number: '+14505550197', capabilities: { sms: false }, sms_url: '', voice_url: '' }], crochets: [], n: 0, panne: null };
   const refusLigne = (statut) => Object.assign(new Error(`refus ${statut}`), { statut }), telephonie = {
@@ -205,12 +224,12 @@ export function baseEssai(genre) {
   };
   const deps = () => ({ db, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: '0.0.0.0', agent: 'essai', cron: false, membre: null,
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
-    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, lireCourriel, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
-      config: { stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1' }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}) });
+    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, lireCourriel, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
+      config: { stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1', gmail_app: 'google_1', gmail_essai: etat.gmailEssai ?? null }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;
   // Les relances automatiques, à l'heure voulue
-  etat.relances = async (quand) => (await traiter({ action: 'relances' }, { db, courriel: poster, membre: null, cron: true, maintenant: () => new Date(quand), site: 'https://exemple.test' })).corps;
+  etat.relances = async (quand) => (await traiter({ action: 'relances' }, { db, courriel: poster, ...(etat.services ? { gmail, coffre: coffreEssai, config: {} } : {}), membre: null, cron: true, maintenant: () => new Date(quand), site: 'https://exemple.test' })).corps;
   const base = {
     session: async () => { if (etat.sansReseau) throw new Error('Failed to fetch'); return (etat.connecte ? { user: { email: courriel } } : null); }, connecter: async (_c, m) => { if (m !== 'essai') throw new Error('refus'); etat.connecte = true; }, deconnecter: async () => { etat.connecte = false; },
     motDePasseOublie: async () => { etat.oublie = true; }, changerMotDePasse: async () => {}, surRecuperation: () => {}, compagnies: async () => [copie(compagnie)], garderCompagnie: async (_id, c) => { ecrire('compagnies'); return copie((limites('compagnies', c), Object.assign(compagnie, c))); },
@@ -219,7 +238,7 @@ export function baseEssai(genre) {
     lire: async (t, _c, f = {}) => { permis(t); return copie(T[t].filter((x) => visible(t, x) && (!f.champ || String(x[f.champ]) >= f.depuis) && (!f.egal || x[f.egal[0]] === f.egal[1]))); },
     garder: async (t, x) => {
       permis(t); ecrire(t); limites(t, x);
-      if ((t === 'suivis' && x.type !== 'repondu') || ['quickbooks', 'virements'].includes(t)) throw refus('42501', 'refusé'); // les autres suivis viennent du serveur
+      if ((t === 'suivis' && x.type !== 'repondu') || ['quickbooks', 'virements', 'boites'].includes(t)) throw refus('42501', 'refusé'); // les autres suivis viennent du serveur
       if (x.id && T[t].some((y) => y.id === x.id)) { const l = T[t].find((y) => y.id === x.id); return copie(Object.assign(l, copie(x))); }
       if (x.numero && T[t].some((y) => y.numero === x.numero)) throw refus('23505', 'numéro pris');
       if (t === 'heures' && !x.fin && T.heures.some((h) => h.employe_id === x.employe_id && !h.fin)) throw refus('23505', 'déjà pointé');

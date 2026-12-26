@@ -4,6 +4,7 @@ import { nombre, cent, argentCents, taxes, totauxSoumission, totauxFacture, etat
 import { echapper as e } from '../../../doc/texte.js';
 import { soumissionHtml, extraHtml, styleDocument, decidee } from '../../../doc/documents.js';
 import { courrielPropose } from '../../../doc/messages.js';
+import { envoyerGmail } from './gmail.js';
 import { ACTIONS, abonne, payer, paiementOffert, recevoir, textoAuto } from './canaux.js';
 import { suivreQuickBooks } from './quickbooks.js';
 
@@ -102,6 +103,13 @@ export async function traiter(corps, deps) {
   const plusTard = (travail) => (deps.plusTard ? deps.plusTard(() => essayer(travail)) : essayer(travail));
   const x = { db, deps, membre, site, plusTard, maintenant, le, auj, bien, exiger, limiter, place, modifier, essayer, poster, prevenir: alerter, creerLead, ligne, texte, courrielValide, enTelephone, sha256, hasard, jourIci, courrielHtml };
 
+  // Un document au client : du Gmail de la personne s'il est relié, sinon de l'adresse du CRM. Les réponses lui reviennent dans les deux cas.
+  const auClient = async (c, par, to, subject, message, lien, bouton) => {
+    const html = courrielHtml(c, message, lien, bouton), voie = await essayer(() => envoyerGmail(x, c, par, { de: c.nom, to, subject, html, texte: `${message}\n\n${bouton} : ${lien}` }));
+    if (voie === 'gmail') return { voie };
+    return (await essayer(() => poster({ de: c.nom, to, repondreA: par, subject, html }))) ? { voie: 'crm', perdu: voie === 'perdu' } : null;
+  };
+
   try {
     if (deps.canal) return { statut: 200, brut: await recevoir(x, deps.canal) };
     if (Object.hasOwn(ACTIONS, action || '')) return await ACTIONS[action](x, corps);
@@ -125,13 +133,14 @@ export async function traiter(corps, deps) {
       const champs = g.envoi(le), avant = Object.fromEntries(Object.keys(champs).map((k) => [k, d[k] ?? null]));
       if (premier) exiger(await db.maj(g.table, d.id, champs, { statut: g.depart }), 'Ce document vient de changer. Rechargez la page.', 409);
       const lien = await nouveauLien(corps.genre, d, adresse, membre);
-      if (!seul && !(await essayer(() => poster({ de: c.nom, to: adresse, repondreA: membre, subject: objet, html: courrielHtml(c, message, lien, g.bouton) })))) {
+      const parti = seul ? {} : await auClient(c, membre, adresse, objet, message, lien, g.bouton);
+      if (!parti) {
         if (premier) await db.maj(g.table, d.id, avant);
         throw new Refus('Le courriel n’a pas pu partir. Rien n’a été envoyé.', 502);
       }
       const type = corps.reponse ? 'reponse' : seul ? 'lien' : premier ? 'envoi' : 'relance';
       await suivre(corps.genre, d, type, type === 'reponse' ? message : adresse, moi.nom || membre);
-      return bien({ lien });
+      return bien({ lien, ...parti });
     }
 
     // ---------- Relances automatiques : appelées par l'horloge du serveur, jamais par une page ----------
@@ -143,6 +152,8 @@ export async function traiter(corps, deps) {
         const c = await db.un('compagnies', { id: r.compagnie_id });
         if (!c || c.actif === false || !abonne(c, auj)) continue;
         for (const s of await db.tous('soumissions', { compagnie_id: c.id, statut: DOCS.soumission.ouverts })) await essayer(async () => {
+          // Une personne qui ne veut plus être contactée ne reçoit aucun rappel automatique
+          if (s.lead_id && (await db.un('leads', { id: s.lead_id, compagnie_id: c.id }))?.ne_pas_appeler) return;
           const suivis = (await db.tous('suivis', { genre: 'soumission', cible: s.id })).filter((x) => x.le >= s.envoyee_le).sort((a, b) => (a.le < b.le ? -1 : 1)), dernier = suivis.at(-1), relances = suivis.filter((x) => x.type === 'relance').length;
           const envoi = (await db.tous('liens', { genre: 'soumission', cible: s.id })).filter((x) => x.courriel).sort((a, b) => (a.cree_le < b.cree_le ? 1 : -1))[0], attente = (maintenant - new Date(dernier?.le || s.envoyee_le)) / 864e5;
           // Trois jours, puis cinq jours de plus ; jamais plus de deux, jamais si le client attend notre réponse
@@ -151,7 +162,7 @@ export async function traiter(corps, deps) {
           const moi = await db.un('membres', { compagnie_id: c.id, courriel: envoi.par });
           const lien = await nouveauLien('soumission', s, envoi.courriel, envoi.par);
           const m = courrielPropose('soumission', 'relance', s, { nom: s.client?.nom, moi: moi?.nom, compagnie: c.nom });
-          if (await poster({ de: c.nom, to: envoi.courriel, repondreA: envoi.par, subject: m.objet, html: courrielHtml(c, m.message, lien, DOCS.soumission.bouton) })) { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
+          if (await auClient(c, envoi.par, envoi.courriel, m.objet, `${m.message}\n\nPour ne plus recevoir de rappels, répondez simplement STOP.`, lien, DOCS.soumission.bouton)) { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
         });
       }
       return bien({ parties, quickbooks: await essayer(() => suivreQuickBooks(x)) });

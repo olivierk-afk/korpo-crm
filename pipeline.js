@@ -208,7 +208,7 @@ function remplir(gabarit, l) {
 }
 
 // Sans choix : le prochain courriel de la cadence qui n'a pas encore été envoyé
-const textoDirect = () => Boolean(S.branchements?.textos.envoie);
+const textoDirect = () => Boolean(S.branchements?.textos.envoie), gmailDirect = () => Boolean(S.branchements?.gmail?.actif);
 const modeleChoisi = (l) => modele ?? (MODELES.find((m) => !m.texto && !(l.historique || []).some((h) => h.modele === m.cle))?.cle || '');
 const lienEnvoi = (l, texto, objet, texte) => (texto
   ? `sms:${chiffres(l.telephone)}?body=${encodeURIComponent(texte)}`
@@ -225,8 +225,8 @@ function saisieCourriel(l) {
     <label>Mon numéro (retenu sur cet appareil)<input name="numero" type="tel" value="${e(numero())}"></label>
     ${m?.texto ? '' : `<label>Objet<input name="objet" maxlength="200" value="${e(objet)}"></label>`}
     <label>Message<textarea name="courriel" rows="12" maxlength="3000">${e(texte)}</textarea></label>
-    <div class="kx-pipe-avenir">${m?.texto && textoDirect() && joignable ? `<button type="button" data-texto>Envoyer ${S.branchements.textos.numero ? `du ${e(S.branchements.textos.numero)}` : 'le texto'}</button>` : ''}${joignable ? `<a data-envoi href="${e(lienEnvoi(l, m?.texto, objet, texte))}">${m?.texto ? 'Ouvrir le texto' : 'Ouvrir ma messagerie'}</a>` : `<span>Ajoutez ${m?.texto ? 'un téléphone' : 'un courriel'} à la fiche pour l’envoyer.</span>`}
-      <button type="button" data-copier>Copier le message</button><button type="submit">Marquer comme envoyé</button></div></form>`;
+    <div class="kx-pipe-avenir">${m?.texto && textoDirect() && joignable ? `<button type="button" data-texto>Envoyer ${S.branchements.textos.numero ? `du ${e(S.branchements.textos.numero)}` : 'le texto'}</button>` : ''}${!m?.texto && gmailDirect() && joignable ? '<button type="button" class="plein" data-gmail>Envoyer avec mon Gmail</button>' : joignable ? `<a data-envoi href="${e(lienEnvoi(l, m?.texto, objet, texte))}">${m?.texto ? 'Ouvrir le texto' : 'Ouvrir ma messagerie'}</a>` : `<span>Ajoutez ${m?.texto ? 'un téléphone' : 'un courriel'} à la fiche pour l’envoyer.</span>`}
+      <button type="button" data-copier>Copier le message</button>${!m?.texto && gmailDirect() && joignable ? '' : '<button type="submit">Marquer comme envoyé</button>'}</div></form>`;
 }
 
 function blocSuite(l, etat, texte) {
@@ -568,6 +568,15 @@ function actionPage(ev) {
     if (!r.ok) return toast(r.erreur, 'error');
     delete brouillons[`${l.id}:courriel`]; modele = null;
     await lire(); toast('Texto envoyé ✓'); dessiner();
+  });
+  if ('gmail' in b.dataset) return uneFois(async () => {
+    const f = b.closest('form').elements, objet = f.objet.value.trim(), texte = f.courriel.value.trim();
+    if (!objet || !texte) return toast('Écrivez un objet et un message.', 'error');
+    if (/\[[^\]]+\]/.test(`${objet} ${texte}`)) return toast('Remplissez les champs entre [crochets] avant d’envoyer.', 'error');
+    const r = await outils.base.appelClient({ action: 'courriel_lead', lead: l.id, objet, texte, modele: f.modele.value });
+    if (!r.ok) return toast(r.erreur, 'error');
+    delete brouillons[`${l.id}:courriel`]; delete brouillons[`${l.id}:objet`]; modele = null;
+    await lire(); toast('Courriel envoyé ✓'); dessiner();
   });
   if ('perdre' in b.dataset) return ouvrir(l.id, true);
   const etape = 'gagne' in b.dataset ? 'service' : b.dataset.aller;
