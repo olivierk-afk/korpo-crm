@@ -12,8 +12,10 @@
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, avec CRM_CHIFFRE : envoyer avec le Gmail de chacun
 //   GOOGLE_ESSAI_COMPAGNIES : avant l'accord de Google, les seules entreprises qui voient Gmail
 //   INTUIT_CLIENT_ID, INTUIT_CLIENT_SECRET, avec CRM_CHIFFRE · INTUIT_ESSAI=oui pour leur bac à sable
+//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY : alertes sur le téléphone, les mêmes clés que le portail
 // Les inscriptions sont ouvertes ; CRM_INSCRIPTIONS=non les ferme. CRM_CONDITIONS_URL remplace la page des conditions.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import webpush from "npm:web-push@3.6.7";
 import { traiter } from "./coeur.js";
 import { coffre } from "./quickbooks.js";
 import { entreprisesEssai } from "./commun.js";
@@ -128,6 +130,13 @@ const gmail = env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET") && env("CRM
   return lireGoogle(await fetch(`https://oauth2.googleapis.com/${jeton ? "token" : "revoke"}`, { ...commun, body: new URLSearchParams({ ...corps, ...(jeton ? { client_id: env("GOOGLE_CLIENT_ID"), client_secret: env("GOOGLE_CLIENT_SECRET") } : {}) }) }));
 });
 
+// Une alerte sur un appareil : chiffrée pour lui seul. Gardée un jour s'il est éteint.
+const pousser = env("VAPID_PUBLIC_KEY") && env("VAPID_PRIVATE_KEY") && (async (abonnement: any, message: any) => {
+  try {
+    await webpush.sendNotification(abonnement, JSON.stringify(message), { TTL: 86400, urgency: "high", timeout: 10000, vapidDetails: { subject: "mailto:info@korposolutions.com", publicKey: env("VAPID_PUBLIC_KEY"), privateKey: env("VAPID_PRIVATE_KEY") } });
+  } catch (err: any) { throw Object.assign(new Error(`Web Push ${err?.statusCode || err?.message}`), { statut: err?.statusCode }); }
+});
+
 // Une page publique, pour y lire le logo et les couleurs d'une entreprise. Chaque adresse, redirections comprises, doit
 // mener à Internet et non au réseau du serveur ; la lecture s'arrête à la taille permise.
 async function lireWeb(adresse: string, sortes: RegExp, max: number) {
@@ -189,11 +198,11 @@ Deno.serve(async (req: Request) => {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
-    stripe, telephonie, meta, intuit, gmail, lireWeb, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
+    stripe, telephonie, meta, intuit, gmail, pousser, lireWeb, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },
-    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase(), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
+    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase(), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), vapid: env("VAPID_PUBLIC_KEY"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
     secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN"), resend: env("CRM_RESEND_SECRET") },
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim(), agent: req.headers.get("user-agent") || "",
   });

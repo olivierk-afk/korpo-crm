@@ -1,8 +1,8 @@
 // Garde une copie de l'application sur l'appareil, pour pointer sans réseau.
 // Le réseau passe toujours d'abord : la copie ne sert que s'il ne répond pas. Aucune donnée d'entreprise n'est gardée ici.
-const COPIE = 'crm-17';
+const COPIE = 'crm-18';
 const FICHIERS = ['./', 'style.css', 'pipeline.css', 'pages.css', 'img/logo.png', 'securite.js',
-  ...['app', 'base', 'donnees', 'calcul', 'outils', 'photo', 'pipeline', 'importer', 'soumissions', 'envois', 'tableau', 'chantiers', 'calendrier', 'carte', 'heures', 'rentabilite', 'factures', 'depot', 'virements', 'comptable', 'quickbooks', 'equipe', 'reglages', 'metiers', 'depart', 'services', 'service', 'marque', 'forfaits', 'alertes', 'graphiques', 'doc/documents', 'doc/texte', 'doc/messages', 'doc/logo', 'doc/illustrations'].map((n) => `${n}.js`)];
+  ...['app', 'base', 'donnees', 'calcul', 'outils', 'photo', 'pipeline', 'importer', 'soumissions', 'envois', 'tableau', 'chantiers', 'calendrier', 'carte', 'heures', 'rentabilite', 'factures', 'depot', 'virements', 'comptable', 'quickbooks', 'equipe', 'reglages', 'metiers', 'depart', 'services', 'service', 'marque', 'forfaits', 'alertes', 'telephone', 'graphiques', 'doc/documents', 'doc/texte', 'doc/messages', 'doc/logo', 'doc/illustrations'].map((n) => `${n}.js`)];
 const AILLEURS = ['cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 const SUPABASE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js';
 const siens = new Set(FICHIERS.map((f) => new URL(f, self.registration.scope).href));
@@ -24,5 +24,23 @@ self.addEventListener('fetch', (ev) => {
     // Réseau trop lent sur un chantier : la copie après quatre secondes
     reseau.catch(() => {});
     return Promise.race([reseau.catch(() => garde), new Promise((ok) => setTimeout(() => ok(garde), 4000))]);
+  })());
+});
+
+// ---------- Alertes, même quand le CRM est fermé ----------
+self.addEventListener('push', (ev) => {
+  let m = {};
+  try { m = ev.data.json(); } catch { /* alerte vide */ }
+  ev.waitUntil(self.registration.showNotification(m.titre || 'Korpo CRM', { body: m.texte || 'Du nouveau dans votre CRM.', icon: 'img/icone-192.png', lang: 'fr-CA', data: { chemin: m.chemin || '/', compagnie: m.compagnie || '' } }));
+});
+self.addEventListener('notificationclick', (ev) => {
+  ev.notification.close();
+  const alerte = ev.notification.data || {}, chemin = /^\/(#\/[\w\/-]*)?$/.test(alerte.chemin || '') ? alerte.chemin : '/';
+  ev.waitUntil((async () => {
+    // Les pages des clients sont sur le même site : seule celle du CRM compte
+    const ouvert = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((c) => ['/', '/index.html'].includes(new URL(c.url).pathname));
+    if (!ouvert) return self.clients.openWindow(`/${alerte.compagnie ? `?entreprise=${encodeURIComponent(alerte.compagnie)}` : ''}${chemin.slice(1)}`);
+    await ouvert.focus();
+    ouvert.postMessage({ alerte: { chemin, compagnie: alerte.compagnie } });
   })());
 });

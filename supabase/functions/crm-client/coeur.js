@@ -5,6 +5,7 @@ import { echapper as e } from '../../../doc/texte.js';
 import { soumissionHtml, extraHtml, styleDocument, decidee } from '../../../doc/documents.js';
 import { courrielPropose } from '../../../doc/messages.js';
 import { envoyerGmail } from './gmail.js';
+import { alerterTelephones } from './telephone.js';
 import { ACTIONS, abonne, payer, paiementOffert, recevoir, textoAuto } from './canaux.js';
 import { suivreQuickBooks } from './quickbooks.js';
 
@@ -87,7 +88,9 @@ export async function traiter(corps, deps) {
   const boites = async (c) => (c.courriel ? [c.courriel] : (await db.tous('membres', { compagnie_id: c.id, role: 'proprietaire' })).map((m) => m.courriel)).slice(0, 3);
   // Tout s'affiche dans la cloche du CRM ; l'entreprise choisit ce qui part aussi par courriel. Sans genre : toujours envoyé
   const parCourriel = async (c, genre) => !genre || avisChoisis(await db.un('reglages', { compagnie_id: c.id })).includes(genre);
-  const alerter = async (c, genre, subject, message, chemin, repondreA) => essayer(async () => (await parCourriel(c, genre)) && Promise.all((await boites(c)).map((to) => poster({ de: 'CRM', to, repondreA, subject, html: courrielHtml(c, message, `${site}${chemin}`, 'Ouvrir la fiche') }))));
+  // Le téléphone de ceux qui l'ont activé sonne pour tout ce que fait un client, que le courriel soit coché ou non
+  const surTelephones = (c, genre, titre, message, chemin) => plusTard(() => alerterTelephones(x, c, genre, titre, message, chemin));
+  const alerter = async (c, genre, subject, message, chemin, repondreA) => { await surTelephones(c, genre, subject, message, chemin); return essayer(async () => (await parCourriel(c, genre)) && Promise.all((await boites(c)).map((to) => poster({ de: 'CRM', to, repondreA, subject, html: courrielHtml(c, message, `${site}${chemin}`, 'Ouvrir la fiche') })))); };
   // Une demande, d'où qu'elle vienne : la même personne garde sa fiche, une nouvelle en reçoit une, et l'entreprise est prévenue
   async function creerLead(c, { nom, tel = '', courriel = '', adresse = '', lat = null, lng = null, source, service = null, par = '', creation, ajout, objet, intro, photos = [], garderFiche = false }) {
     const connus = [...(courriel ? await db.tous('leads', { compagnie_id: c.id, courriel }) : []), ...(tel ? await db.tous('leads', { compagnie_id: c.id, telephone: ecritures(tel) }) : [])].sort((a, b) => (a.maj_le < b.maj_le ? 1 : -1)), qui = par || source;
@@ -224,7 +227,7 @@ export async function traiter(corps, deps) {
     }
 
     const bureau = courrielValide(lien.par || '') ? lien.par : c.courriel, dansCrm = `${site}/#/${g.page}/${lien.genre === 'extra' ? d.chantier_id : d.id}`, titre = g.nom(d);
-    const prevenir = (genre, subject, message, plus = {}) => essayer(async () => (await parCourriel(c, genre)) && Promise.all([...new Set([bureau, plus.tous && c.courriel].filter((x) => courrielValide(x || '')))].map((to) => poster({ de: 'CRM', to, repondreA: courrielValide(client.courriel || '') ? client.courriel : undefined, subject, html: courrielHtml(c, message, dansCrm, 'Ouvrir dans le CRM'), attachments: plus.attachments }))));
+    const prevenir = async (genre, subject, message, plus = {}) => { await surTelephones(c, genre, subject, message, dansCrm.slice(site.length)); return essayer(async () => (await parCourriel(c, genre)) && Promise.all([...new Set([bureau, plus.tous && c.courriel].filter((x) => courrielValide(x || '')))].map((to) => poster({ de: 'CRM', to, repondreA: courrielValide(client.courriel || '') ? client.courriel : undefined, subject, html: courrielHtml(c, message, dansCrm, 'Ouvrir dans le CRM'), attachments: plus.attachments })))); };
 
     if (action === 'question') {
       const q = texte(corps.texte, 2000);

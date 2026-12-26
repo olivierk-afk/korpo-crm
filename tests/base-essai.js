@@ -14,7 +14,7 @@ export function baseEssai(genre) {
   let n = 0, hasard = 7;
   const id = (p) => `${p}-${++n}`, alea = () => { hasard = (hasard * 16807) % 2147483647; return hasard / 2147483647; };
   const demo = ['toiture', 'equipe'].includes(genre), courriel = genre === 'equipe' ? 'samuel@exemple.test' : 'a@exemple.test';
-  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'boites', 'autres'].map((t) => [t, []]));
+  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'boites', 'appareils', 'autres'].map((t) => [t, []]));
   let etapes = [], preferences = null;
   const mettre = (t, x) => { const l = { id: x.id || id(t), compagnie_id: 'c1', ...x }; T[t].push(l); return l; };
   const compagnie = { id: 'c1', nom: 'Toitures Essai', couleur: '#26364a', accent: '#f2b04a', adresse: '1, rue Fictive, Longueuil', telephone: '450 555-0100', courriel: 'info@exemple.test', rbq: '0000-0000-00', production: true };
@@ -238,10 +238,13 @@ export function baseEssai(genre) {
     'https://vide-essai.ca/': ['text/html', '<html><body>Bonjour</body></html>']
   };
   const lireWeb = async (url, sortes, max) => { etat.lus = [...(etat.lus || []), url]; const p = pagesWeb[url], o = p && (typeof p[1] === 'string' ? octetsDe(p[1]) : p[1]); return p && sortes.test(p[0]) && o.length <= max ? { url, type: p[0], octets: o } : null; };
+  // Faux livreur d'alertes
+  etat.pousses = []; etat.pushRefus = {};
+  const pousser = async (a, m) => { if (etat.pushRefus[a.endpoint]) throw Object.assign(new Error('refus'), { statut: etat.pushRefus[a.endpoint] }); etat.pousses.push({ ...copie(m), a: a.endpoint }); };
   const deps = () => ({ db, lireWeb, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: '0.0.0.0', agent: 'essai', cron: false, membre: null,
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
-    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, lireCourriel, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
-      config: { stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1', gmail_app: 'google_1', gmail_essai: etat.gmailEssai ?? null }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}) });
+    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, pousser, lireCourriel, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
+      config: { stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1', gmail_app: 'google_1', vapid: 'BAAA', gmail_essai: etat.gmailEssai ?? null }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;
   // Les relances automatiques, à l'heure voulue
@@ -255,7 +258,7 @@ export function baseEssai(genre) {
     garder: async (t, x0) => {
       const x = deVendeur(t, x0); if (role() === 'membre' && (t === 'taux' || (t === 'articles' && (x.cout || x.heures || x.materiaux?.length)))) throw refus('42501', 'Seul le propriétaire');
       permis(t); ecrire(t); limites(t, x);
-      if ((t === 'suivis' && x.type !== 'repondu') || ['quickbooks', 'virements', 'boites'].includes(t)) throw refus('42501', 'refusé'); // les autres suivis viennent du serveur
+      if ((t === 'suivis' && x.type !== 'repondu') || ['quickbooks', 'virements', 'boites', 'appareils'].includes(t)) throw refus('42501', 'refusé'); // les autres suivis viennent du serveur
       if (x.id && T[t].some((y) => y.id === x.id)) { const l = T[t].find((y) => y.id === x.id); return copie(Object.assign(l, copie(x))); }
       if (x.numero && T[t].some((y) => y.numero === x.numero)) throw refus('23505', 'numéro pris');
       if (t === 'heures' && !x.fin && T.heures.some((h) => h.employe_id === x.employe_id && !h.fin)) throw refus('23505', 'déjà pointé');

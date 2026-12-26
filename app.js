@@ -19,6 +19,7 @@ import * as depot from './depot.js';
 import * as equipe from './equipe.js';
 import * as reglages from './reglages.js';
 import { alertes } from './alertes.js';
+import * as telephone from './telephone.js';
 import { demarrerQb, qbBranche, suivreQb } from './quickbooks.js';
 
 // Les pages d'essai (dossier tests) fournissent une fausse base : rien n'est envoyé.
@@ -158,6 +159,7 @@ function dessinerCompte() {
     ${compagnies.length > 1 ? compagnies.filter((c) => c.id !== S.compagnie.id).map((c) => `<button type="button" data-compagnie="${e(c.id)}">${ico('immeuble')}Ouvrir ${e(c.nom)}</button>`).join('') + '<hr>' : ''}
     <button type="button" data-theme-bouton>${ico(document.documentElement.classList.contains('dark') ? 'soleil' : 'lune')}${document.documentElement.classList.contains('dark') ? 'Mode clair' : 'Mode sombre'}</button>
     ${estVendeur() && S.branchements?.gmail?.offert ? `<button type="button" data-compte="gmail">${ico('envoi')}${S.branchements.gmail.actif ? `Gmail : ${e(S.branchements.gmail.adresse)}` : 'Envoyer avec mon Gmail'}</button>` : ''}
+    ${estEquipe() ? '' : `<button type="button" data-compte="telephone">${ico('cloche')}Alertes sur cet appareil</button>`}
     <button type="button" data-compte="mdp">${ico('bouclier')}Changer mon mot de passe</button>
     <button type="button" data-compte="sortir">${ico('sortie')}Se déconnecter</button>`;
 }
@@ -167,10 +169,12 @@ $('menu-compte').addEventListener('click', async (ev) => {
   $('menu-compte').hidePopover();
   if (b.dataset.compagnie) { localStorage.setItem('crm_compagnie', b.dataset.compagnie); location.hash = ''; return location.reload(); }
   if (b.dataset.compte === 'gmail') return essayer(async () => { const r = await base.appelClient({ action: 'gmail_relier', compagnie: S.compagnie.id }); if (r.ok) location.assign(r.url); else dire(r.erreur, 'error'); });
+  if (b.dataset.compte === 'telephone') return telephone.ouvrirTelephone();
   if (b.dataset.compte === 'mdp') return nouveauMotDePasse();
   if (b.dataset.compte === 'sortir' && (await peutQuitter())) {
     if (enAttente().length) { await envoyerFile(); if (enAttente().length) return dire('Des pointages attendent le réseau. Déconnectez-vous une fois qu’ils sont envoyés.', 'error'); }
     effacerInstantane();
+    await telephone.quitter();
     await base.deconnecter(); location.hash = ''; location.reload(); }
 });
 
@@ -265,6 +269,9 @@ async function demarrerEnLigne() {
   $('ecran-connexion').hidden = Boolean(session);
   if (!session) return;
   compagnies = await base.compagnies();
+  // Une alerte touchée ouvre l'entreprise qu'elle concerne
+  const voulue = new URLSearchParams(location.search).get('entreprise');
+  if (voulue) { if (compagnies.some((c) => c.id === voulue)) localStorage.setItem('crm_compagnie', voulue); history.replaceState(history.state, '', location.pathname + location.hash); }
   // Au retour d'une inscription, c'est la nouvelle entreprise qui s'ouvre, même si la personne en avait déjà une
   const neuve = localStorage.getItem('crm_nouvelle'), venue = neuve && compagnies.findLast((c) => c.nom === neuve);
   if (venue) localStorage.setItem('crm_compagnie', venue.id);
@@ -285,7 +292,7 @@ async function ouvrirApplication(compagnie, profil, charger) {
   if (estVendeur()) { const bureau = async () => dire('Bravo pour la vente. Le bureau planifie la suite.'); Object.assign(outils, { creerChantier: bureau, planifierLead: bureau, chantierDuLead: () => null, ouvrirChantier: () => {} }); }
   document.body.classList.toggle('vendeur', estVendeur());
   habiller(); dessinerMenus(); dessinerCompte();
-  demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils); depot.demarrer(outils); importer.demarrer({ ...outils, voirClients: (anciens) => { voirClients(anciens); return aller('tab-pipeline'); } });
+  telephone.demarrer(outils); demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils); depot.demarrer(outils); importer.demarrer({ ...outils, voirClients: (anciens) => { voirClients(anciens); return aller('tab-pipeline'); } });
   for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages]) m.demarrer(outils);
   await charger();
   $('app').hidden = false;
@@ -299,6 +306,7 @@ async function apresOuverture() {
   if (q.get('retour') === 'stripe') { const r = await appeler({ action: 'stripe_verifier' }); dire(r.actif ? 'Le paiement en ligne est activé.' : 'Stripe n’a pas fini de vérifier votre compte. Revenez dans les réglages pour continuer.', r.actif ? undefined : 'error'); }
   if (q.get('retour') === 'abonnement') dire('Merci. Votre abonnement s’active dans quelques instants.');
   try { const r = await appeler({ action: 'branchements' }); if (r.ok) S.branchements = r; } catch (x) { console.warn(x); }
+  telephone.rappeler();
   if (q.get('state')?.startsWith('qb-')) await reglages.finirQb(q.get('code'), q.get('state'), q.get('realmId')); else if (q.get('state')?.startsWith('gm-')) await reglages.finirGmail(q.get('code'), q.get('state')); else if (q.has('code') && q.has('state')) await reglages.finirMeta(q.get('code'), q.get('state'));
   if (estVendeur()) { dessinerCompte(); if (!enSaisie()) rafraichir(); return; }
   if (qbBranche() && !enSaisie()) rafraichir();
@@ -307,10 +315,11 @@ async function apresOuverture() {
 }
 
 $('app').addEventListener('click', (ev) => {
-  const b = ev.target.closest('[data-page], [data-creer], [data-menu], #b-creer, #b-chercher, #b-relire');
+  const b = ev.target.closest('[data-page], [data-creer], [data-menu], [data-telephone], #b-creer, #b-chercher, #b-relire');
   if (!b) return;
   if (b.dataset.page) return aller(b.dataset.page, b.dataset.id);
   if ('menu' in b.dataset) return menuComplet();
+  if ('telephone' in b.dataset) return telephone.ouvrirTelephone();
   if (b.id === 'b-chercher') return chercher();
   if (b.id !== 'b-relire') return creer();
   b.classList.add('tourne');
@@ -336,6 +345,13 @@ async function relireSeul() {
 }
 setInterval(relireSeul, 60000);
 for (const [cible, quand] of [[document, 'visibilitychange'], [window, 'focus']]) cible.addEventListener(quand, () => { if (Date.now() - relu > 5000) relireSeul(); });
+// Une alerte touchée pendant que le CRM est ouvert
+navigator.serviceWorker?.addEventListener('message', async (ev) => {
+  const { chemin, compagnie: id } = ev.data?.alerte || {};
+  if (!chemin || !S.compagnie) return;
+  if (id !== S.compagnie.id && compagnies.some((c) => c.id === id)) { if (await peutQuitter()) location.assign(`/?entreprise=${encodeURIComponent(id)}${chemin.slice(1)}`); return; }
+  location.hash = chemin.replace(/^\/#?/, '#');
+});
 // L'application s'ouvre même sans réseau (sauf pendant les essais)
 if (location.protocol === 'https:' && window.parent === window) navigator.serviceWorker?.register('sw.js').catch(console.warn);
 

@@ -7,6 +7,7 @@ import { METIERS, departMetier } from '../../../metiers.js';
 import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement.js';
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
 import { ACTIONS_GMAIL, etatGmail } from './gmail.js';
+import { ACTIONS_TELEPHONE, etatTelephone } from './telephone.js';
 import { ACTIONS_LIGNE, envoyerTexto, etatLigne, ligneRecue, textoAuto } from './lignes.js';
 import { ACTIONS_VENTES } from './ventes.js';
 import { ACTIONS_MARQUE } from './marque.js';
@@ -27,16 +28,17 @@ export const ACTIONS = {
   ...ACTIONS_QB,
   ...ACTIONS_LIGNE,
   ...ACTIONS_GMAIL,
+  ...ACTIONS_TELEPHONE,
   ...ACTIONS_MARQUE,
   ...ACTIONS_VENTES,
   ...ACTIONS_VIREMENTS,
   ...ACTIONS_ABONNEMENT,
   branchements: async (x, corps) => {
     const { c, m } = await membreDe(x, corps.compagnie, true), l = await x.db.tous('branchements', { compagnie_id: c.id }), g = (genre) => l.find((y) => y.genre === genre), { deps } = x;
-    if (m.role === 'vendeur') return x.bien({ textos: etatLigne(x, g('textos')), gmail: await etatGmail(x, c) });
+    if (m.role === 'vendeur') return x.bien({ textos: etatLigne(x, g('textos')), gmail: await etatGmail(x, c), telephone: etatTelephone(x) });
     return x.bien({
       stripe: { offert: Boolean(stripePour(x, c.id)), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
-      meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')), gmail: await etatGmail(x, c),
+      meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')), gmail: await etatGmail(x, c), telephone: etatTelephone(x),
       abonnement: await etatAbonnement(x, c)
     });
   },
