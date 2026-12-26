@@ -13,7 +13,7 @@ export async function etatAbonnement(x, c) {
 }
 
 async function prixStripe(stripe, f, rythme) {
-  const an = rythme === 'an', cents = Math.round(prixDe(f, rythme) * 100), cle = `crm_${f.cle}_${an ? 'an_' : ''}${cents}`, deja = (await stripe('GET', `prices?${new URLSearchParams({ 'lookup_keys[]': cle, active: 'true', limit: '1' })}`)).data?.[0];
+  const an = rythme === 'an', cents = Math.round(prixDe(f, rythme) * 100), cle = `crm_${f.cle}_${f.max}_${an ? 'an_' : ''}${cents}`, deja = (await stripe('GET', `prices?${new URLSearchParams({ 'lookup_keys[]': cle, active: 'true', limit: '1' })}`)).data?.[0];
   if (deja) return deja.id;
   // « exclusive » : les taxes s'ajoutent au prix affiché. Le code de taxe est celui d'un logiciel en ligne pour entreprise
   return (await stripe('POST', 'prices', { currency: 'cad', unit_amount: cents, recurring: { interval: an ? 'year' : 'month' }, tax_behavior: 'exclusive', lookup_key: cle, metadata: { forfait: f.cle }, product_data: { name: `Korpo CRM, ${f.nom}${an ? ', par année' : ''}`, tax_code: 'txcd_10103001' } }, { cle: `prix-${cle}` })).id;
