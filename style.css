@@ -229,3 +229,10 @@ html body .kx-pipe-fiche :is(input:not([type=checkbox]):not([type=radio]):not([t
 
 /* Entreprise pas encore vérifiée : ce qui s’imprime le dit */
 @media print { body.essai-non-verifie::after { content: "ESSAI — NON VALIDE"; position: fixed; top: 45%; left: 0; right: 0; text-align: center; transform: rotate(-24deg); font-size: 64pt; font-weight: 800; color: rgba(190, 30, 30, .2); } }
+
+/* Au téléphone, le tableau de bord montre trois cartes ; le reste se déplie */
+.voir-cartes { display: none; }
+@media (max-width: 700px) {
+  .voir-cartes { display: flex; width: 100%; justify-content: center; margin-top: 12px; }
+  .cartes.court > :nth-child(n+4) { display: none; }
+}

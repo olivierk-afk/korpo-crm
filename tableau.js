@@ -14,7 +14,7 @@ import { colonnes, barresCouchees, court } from './graphiques.js';
 
 export const tables = ['leads', 'soumissions', 'membres', 'chantiers', 'affectations', 'equipes', 'employes', 'heures', 'budgets', 'extras', 'depenses', 'taux', 'factures', 'paiements', 'virements'];
 const zone = $('p-tableau');
-let outils = {}, edition = false, periode = 'mois', prises = null, glisse = null;
+let outils = {}, edition = false, periode = 'mois', prises = null, glisse = null, tout = false;
 
 // ---------- Périodes, avec la même portion de la période d'avant pour comparer ----------
 const premier = (jour, n = 0) => { const d = midi(jour); return ymd(new Date(d.getFullYear(), d.getMonth() + n, 1, 12)); };
@@ -113,7 +113,7 @@ export function dessiner() {
   if (depart && compteNeuf()) return peindre(zone, `<div class="tete"><div><h1>Tableau de bord</h1><p>${date}</p></div></div>${depart}`);
   peindre(zone, `<div class="tete"><div><h1>Tableau de bord</h1><p>${date}</p></div><select class="ui-input" id="tableau-periode" aria-label="Période">${Object.entries(PERIODES).map(([k, [n]]) => `<option value="${k}"${k === periode ? ' selected' : ''}>${n}</option>`).join('')}</select>${edition ? '<button type="button" class="ui-btn ui-btn-ghost" data-geste="defaut">Remettre par défaut</button><button type="button" class="ui-btn ui-btn-primary" data-geste="fini">Terminé</button>' : '<button type="button" class="ui-btn ui-btn-outline" data-geste="personnaliser">Personnaliser</button>'}</div>${depart}${parcours()}
     ${edition ? `<section class="ui-card reserve"><h2 class="ui-title">Cartes à ajouter</h2><div class="kx-pipe-avenir">${reste.map((c) => `<button type="button" data-ajouter="${c}">+ ${CARTES[c][0]}</button>`).join('') || '<p class="aide">Toutes les cartes sont affichées.</p>'}</div></section>` : ''}
-    <div class="cartes${edition ? ' edition' : ''}">${l.map((c, i) => { const [titre, large, , contenu] = CARTES[c]; let corps; try { corps = contenu(b, v); } catch (x) { console.error(x); corps = vide('Cette carte n’a pas pu être calculée.'); } return `<section class="ui-card carte${large ? ' large' : ''}${c === 'ventes' ? ' nuit' : ''}" data-carte="${c}"${edition ? ' draggable="true"' : ''}><h2 class="ui-title">${titre}</h2>${edition ? `<div class="outils-carte"><button type="button" data-monter="${i}" aria-label="Déplacer ${titre} avant"${i ? '' : ' disabled'}>←</button><button type="button" data-descendre="${i}" aria-label="Déplacer ${titre} après"${i < l.length - 1 ? '' : ' disabled'}>→</button><button type="button" data-enlever="${c}" aria-label="Retirer ${titre}">✕</button></div>` : ''}${corps}</section>`; }).join('') || `<section class="ui-card">${vide('Aucune carte choisie.')}</section>`}</div>`);
+    <div class="cartes${edition ? ' edition' : tout ? '' : ' court'}">${l.map((c, i) => { const [titre, large, , contenu] = CARTES[c]; let corps; try { corps = contenu(b, v); } catch (x) { console.error(x); corps = vide('Cette carte n’a pas pu être calculée.'); } return `<section class="ui-card carte${large ? ' large' : ''}${c === 'ventes' ? ' nuit' : ''}" data-carte="${c}"${edition ? ' draggable="true"' : ''}><h2 class="ui-title">${titre}</h2>${edition ? `<div class="outils-carte"><button type="button" data-monter="${i}" aria-label="Déplacer ${titre} avant"${i ? '' : ' disabled'}>←</button><button type="button" data-descendre="${i}" aria-label="Déplacer ${titre} après"${i < l.length - 1 ? '' : ' disabled'}>→</button><button type="button" data-enlever="${c}" aria-label="Retirer ${titre}">✕</button></div>` : ''}${corps}</section>`; }).join('') || `<section class="ui-card">${vide('Aucune carte choisie.')}</section>`}</div>${!edition && l.length > 3 ? `<button type="button" class="ui-btn ui-btn-outline voir-cartes" data-geste="tout" aria-expanded="${tout}">${tout ? 'Voir moins' : `Voir les ${l.length - 3} autres cartes`}</button>` : ''}`);
 }
 export async function ouvrir() { if (!S.preferences) { await preferences.lire(); S.preferences ||= { tableau: {} }; periode = PERIODES[S.preferences.tableau?.periode] ? S.preferences.tableau.periode : 'mois'; } }
 const garder = () => essayer(() => preferences.garder({ ...S.preferences?.tableau, cartes: choisies(), periode }), 'Vos choix n’ont pas été gardés. Vérifiez votre connexion.');
@@ -128,6 +128,7 @@ export function demarrer(fournis) {
     const d = b.dataset;
     if (d.vers) { const [genre, id] = d.vers.split('|'); return outils.ouvrir(genre, id || null); }
     if (d.geste === 'cacher-depart') { if (await essayer(() => preferences.garder({ ...S.preferences?.tableau, depart: 'cache' }))) dessiner(); return; }
+    if (d.geste === 'tout') { tout = !tout; return dessiner(); }
     if (d.geste === 'personnaliser') { edition = true; prises = choisies(); return dessiner(); }
     if (d.geste === 'defaut') { prises = [...DEFAUT]; return dessiner(); }
     if (d.geste === 'fini') { edition = false; const ok = await garder(); prises = null; dessiner(); if (ok) dire('Votre tableau de bord est enregistré.'); return; }
