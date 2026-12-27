@@ -1,6 +1,6 @@
 // Les données de l'entreprise connectée, gardées en mémoire et relues à chaque page.
 // Chaque tableau est remplacé (jamais modifié sur place) : les regroupements se recalculent seuls.
-import { rentabilite, facturation, partFrais, tauxEquipes, heuresJour, joursDe, cent, nombre, ymd, travaille, heuresDe, poserConges } from './calcul.js';
+import { HEURES_JOUR, rentabilite, facturation, partFrais, tauxEquipes, heuresJour, joursDe, cent, nombre, ymd, travaille, heuresDe, poserConges } from './calcul.js';
 
 // L'équipe sur le chantier ne lit jamais ce qui parle d'argent ; la base le refuse aussi (règles « bureau »)
 const BUREAU = ['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'suivis', 'quickbooks', 'virements'];
@@ -192,7 +192,10 @@ export const bilan = (c, budget = dans('budgets', 'chantier_id', c.id)[0]) => re
   heures: dans('heures', 'chantier_id', c.id), taux: S.taux, frais: partFrais(S.reglages), cible: nombre(S.reglages.marge_cible) });
 // La main-d'œuvre prévue suit les équipes choisies : heures × leur vrai salaire. Un montant inscrit à la main reste intact.
 export function mainPrevue(b, affectations) {
-  const parts = affectations.filter((a) => a.equipe_id && !equipeDe(a.equipe_id)?.sous_traitant).map((a) => ({ equipe_id: a.equipe_id, jours: Math.max(1, joursDe(a).length), parJour: heuresJour(a), debut: a.debut })), t = tauxEquipes(parts, S.employes, S.taux);
+  const parts = affectations.filter((a) => a.equipe_id && !equipeDe(a.equipe_id)?.sous_traitant).map((a) => ({ equipe_id: a.equipe_id, jours: Math.max(1, joursDe(a).length), parJour: heuresJour(a), debut: a.debut }));
+  // Rien à l'horaire : l'équipe et les jours choisis dans le budget donnent le calcul
+  if (!affectations.length && b.equipe_id) parts.push({ equipe_id: b.equipe_id, jours: nombre(b.jours) || 1, parJour: HEURES_JOUR, debut: ymd() });
+  const t = tauxEquipes(parts, S.employes, S.taux);
   // Pas encore à l'horaire : l'estimation de la soumission tient jusqu'au choix de l'équipe
   // Une équipe encore sans membre ne travaille pas gratuitement : l'estimation tient aussi
   const heures = b.heures_auto === false || !parts.length ? nombre(b.heures) : t.heures || nombre(b.heures);

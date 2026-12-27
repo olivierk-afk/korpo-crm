@@ -141,6 +141,7 @@ export const STYLE_DOC = `
 .doc .d-aide{font-size:.8rem;font-weight:600;color:#52504a;margin:0}
 .doc .d-option{display:flex;gap:14px;align-items:center;background:#fff;border:2px solid transparent;border-radius:22px;padding:14px 16px;cursor:pointer}
 .doc .d-option input{flex:none;width:22px;height:22px;accent-color:#242426;margin:0}.doc .d-option i{font-style:normal;font-weight:900}
+.d-court{text-align:center}.d-court .d-marque{justify-content:center}.d-court strong{display:block;font-size:44px;margin-top:18px}.d-noms{margin:0 0 18px;padding-left:20px;line-height:1.8}.d-photos{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.d-photos img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px}
 .doc .d-option span{flex:1;min-width:0}.doc .d-option b{display:block}.doc .d-option small{display:block;font-size:.8rem;color:#52504a;line-height:1.4}
 .doc .d-option em{font-style:normal;font-weight:800;font-size:.85rem;background:#242426;color:#ffd65a;border-radius:99px;padding:5px 12px;text-align:center}
 .doc .d-option:has(input:checked),.doc .d-option.choisie{border-color:#242426;background:#fff1bd}

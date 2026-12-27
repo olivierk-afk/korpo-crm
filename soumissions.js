@@ -1,7 +1,7 @@
 // Soumissions : liste, préparation avec le coûtant interne, envoi au client, suivi, vente.
 import { erreurCourriel, erreurTelephone, cent, nombre, argent, argentCents, STATUTS, EN_ATTENTE, totauxSoumission, coutantSoumission, coutantPrevu, parSt, HEURES_JOUR, prixPourMarge, margeDe, pourcent, heuresTexte, somme, ymd, plusJours, dateCourte } from './calcul.js';
-import { soumissionHtml, lignesVues, decidee } from './doc/documents.js';
-import { $, e, dire, essayer, coordonneesBonnes, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide, boutonRetour } from './outils.js';
+import { soumissionHtml, lignesVues, decidee, STYLES } from './doc/documents.js';
+import { $, e, dire, image, imageEnTexte, essayer, coordonneesBonnes, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide, boutonRetour } from './outils.js';
 import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, avecProduction, estVendeur, estPatron, planifie, leadDe, soumissionDe, equipesMaison, sousTraitants } from './donnees.js';
 import { sousTraitant } from './equipe.js';
 import { aRelancer, blocSuivi, envoyer, lien, questionOuverte, resumeSuivi } from './envois.js';
@@ -20,7 +20,7 @@ const change = () => { modifie = true; dessinerEnregistrer(); };
 export const quitter = async () => !modifie || ((await confirmer('Quitter sans enregistrer ?', 'Les changements faits à cette soumission seront perdus.', 'Quitter')) && !(modifie = false));
 
 const GABARIT = `<div id="soum-liste">
-    <div class="tete"><div><h1>Soumissions</h1><p id="soum-resume"></p></div><button type="button" class="ui-btn ui-btn-primary" id="nouvelle">+ Nouvelle soumission</button></div>
+    <div class="tete"><div><h1>Soumissions</h1><p id="soum-resume"></p></div><div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" data-page="p-reglages" data-id="mes-services">Préparer mes soumissions</button><button type="button" class="ui-btn ui-btn-primary" id="nouvelle">+ Nouvelle soumission</button></div></div>
     <div class="kx-kpis" id="soum-kpis"></div>
     <div class="filtres"><div id="soum-filtres" class="pastilles"></div><input id="soum-chercher" type="search" class="ui-input" placeholder="Chercher un client ou un numéro" aria-label="Chercher une soumission"></div><div id="soumissions" class="ui-card"></div></div>
   <div id="soum-fiche" hidden>
@@ -31,7 +31,8 @@ const GABARIT = `<div id="soum-liste">
         <div id="editeur" class="pile">
           <details class="ui-card pli" id="soum-client"><summary><h2 class="ui-title">Client</h2><span id="soum-client-nom"></span></summary><div class="champs"><div class="rang-champs"><label>Nom<input id="nom" maxlength="160"></label><label>Courriel<input id="courriel" type="email" maxlength="160"></label><label>Téléphone<input id="telephone" type="tel" maxlength="40"></label></div><div id="soum-adresse"></div></div></details>
           <section class="ui-card champs"><div class="titre-ligne"><h2 class="ui-title">Travaux</h2><button type="button" class="ui-btn ui-btn-outline" id="vierge">+ Ligne</button></div><div id="lignes"></div></section>
-          <section class="ui-card champs" id="soum-equipe" hidden></section>
+          <section class="ui-card champs" id="soum-style"></section>
+      <section class="ui-card champs" id="soum-equipe" hidden></section>
           <section class="ui-card champs"><h2 class="ui-title">Conditions</h2><label class="case"><input type="checkbox" id="avec-depot"> Demander un dépôt à la signature</label><div class="rang-champs"><label id="pct-depot">Dépôt (% du total)<input id="depot" type="number" min="0" max="100" step="any" inputmode="decimal"></label><label>Rabais ($)<input id="rabais" type="number" min="0" step="any" inputmode="decimal"></label></div><div class="rang-champs" id="soum-dates"></div><details class="plus-loin" id="soum-textes"><summary>Note et conditions générales</summary><label>Note au client<textarea id="note" rows="3" maxlength="2000"></textarea></label><label>Conditions générales<textarea id="conditions" rows="5" maxlength="6000" placeholder="Garantie, accès au terrain, imprévus, annulation…"></textarea></label></details></section>
         </div>
         <div id="document"></div>
@@ -86,7 +87,7 @@ function dessinerFiche() {
   zone.querySelector('[data-vue="editeur"]').textContent = fige() ? 'Détails' : 'Préparer';
   $('soum-suivi').innerHTML = s.id ? blocSuivi('soumission', s) : '';
   $('soum-suivi').hidden = !$('soum-suivi').innerHTML;
-  dessinerTete(); calculer();
+  dessinerTete(); calculer(); dessinerStyle();
   if (!editeur) dessinerDocument();
 }
 export function dessiner() {
@@ -99,7 +100,7 @@ export function dessiner() {
 export async function ouvrir(id) {
   if (!id) { s = null; modifie = false; return; }
   if (id === 'nouvelle') {
-    charger({ numero: null, client: {}, lignes: [], rabais: 0, depot_pct: Number(S.reglages.depot ?? 15), valide_jusqua: plusJours(ymd(), 30), debut_prevu: null, note: '', conditions: S.reglages.conditions || '', statut: 'brouillon', ...depart });
+    charger({ numero: null, client: {}, lignes: [], rabais: 0, depot_pct: Number(S.reglages.depot ?? 15), valide_jusqua: plusJours(ymd(), Number(S.reglages.validite) || 30), style: S.reglages.style_soumission || 'detaillee', photos: [], debut_prevu: null, note: '', conditions: S.reglages.conditions || '', statut: 'brouillon', ...depart });
     if (depart.lignes) change();
     depart = {};
     return;
@@ -226,6 +227,11 @@ function dessinerArticles() {
     || '<p class="aide">Aucun article. Remplissez une ligne, puis « Enregistrer cet article ».</p>';
 }
 // Le document exact que le client reçoit ; la preuve de signature en plus, pour l'entreprise seulement
+function dessinerStyle() {
+  $('soum-style').hidden = fige();
+  const style = s.style || 'detaillee';
+  $('soum-style').innerHTML = `<label>Style de cette soumission<select id="soum-style-choix">${STYLES.map(([k, n]) => `<option value="${k}"${k === style ? ' selected' : ''}>${n}</option>`).join('')}</select><small>${style === 'choix' ? 'La base est le niveau « Bon ». Marquez « optionnelle » la ligne qui fait « Mieux », puis celle qui fait « Meilleur ».' : STYLES.find(([k]) => k === style)[2]}</small></label>${style === 'photos' ? `<div class="soum-photos">${(s.photos || []).map((p, k) => `<span><img src="${e(image(p))}" alt=""><button type="button" data-photo="${k}" aria-label="Retirer la photo">✕</button></span>`).join('')}</div>${(s.photos || []).length < 4 ? '<label>Ajouter une photo<input type="file" id="soum-photo" accept="image/png,image/jpeg,image/webp"></label>' : ''}` : ''}`;
+}
 const dessinerDocument = () => { $('document').innerHTML = soumissionHtml(s, S.compagnie, { cochees, preuve: true }); };
 
 // ---------- Enregistrer, vendre, changer d'état ----------
@@ -236,7 +242,7 @@ async function enregistrer() {
   const b = $('enregistrer');
   if (b.disabled) return !modifie;
   b.disabled = true;
-  const { client, lignes, rabais, depot_pct, valide_jusqua, debut_prevu, note, conditions } = s, contenu = { client, lignes, rabais, depot_pct: Math.min(100, nombre(depot_pct)), valide_jusqua, debut_prevu, note, conditions, ...(avecProduction() ? { equipe_id: s.equipe_id || null, jours: Math.min(260, nombre(s.jours)) || null } : {}) };
+  const { client, lignes, rabais, depot_pct, valide_jusqua, debut_prevu, note, conditions } = s, contenu = { client, lignes, rabais, depot_pct: Math.min(100, nombre(depot_pct)), valide_jusqua, debut_prevu, note, conditions, style: s.style || 'detaillee', photos: s.photos || [], ...(avecProduction() ? { equipe_id: s.equipe_id || null, jours: Math.min(260, nombre(s.jours)) || null } : {}) };
   let recu = null;
   await essayer(async () => {
     if (!s.id) recu = await creerNumerote('soumissions', { ...contenu, statut: 'brouillon', lead_id: s.lead_id || null }, 1000);
@@ -323,8 +329,14 @@ export function demarrer(fournis) {
     if (['cout_st', 'majoration'].includes(c) && nombre(l.cout_st)) { l.prix = cent(l.cout_st * (1 + nombre(l.majoration) / 100)); boite.querySelector('[data-c=prix]').value = l.prix; }
     change(); if (c === 'qui') dessinerLignes(); calculer();
   });
+  $('soum-style').addEventListener('change', async (ev) => {
+    if (ev.target.id === 'soum-style-choix') { s.style = ev.target.value; cochees = []; }
+    else if (ev.target.files?.[0]) { try { s.photos = [...(s.photos || []), await imageEnTexte(ev.target.files[0], 900, 700)]; } catch { return dire('Cette image ne peut pas être lue. Choisissez un PNG ou un JPG.', 'error'); } }
+    change(); dessinerStyle(); if (vue !== 'editeur') dessinerDocument();
+  });
+  $('soum-style').addEventListener('click', (ev) => { const b = ev.target.closest('[data-photo]'); if (!b) return; ev.stopPropagation(); s.photos = s.photos.filter((x, k) => k !== Number(b.dataset.photo)); change(); dessinerStyle(); });
   $('soum-equipe').addEventListener('input', (ev) => { if (ev.target.id === 'soum-qui') s.equipe_id = ev.target.value || null; else s.jours = nombre(ev.target.value); change(); calculer(); });
-  $('document').addEventListener('change', (ev) => { const k = Number(ev.target.value), haut = scrollY; cochees = ev.target.checked ? [...cochees, k].sort((a, b) => a - b) : cochees.filter((x) => x !== k); calculer(); dessinerDocument(); scrollTo(0, haut); });
+  $('document').addEventListener('change', (ev) => { const k = Number(ev.target.value), haut = scrollY; if (s.style === 'choix') cochees = k >= 0 ? [k] : []; else cochees = ev.target.checked ? [...cochees, k].sort((a, b) => a - b) : cochees.filter((x) => x !== k); calculer(); dessinerDocument(); scrollTo(0, haut); });
   zone.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('[data-ouvrir]')) ev.target.click(); });
   zone.addEventListener('click', async (ev) => {
     const b = ev.target.closest('button, [data-ouvrir]');

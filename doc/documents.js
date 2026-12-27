@@ -29,13 +29,26 @@ function signee(g, verbe, preuve) {
 export const decidee = (s) => ['acceptee', 'vendue'].includes(s?.statut);
 // Tant que rien n'est décidé, le client coche ses options ; ensuite, seules celles qu'il a prises restent
 export const lignesVues = (s, cochees = []) => { const prises = decidee(s) ? s.options_choisies || [] : cochees; return (s.lignes || []).filter((l, k) => !l.optionnel || prises.includes(k)); };
+// Quatre styles : le même contenu et les mêmes montants, présentés autrement
+export const STYLES = [['simple', 'Simple', 'Une page, le total bien en vue. Pour les petits travaux.'], ['detaillee', 'Détaillée', 'Chaque ligne avec sa description et son prix.'], ['photos', 'Avec photos', 'Vos photos avant les travaux, puis le détail.'], ['choix', 'Bon, mieux, meilleur', 'Le client compare et choisit un niveau.']];
+export const NIVEAUX = ['Bon', 'Mieux', 'Meilleur'];
 export function soumissionHtml(s, c, { cochees = [], preuve = false } = {}) {
   const retenues = lignesVues(s, cochees), t = totauxSoumission(s, retenues), options = decidee(s) ? [] : (s.lignes || []).map((l, k) => [k, l]).filter(([, l]) => l.optionnel);
   const regles = [['Validité', `Jusqu’au ${dateEcrite(s.valide_jusqua)}.`], ['Paiement', nombre(s.depot_pct) ? `Dépôt de ${compte(s.depot_pct)} % à la signature, solde à la fin des travaux.` : 'À la fin des travaux.'], ['Début des travaux', `${s.debut_prevu ? dateEcrite(s.debut_prevu) : 'À convenir'}${s.client?.adresse ? `, au ${s.client.adresse}` : ''}.`]];
   if (!s.valide_jusqua) regles.shift();
-  return `<article class="doc">${couverture(c, { debut: 'Votre projet,', fin: 'clair et chiffré.', pastille: `Soumission n° ${s.numero || 'à venir'}`, pour: s.client?.nom })}
-    ${options.length ? section('creme', `${titre('Ajoutez', 'des options.')}<div class="d-choix" role="group" aria-label="Options"><p class="d-aide">Cochez ce que vous voulez ajouter. Prix taxes comprises.</p>${options.map(([k, l]) => `<label class="d-option"><input type="checkbox" value="${k}"${cochees.includes(k) ? ' checked' : ''}><span><b>${e(l.nom)}</b>${l.description ? `<small>${e(l.description)}</small>` : ''}</span><em>+ ${argentCents(taxes(cent(l.quantite * l.prix)).total)}</em></label>`).join('')}</div>`) : ''}
-    ${section('creme', `${titre('Vos', 'travaux.')}${travaux(retenues)}${totaux(t)}${s.note ? `<div class="d-note">${enHtml(s.note)}</div>` : ''}`)}
+  const style = STYLES.some(([k]) => k === s.style) ? s.style : 'detaillee', pastille = `Soumission n° ${s.numero || 'à venir'}`;
+  const tete = style === 'simple' ? section('creme', `<div class="d-court"><div class="d-marque">${marque(c)}</div><p>${[c.telephone, c.courriel, c.rbq && `RBQ ${c.rbq}`].filter(Boolean).map(e).join(' · ')}</p><p class="d-pastille">${pastille}</p>${s.client?.nom ? `<p class="d-pour">Préparé pour : ${e(s.client.nom)}</p>` : ''}<strong>${argentCents(t.total)}</strong><small>Total, taxes comprises</small></div>`) : couverture(c, { debut: 'Votre projet,', fin: 'clair et chiffré.', pastille, pour: s.client?.nom });
+  const photos = style === 'photos' ? (s.photos || []).filter(image) : [];
+  // Bon = les travaux de base ; chaque option ajoute un niveau, un seul à la fois
+  const niveau = ([k, l], rang) => { const prix = totauxSoumission(s, [...retenues.filter((x) => !x.optionnel), l]).total; return `<label class="d-option"><input type="radio" name="niveau" value="${k}"${cochees.includes(k) ? ' checked' : ''}><span><b>${NIVEAUX[rang + 1] || `Option ${rang + 1}`} : ${e(l.nom)}</b>${l.description ? `<small>${e(l.description)}</small>` : ''}</span><em>${argentCents(prix)}</em></label>`; };
+  const choisir = style === 'choix'
+    ? `${titre('Choisissez', 'votre niveau.')}<div class="d-choix" role="radiogroup" aria-label="Niveaux"><p class="d-aide">Prix total, taxes comprises.</p><label class="d-option"><input type="radio" name="niveau" value="-1"${cochees.length ? '' : ' checked'}><span><b>Bon : les travaux de base</b></span><em>${argentCents(totauxSoumission(s, retenues.filter((x) => !x.optionnel)).total)}</em></label>${options.map(niveau).join('')}</div>`
+    : `${titre('Ajoutez', 'des options.')}<div class="d-choix" role="group" aria-label="Options"><p class="d-aide">Cochez ce que vous voulez ajouter. Prix taxes comprises.</p>${options.map(([k, l]) => `<label class="d-option"><input type="checkbox" value="${k}"${cochees.includes(k) ? ' checked' : ''}><span><b>${e(l.nom)}</b>${l.description ? `<small>${e(l.description)}</small>` : ''}</span><em>+ ${argentCents(taxes(cent(l.quantite * l.prix)).total)}</em></label>`).join('')}</div>`;
+  const liste = style === 'simple' ? `<ul class="d-noms">${retenues.map((l) => `<li>${e(l.nom)}</li>`).join('')}</ul>` : travaux(retenues);
+  return `<article class="doc doc-${style}">${tete}
+    ${photos.length ? section('clair', `${titre('Avant', 'les travaux.')}<div class="d-photos">${photos.map((p) => `<img src="${e(p)}" alt="Photo du projet">`).join('')}</div>`) : ''}
+    ${options.length ? section('creme', choisir) : ''}
+    ${section('creme', `${titre('Vos', 'travaux.')}${liste}${totaux(t)}${s.note ? `<div class="d-note">${enHtml(s.note)}</div>` : ''}`)}
     ${section('clair', `${titre('Conditions', 'à retenir.')}<div class="d-regles">${regles.map(([n, x]) => `<div><h3>${n}</h3><p>${e(x)}</p></div>`).join('')}</div>${s.conditions ? `<div class="d-colonnes d-conditions">${enHtml(s.conditions)}</div>` : ''}`)}
     ${signee(s.signature, 'cette soumission', preuve)}</article>`;
 }

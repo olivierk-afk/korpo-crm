@@ -63,7 +63,8 @@ function dessinerTotal() {
 }
 // Une option cochée ne change que les travaux et les totaux : la page ne saute pas
 function choisir(k, prise) {
-  cochees = prise ? [...cochees, k].sort((a, b) => a - b) : cochees.filter((x) => x !== k);
+  if (D.document.style === 'choix') cochees = k >= 0 ? [k] : [];
+  else cochees = prise ? [...cochees, k].sort((a, b) => a - b) : cochees.filter((x) => x !== k);
   const neuf = document.createElement('template');
   neuf.innerHTML = documentHtml();
   for (const quoi of ['.d-prix', '.d-totaux']) $('cl-page').querySelector(quoi).replaceWith(neuf.content.querySelector(quoi));

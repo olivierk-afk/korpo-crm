@@ -376,10 +376,14 @@ function modifier(c) {
 }
 function budget(c) {
   const b = dans('budgets', 'chantier_id', c.id)[0] || budgetVide();
+  // Sans horaire, on choisit l'équipe et les jours ici ; avec un horaire, c'est lui qui compte
+  const libre = !affectationsDe(c).length && equipesMaison().length, sm = soumissionDe(c.soumission_id) || {};
+  const equipe = libre ? [[{ type: 'liste', nom: 'equipe_id', titre: 'Équipe', options: equipesMaison().map((q) => [q.id, q.nom]), vide: 'À choisir', valeur: b.equipe_id || sm.equipe_id || '' }, { type: 'nombre', nom: 'jours', titre: 'Jours de travail', valeur: nombre(b.jours) || nombre(sm.jours) || 1 }]] : [];
   formulaire({ titre: 'Budget du chantier', aide: 'Laissez les heures vides pour les calculer selon l’horaire, et la main-d’œuvre vide pour suivre le salaire de l’équipe choisie.',
-    champs: [{ type: 'nombre', nom: 'contrat', titre: 'Contrat avant taxes ($)', valeur: b.contrat }, [{ type: 'nombre', nom: 'heures', titre: 'Heures prévues', valeur: b.heures_auto === false ? b.heures || '' : '' }, { type: 'nombre', nom: 'main_oeuvre', titre: 'Main-d’œuvre ($)', valeur: b.main_oeuvre_auto === false ? b.main_oeuvre : '' }], BOITE, [{ type: 'nombre', nom: 'materiaux', titre: 'Matériaux ($)', valeur: b.materiaux || '' }, { type: 'nombre', nom: 'sous_traitance', titre: 'Sous-traitance ($)', valeur: b.sous_traitance || '' }], [{ type: 'nombre', nom: 'equipement', titre: 'Équipement ($)', valeur: b.equipement || '' }, { type: 'nombre', nom: 'permis', titre: 'Permis et disposition ($)', valeur: b.permis || '' }], [{ type: 'nombre', nom: 'autre', titre: 'Autres ($)', valeur: b.autre || '' }, { type: 'nombre', nom: 'commission', titre: 'Commission de vente (%)', max: 100, valeur: b.commission || '' }], { type: 'nombre', nom: 'retenue', titre: 'Retenue sur les factures (%)', max: 100, valeur: b.retenue || '', aide: 'Seulement si le contrat en prévoit une.' }],
+    champs: [{ type: 'nombre', nom: 'contrat', titre: 'Contrat avant taxes ($)', valeur: b.contrat }, ...equipe, [{ type: 'nombre', nom: 'heures', titre: 'Heures prévues', valeur: b.heures_auto === false ? b.heures || '' : '' }, { type: 'nombre', nom: 'main_oeuvre', titre: 'Main-d’œuvre ($)', valeur: b.main_oeuvre_auto === false ? b.main_oeuvre : '' }], BOITE, [{ type: 'nombre', nom: 'materiaux', titre: 'Matériaux ($)', valeur: b.materiaux || '' }, { type: 'nombre', nom: 'sous_traitance', titre: 'Sous-traitance ($)', valeur: b.sous_traitance || '' }], [{ type: 'nombre', nom: 'equipement', titre: 'Équipement ($)', valeur: b.equipement || '' }, { type: 'nombre', nom: 'permis', titre: 'Permis et disposition ($)', valeur: b.permis || '' }], [{ type: 'nombre', nom: 'autre', titre: 'Autres ($)', valeur: b.autre || '' }, { type: 'nombre', nom: 'commission', titre: 'Commission de vente (%)', max: 100, valeur: b.commission || '' }], { type: 'nombre', nom: 'retenue', titre: 'Retenue sur les factures (%)', max: 100, valeur: b.retenue || '', aide: 'Seulement si le contrat en prévoit une.' }],
     envoyer: async (v) => {
       const champs = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, nombre(x)]));
+      if (libre) Object.assign(champs, { equipe_id: v.equipe_id || null, jours: nombre(v.jours) });
       if (v.main_oeuvre === null) champs.main_oeuvre = 0;
       if (v.heures === null) champs.heures = nombre(b.heures_auto === false ? 0 : b.heures);
       Object.assign(champs, { heures_auto: v.heures === null, main_oeuvre_auto: v.main_oeuvre === null });
@@ -387,7 +391,9 @@ function budget(c) {
       await garder('budgets', { ...(b.id ? { id: b.id } : { chantier_id: c.id }), ...champs });
       await suivreEquipes(c);
       dessiner(); dire('Budget enregistré.');
-    }, pret: (f) => suivreMarge(f, () => { const v = Object.fromEntries(new FormData(f)); return { chantier: c, budget: { ...v, heures: v.heures || (b.heures_auto === false ? 0 : b.heures), heures_auto: v.heures === '', main_oeuvre_auto: v.main_oeuvre === '' }, affectations: affectationsDe(c) }; }) });
+    }, pret: (f) => { // Choisir une équipe remplace les montants inscrits à la main
+      f.addEventListener('change', (ev) => { if (ev.target.name === 'equipe_id' && ev.target.value) f.elements.heures.value = f.elements.main_oeuvre.value = ''; });
+      suivreMarge(f, () => { const v = Object.fromEntries(new FormData(f)); return { chantier: c, budget: { ...v, heures: v.heures || (b.heures_auto === false ? 0 : b.heures), heures_auto: v.heures === '', main_oeuvre_auto: v.main_oeuvre === '' }, affectations: affectationsDe(c) }; }); } });
 }
 export function nouvelleDepense(chantier = ouvert, d = null) {
   const c = d || { chantier_id: chantier || '', categorie: 'materiaux', le: ymd() };
