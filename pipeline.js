@@ -279,6 +279,7 @@ export function ecrire(l, genre) {
       if (direct) await lire();
       toast(direct ? (sms ? 'Texto envoyé ✓' : `Courriel envoyé à ${v.adresse} ✓`) : 'Inscrit au dossier ✓');
       dessiner();
+      outils.apresMessage?.();
     }).finally(() => { b.disabled = false; });
   };
   if (matchMedia('(hover: hover)').matches) (x.adresse || x.texte).focus();

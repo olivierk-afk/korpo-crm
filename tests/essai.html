@@ -744,6 +744,13 @@ async function courriels() {
   await clic('[data-ecrire]', z(), 700); verifier(fen().querySelector('select[name=modele] option[value=c1]') && fen().querySelector('textarea[name=texte]'), 'répondre ouvre la fenêtre avec les modèles'); await fermer();
   await clic('[data-fiche]', z(), 900); verifier(/Réponse reçue/.test($('pipe-page').textContent), 'la réponse paraît aussi dans la fiche client');
   r = await api({ action: 'courriels_lus', compagnie: 'autre', ids: [m()[0].id] }); verifier(!r.ok, 'une autre entreprise ne touche à rien', r);
+  // Comme chez une vraie entreprise : Gmail relié, et la page Courriel ouverte sans être passé par les clients
+  await charger('toiture', '#/courriels'); await attendre(900); const act = (a, plus = {}) => window.CRM_ESSAI.appelClient({ action: a, compagnie: 'c1', ...plus });
+  await act('gmail_relier'); r = await act('gmail_finir', { code: 'bon', etat: T.boites[0].etat }); await charger2(); await aller('courriels', 900);
+  await clic('[data-nouveau]', z(), 600); await clic('[type=submit]', fen(), 900);
+  verifier(fen()?.querySelector('textarea[name=texte]') && fen().querySelector('[type=submit]'), '« Continuer » ouvre le message, Gmail relié', [r, fen()?.textContent]);
+  const f = fen().querySelector('form'); f.elements.objet.value = 'Essai'; f.elements.texte.value = 'Bonjour, ceci est un essai.'; await clic('[type=submit]', fen(), 1500);
+  verifier(T.courriels.some((x) => x.sens === 'envoye' && x.objet === 'Essai') && /Essai/.test(z().textContent), 'le courriel part et paraît dans la boîte', [fen()?.textContent, $('toast')?.textContent, z().textContent]);
 }
 async function haut() {
   partie = 'Haut du CRM : '; await charger('toiture'); etat.compagnie.logo = ''; await charger2(); verifier($('rail-marque').textContent === 'T' && !$('rail-marque').querySelector('img'), 'sans logo : la première lettre'); etat.compagnie.logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='; await charger2();
