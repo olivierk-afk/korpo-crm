@@ -13,7 +13,7 @@ export async function adresseReponses(x, c) {
   return `reponses-${b.cle}@${domaine(x)}`;
 }
 
-export const inscrireCourriel = (x, champs) => x.essayer(() => x.db.inserer('courriels', { cree_le: x.le, ...champs }));
+export const inscrireCourriel = (x, champs) => x.essayer(() => x.db.inserer('courriels', { cree_le: x.le, archive: false, ...champs }));
 
 const enTexte = (m) => String(m.text || String(m.html || '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')).replace(/\r/g, '').trim();
 
@@ -29,7 +29,7 @@ export async function recevoirReponses(x, d) {
     if (!de || de.endsWith(fin)) continue;
     const l = (await x.db.tous('leads', { compagnie_id: c.id })).find((y) => String(y.courriel || '').trim().toLowerCase() === de);
     const objet = x.ligne(m.subject, 200) || '(sans objet)', texte = enTexte(m).slice(0, 8000), qui = l ? l.entreprise || l.contact : de;
-    await x.db.inserer('courriels', { compagnie_id: c.id, lead_id: l?.id || null, sens: 'recu', de, a: `reponses-${cle}${fin}`, objet, texte, lu: false, ref: d.email_id, cree_le: x.le });
+    await x.db.inserer('courriels', { compagnie_id: c.id, lead_id: l?.id || null, sens: 'recu', de, a: `reponses-${cle}${fin}`, objet, texte, cc: adresses([d.cc].flat().join(' ')).join(', ').slice(0, 500), lu: false, archive: false, ref: d.email_id, cree_le: x.le });
     if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: qui, type: 'courriel', texte: `Réponse reçue : ${objet}\n${texte.slice(0, 600)}` }] }));
     await x.prevenir(c, null, `Réponse de ${qui} : ${objet}`, texte.slice(0, 3000), '#/courriels', de);
   }
@@ -37,6 +37,18 @@ export async function recevoirReponses(x, d) {
 }
 
 export const ACTIONS_COURRIELS = {
+  // Archiver, remettre non lu ou supprimer : seulement les courriels de son entreprise (un vendeur : ceux de ses clients)
+  courriels_ranger: async (x, corps) => {
+    const { c, m } = await membreDe(x, corps.compagnie, true), quoi = String(corps.quoi);
+    x.exiger(['archiver', 'sortir', 'non_lu', 'supprimer'].includes(quoi), 'Geste inconnu.');
+    const ids = new Set((Array.isArray(corps.ids) ? corps.ids : []).slice(0, 200).map(String));
+    for (const y of await x.db.tous('courriels', { compagnie_id: c.id })) {
+      if (!ids.has(String(y.id)) || (m.role === 'vendeur' && !y.lead_id)) continue;
+      if (quoi === 'supprimer') await x.db.retirer('courriels', { id: y.id });
+      else await x.db.maj('courriels', y.id, quoi === 'non_lu' ? { lu: false } : { archive: quoi === 'archiver', ...(quoi === 'archiver' ? { lu: true } : {}) });
+    }
+    return x.bien();
+  },
   // Ouvrir une conversation la marque lue
   courriels_lus: async (x, corps) => {
     const { c } = await membreDe(x, corps.compagnie, true);

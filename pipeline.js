@@ -864,6 +864,16 @@ export const nouveauLead = () => fiche();
 export const etapesPipeline = () => ETAPES;
 export const activiteDe = activite;
 export const aFaireLead = aFaire;
+// Ce qu'il faut pour écrire depuis la boîte Courriel : l'expéditeur et les modèles, déjà remplis pour ce client
+export async function preparerCourriel(id) {
+  if (!compagnie || !leads.length || (id && !leads.some((l) => l.id === id))) await lire();
+  const l = leads.find((x) => x.id === id);
+  return {
+    direct: gmailDirect(), de: S.branchements?.gmail?.adresse || '',
+    modeles: l ? MODELES.filter((m) => !m.texto).map((m) => ({ cle: m.cle, nom: m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase()), objet: remplir(m.objet, l), texte: remplir(m.texte + SIGNATURE, l) })) : [],
+    champs: [['Prénom du client', l ? remplir('{prenom}', l) : ''], ['Nom du client', l ? l.contact || l.entreprise : ''], ['Adresse des travaux', l?.adresse || ''], ['Mon nom', profil.nom], ['Ma compagnie', compagnie.nom]].filter(([, v]) => v)
+  };
+}
 export async function ecrireAu(id) {
   if (!leads.some((l) => l.id === id)) await lire();
   const l = leads.find((x) => x.id === id);

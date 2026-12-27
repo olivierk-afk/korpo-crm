@@ -21,9 +21,9 @@ function entete(t) {
   return parts.map((p) => `=?UTF-8?B?${en64(p)}?=`).join('\r\n ');
 }
 const nomEcrit = (n) => { const propre = String(n || '').replace(/["\\<>]/g, ''), c = entete(propre); return c.startsWith('=?') ? c : `"${c}"`; };
-export function ecrireMessage({ de, adresse, to, subject, texte, html, repondreA }) {
+export function ecrireMessage({ de, adresse, to, cc, subject, texte, html, repondreA }) {
   const partie = (type, t) => `Content-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${lignes(t)}`, coupe = `crm_${crypto.randomUUID()}`;
-  const tete = [`From: ${nomEcrit(de)} <${adresse}>`, `To: ${to}`, `Subject: ${entete(subject)}`, ...(repondreA ? [`Reply-To: ${repondreA}`] : []), 'MIME-Version: 1.0'].join('\r\n');
+  const tete = [`From: ${nomEcrit(de)} <${adresse}>`, `To: ${to}`, ...(cc ? [`Cc: ${cc}`] : []), `Subject: ${entete(subject)}`, ...(repondreA ? [`Reply-To: ${repondreA}`] : []), 'MIME-Version: 1.0'].join('\r\n');
   if (!html) return `${tete}\r\n${partie('text/plain', texte)}`;
   // Le logo voyage avec la page, dans la même enveloppe
   const p = joindreImages(html), lot = `lot_${coupe}`, page = partie('text/html', p.html);
@@ -103,22 +103,29 @@ export const ACTIONS_GMAIL = {
     await x.db.retirer('boites', { id: b.id });
     return x.bien();
   },
-  // Un courriel à un client de la liste. Sans Gmail, le CRM ouvre la messagerie de la personne : rien ne part de l'adresse de Korpo.
+  // Un courriel à un client de la liste, ou depuis la boîte à une autre adresse (transfert, copie).
+  // Sans Gmail, le CRM ouvre la messagerie de la personne : rien ne part de l'adresse de Korpo.
   courriel_lead: async (x, corps) => {
-    const l = await x.db.un('leads', { id: String(corps.lead || '') }), { c, m } = await membreDe(x, l?.compagnie_id, true), objet = x.ligne(corps.objet, 200), message = x.texte(corps.texte, 3000), to = String(l.courriel || '').trim().toLowerCase();
+    const l = corps.lead ? await x.db.un('leads', { id: String(corps.lead) }) : null;
+    const { c, m } = await membreDe(x, corps.lead ? l?.compagnie_id : corps.compagnie, true), objet = x.ligne(corps.objet, 200), message = x.texte(corps.texte, 3000);
+    const liste = (v) => String(v || '').split(/[,;]/).map((y) => y.trim().toLowerCase()).filter(Boolean);
+    const a = liste(corps.a || l?.courriel), cc = liste(corps.cc), tous = [...a, ...cc];
+    // Un vendeur écrit à ses clients, pas à n'importe qui
+    x.exiger(m.role !== 'vendeur' || (l && tous.every((y) => y === String(l.courriel || '').trim().toLowerCase())), 'Vous pouvez écrire seulement à vos clients.', 403);
     x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour envoyer des courriels.', 402);
-    x.exiger(!l.ne_pas_appeler, 'Cette personne a demandé de ne plus être contactée.');
-    x.exiger(x.courrielValide(to), 'Le courriel de ce client n’est pas valide.');
+    x.exiger(a.length && tous.length <= 6 && tous.every((y) => x.courrielValide(y)), l && !corps.a ? 'Le courriel de ce client n’est pas valide.' : 'Vérifiez les adresses (6 au maximum).');
+    const refus = l?.ne_pas_appeler || (await x.db.tous('leads', { compagnie_id: c.id })).some((y) => y.ne_pas_appeler && tous.includes(String(y.courriel || '').trim().toLowerCase()));
+    x.exiger(!refus, 'Cette personne a demandé de ne plus être contactée.');
     x.exiger(objet && message, 'Écrivez un objet et un message.');
     x.exiger(!/\[[^\]]+\]/.test(`${objet} ${message}`), 'Remplissez les champs entre [crochets] avant d’envoyer.');
     await x.limiter(`envoi:${c.id}`, 200, 24, 'Limite de 200 envois par jour atteinte. Réessayez demain.');
     // La réponse du client revient dans le CRM quand la réception est offerte
     const retour = await adresseReponses(x, c);
-    const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to, subject: objet, texte: message, ...(retour ? { repondreA: retour } : {}) });
+    const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to: a.join(', '), ...(cc.length ? { cc: cc.join(', ') } : {}), subject: objet, texte: message, ...(retour ? { repondreA: retour } : {}) });
     x.exiger(r === 'gmail', r === 'panne' ? 'Gmail n’a pas confirmé l’envoi. Regardez vos messages envoyés avant de réessayer.' : 'Votre Gmail n’est plus connecté. Reconnectez-le dans Réglages, Options.', 502);
     const modele = x.ligne(corps.modele, 40);
-    await inscrireCourriel(x, { compagnie_id: c.id, lead_id: l.id, sens: 'envoye', de: m.courriel, a: to, objet, texte: message, par: m.nom || m.courriel, lu: true });
-    await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: m.nom || m.courriel, type: 'courriel', texte: `${objet}\n${message}`, ...(modele ? { modele } : {}) }] }));
+    await inscrireCourriel(x, { compagnie_id: c.id, lead_id: l?.id || null, sens: 'envoye', de: m.courriel, a: a.join(', '), cc: cc.join(', '), objet, texte: message, par: m.nom || m.courriel, lu: true });
+    if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: m.nom || m.courriel, type: 'courriel', texte: `${objet}\n${message}`, ...(modele ? { modele } : {}) }] }));
     return x.bien();
   }
 };

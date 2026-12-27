@@ -727,8 +727,8 @@ async function rdv() {
 }
 async function courriels() {
   partie = 'Courriel : '; await charger('toiture'); const api = window.CRM_ESSAI.appelClient, l = T.leads.find((x) => x.courriel && !x.ne_pas_appeler);
-  await aller('courriels', 800); const z = () => $('p-courriels'); verifier(/Aucun courriel/.test(z().textContent) && d.querySelector('[data-page="p-courriels"]'), 'l’onglet existe sous Ventes, vide au départ', z().textContent);
-  await clic('[data-nouveau]', z(), 500); verifier(fen().querySelector('select[name=client] option'), 'on choisit à quel client écrire'); await fermer();
+  await aller('courriels', 800); const z = () => $('p-courriels'); verifier(/Aucune réponse de client/.test(z().textContent) && d.querySelector('[data-page="p-courriels"]'), 'l’onglet existe sous Ventes, vide au départ', z().textContent);
+  await clic('[data-nouveau]', z(), 700); verifier(z().querySelector('.kx-composeur input[name=a]') && /Gmail/.test(z().textContent), 'sans Gmail, la boîte dit comment envoyer'); await clic('[data-annuler]', z(), 300);
   // La réponse d'un client arrive à l'adresse du CRM
   await etat.canal({ canal: 'courriel', brut: '{}' }).catch(() => {});
   const cle = 'a'.repeat(24); T.branchements.push({ id: 'b-courriels', compagnie_id: 'c1', genre: 'courriels', cle, actif: true, donnees: {} });
@@ -739,18 +739,32 @@ async function courriels() {
   await envoyer2({ id: 'courriel-faux1234', sceau: 'faux' }); verifier(m().length === 1, 'un faux avis est refusé');
   await charger2(); await aller('courriels', 900); const b = () => d.querySelector('#desktop-sidebar-nav [data-page="p-courriels"] .pastille');
   verifier(b()?.textContent === '1' && z().querySelector('.neuve'), 'la pastille montre 1 non lu', z().textContent);
-  await clic('[data-conv]', z(), 700); verifier(/jeudi/.test(z().textContent) && !z().querySelector('b.jeudi, article b') && !b() && m()[0].lu === true, 'ouvrir la conversation la marque lue, sans exécuter de balises');
-  verifier(z().querySelector('[data-fiche]') && z().querySelector('[data-ecrire]'), 'lien vers la fiche et bouton Répondre');
-  await clic('[data-ecrire]', z(), 700); verifier(fen().querySelector('select[name=modele] option[value=c1]') && fen().querySelector('textarea[name=texte]'), 'répondre ouvre la fenêtre avec les modèles'); await fermer();
+  await clic('[data-conv]', z(), 700); verifier(/jeudi/.test(z().textContent) && !z().querySelector('article p b') && !b() && m()[0].lu === true, 'ouvrir la conversation la marque lue, sans exécuter de balises');
+  verifier(z().querySelector('[data-fiche]') && z().querySelector('[data-repondre]'), 'lien vers la fiche et bouton Répondre');
+  await clic('[data-repondre]', z(), 900); verifier(fen().querySelector('select[name=modele] option[value=c1]') && fen().querySelector('textarea[name=texte]'), 'répondre ouvre la fenêtre avec les modèles'); await fermer();
   await clic('[data-fiche]', z(), 900); verifier(/Réponse reçue/.test($('pipe-page').textContent), 'la réponse paraît aussi dans la fiche client');
   r = await api({ action: 'courriels_lus', compagnie: 'autre', ids: [m()[0].id] }); verifier(!r.ok, 'une autre entreprise ne touche à rien', r);
   // Comme chez une vraie entreprise : Gmail relié, et la page Courriel ouverte sans être passé par les clients
   await charger('toiture', '#/courriels'); await attendre(900); const act = (a, plus = {}) => window.CRM_ESSAI.appelClient({ action: a, compagnie: 'c1', ...plus });
   await act('gmail_relier'); r = await act('gmail_finir', { code: 'bon', etat: T.boites[0].etat }); await charger2(); await aller('courriels', 900);
-  await clic('[data-nouveau]', z(), 600); await clic('[type=submit]', fen(), 900);
-  verifier(fen()?.querySelector('textarea[name=texte]') && fen().querySelector('[type=submit]'), '« Continuer » ouvre le message, Gmail relié', [r, fen()?.textContent]);
-  const f = fen().querySelector('form'); f.elements.objet.value = 'Essai'; f.elements.texte.value = 'Bonjour, ceci est un essai.'; await clic('[type=submit]', fen(), 1500);
-  verifier(T.courriels.some((x) => x.sens === 'envoye' && x.objet === 'Essai') && /Essai/.test(z().textContent), 'le courriel part et paraît dans la boîte', [fen()?.textContent, $('toast')?.textContent, z().textContent]);
+  const c = () => z().querySelector('.kx-composeur'), mettre = (n, v) => { const x = c().elements[n]; x.value = v; x.dispatchEvent(new w.Event('input', { bubbles: true })); x.dispatchEvent(new w.Event('change', { bubbles: true })); };
+  const cli = T.leads.find((x) => x.courriel && !x.ne_pas_appeler);
+  await clic('[data-nouveau]', z(), 900); mettre('a', cli.courriel); await attendre(900);
+  verifier(c()?.elements.modele?.querySelector('option[value=c1]'), 'choisir un client donne ses modèles, dans la page');
+  mettre('modele', 'c1'); verifier(c().elements.objet.value && c().elements.texte.value.includes('Bonjour'), 'le modèle remplit l’objet et le message');
+  mettre('objet', 'Essai'); mettre('texte', 'Bonjour, ceci est un essai.'); c().elements.texte.setSelectionRange(0, 0); const ch = c().elements.champ; mettre('champ', ch.options[ch.options.length - 1].value); verifier(c().elements.texte.value.length > 27, 'on insère un champ dans le message');
+  await clic('.kx-composeur [type=submit]', z(), 1500);
+  const envoye = () => T.courriels.filter((x) => x.sens === 'envoye');
+  verifier(envoye().length === 1 && envoye()[0].lead_id === cli.id && /Envoyés/.test(z().textContent) && /Essai/.test(z().querySelector('.kx-mail-liste')?.textContent), 'le courriel part et paraît dans « Envoyés »', [$('toast')?.textContent, z().textContent]);
+  await clic('[data-conv]', z(), 700); await clic('[data-transferer]', z(), 900); verifier(c().elements.texte.value.includes('Message transféré') && !c().elements.a.value, 'transférer reprend le message');
+  mettre('a', 'comptable@exemple.test'); mettre('cc', 'associe@exemple.test'); await clic('.kx-composeur [type=submit]', z(), 1500);
+  verifier(envoye().length === 2 && envoye().some((x) => x.a === 'comptable@exemple.test' && x.cc === 'associe@exemple.test'), 'envoi à une autre adresse, avec copie', [$('toast')?.textContent, envoye()]);
+  await clic('[data-ranger=archiver]', z(), 1200); await clic('[data-dossier=archives]', z(), 500); verifier(z().querySelector('[data-conv]') && envoye().every((x) => x.archive), 'la conversation va dans les archives');
+  await clic('[data-conv]', z(), 600); await clic('[data-ranger=sortir]', z(), 1200); await clic('[data-dossier=envoyes]', z(), 500); await clic('[data-conv]', z(), 600);
+  await clic('[data-ranger=supprimer]', z(), 600); verifier(/pour de bon/.test(fen()?.textContent) && envoye().length === 2, 'supprimer demande confirmation'); await clic('[type=submit]', fen(), 1500);
+  verifier(!envoye().length, 'la conversation est supprimée', envoye());
+  const r2 = await act('courriel_lead', { a: 'x@exemple.test, pas-une-adresse', objet: 'o', texte: 't' }); verifier(!r2.ok, 'une mauvaise adresse est refusée', r2);
+
 }
 async function haut() {
   partie = 'Haut du CRM : '; await charger('toiture'); etat.compagnie.logo = ''; await charger2(); verifier($('rail-marque').textContent === 'T' && !$('rail-marque').querySelector('img'), 'sans logo : la première lettre'); etat.compagnie.logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='; await charger2();
