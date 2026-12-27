@@ -1,0 +1,11 @@
+# Protections envoyées par Cloudflare Pages avec chaque page
+/*
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), payment=()
+
+# Le formulaire de demande s’intègre dans le site de l’entreprise
+/demande
+  ! X-Frame-Options
