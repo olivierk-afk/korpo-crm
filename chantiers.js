@@ -409,7 +409,8 @@ function budget(c) {
       await garder('budgets', { ...(b.id ? { id: b.id } : { chantier_id: c.id }), ...champs });
       await suivreEquipes(c);
       dessiner(); dire('Budget enregistré.');
-    }, pret: (f) => { // Choisir une équipe remplace les montants inscrits à la main
+    }, pret: (f) => { // Choisir une équipe remplace les montants inscrits à la main ; changer les heures ou les jours recalcule la main-d'œuvre
+      f.addEventListener('input', (ev) => { if (['heures', 'jours'].includes(ev.target.name)) f.elements.main_oeuvre.value = ''; });
       f.addEventListener('input', (ev) => { if (!['st_taux', 'st_heures'].includes(ev.target.name)) return; const h = nombre(f.elements.st_taux.value) * nombre(f.elements.st_heures.value); if (h) f.elements.sous_traitance.value = cent(h); });
       f.addEventListener('change', (ev) => { if (ev.target.name === 'equipe_id' && ev.target.value) f.elements.heures.value = f.elements.main_oeuvre.value = ''; });
       suivreMarge(f, () => { const v = Object.fromEntries(new FormData(f)); return { chantier: c, budget: { ...v, heures: v.heures || (b.heures_auto === false ? 0 : b.heures), heures_auto: v.heures === '', main_oeuvre_auto: v.main_oeuvre === '' }, affectations: affectationsDe(c) }; }); } });

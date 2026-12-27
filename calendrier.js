@@ -6,12 +6,27 @@ import { S, garder, relire, chantierDe, equipeDe, dans, nomChantier, membresDe, 
 const estEquipe = () => estTerrain() || estVendeur();
 import { planifier, dureeSuggeree, lienItineraire } from './chantiers.js';
 
-export const tables = ['affectations', 'chantiers', 'equipes', 'employes', 'heures', 'budgets'];
+export const tables = ['affectations', 'chantiers', 'equipes', 'employes', 'heures', 'budgets', 'leads'];
 let outils = {}, vue = 'semaine', jour = ymd(), glisse = null, meteo = {}, ville = '', meteoLe = 0, passes = false;
 const zone = $('p-calendrier');
 const visibles = () => S.affectations.filter((a) => !a.chantier_id || (chantierDe(a.chantier_id) && chantierDe(a.chantier_id).statut !== 'annule'));
 const titreDe = (a) => (a.chantier_id ? nomChantier(chantierDe(a.chantier_id)) : a.note || 'Autre');
 const rangees = () => [...S.equipes.filter((q) => q.actif !== false || visibles().some((a) => a.equipe_id === q.id)), ...(visibles().some((a) => !a.equipe_id) ? [{ id: '', nom: 'Équipe à choisir', couleur: '#9c998f' }] : [])];
+// ---------- Ce qu'on choisit de voir : plusieurs cases à la fois. Les conflits et la pluie regardent toujours tout ----------
+const CHOIX = [['rdv', 'Rendez-vous'], ['en_cours', 'Chantiers en cours'], ['a_venir', 'Chantiers à venir'], ['termine', 'Chantiers terminés'], ['autre', 'Autres']];
+const CLE = 'crm-calendrier-caches';
+const lireCaches = () => { try { return new Set(JSON.parse(localStorage.getItem(CLE) || '[]')); } catch { return new Set(); } };
+let caches = lireCaches();
+const genreDe = (a) => { const s = chantierDe(a.chantier_id)?.statut; return !a.chantier_id ? 'autre' : s === 'en_cours' || s === 'termine' ? s : 'a_venir'; };
+const affichees = () => visibles().filter((a) => !caches.has(genreDe(a)));
+const tousRdv = () => (estTerrain() ? [] : (S.leads || []).filter((l) => l.activite === 'Rencontre' && l.relance_le && l.etape !== 'perdu'));
+const rdvLe = (j) => (caches.has('rdv') ? [] : tousRdv().filter((l) => l.relance_le === j).sort((a, b) => String(a.relance_heure || '').localeCompare(String(b.relance_heure || ''))));
+const nomRdv = (l) => l.entreprise || l.contact || 'Client';
+const qui = (l) => S.membres.find((m) => m.courriel === l.responsable)?.nom || l.responsable || '';
+const detailRdv = (l) => [l.relance_heure ? heureTexte(l.relance_heure) : '', qui(l)].filter(Boolean).join(' · ');
+const barreRdv = (l, i) => `<button type="button" class="cal-barre rdv" style="grid-column:${i + 1};--c:#3b6fd4" data-rdv="${e(l.id)}" title="${e(nomRdv(l))}"><b>${e(nomRdv(l))}</b><small>${e(detailRdv(l))}</small></button>`;
+const filtres = () => `<fieldset class="cal-filtres"><legend>Voir</legend>${CHOIX.filter(([k]) => (k !== 'rdv' || !estTerrain()) && (k !== 'autre' || S.affectations.some((a) => !a.chantier_id))).map(([k, nom]) => `<label><input type="checkbox" data-voir="${k}"${caches.has(k) ? '' : ' checked'}><span>${nom}</span></label>`).join('')}</fieldset>`;
+
 // Un chantier terminé plus tôt que prévu ne bloque plus l'équipe
 const vivante = (a) => chantierDe(a.chantier_id)?.statut !== 'termine';
 const conflitDe = (a) => (vivante(a) ? visibles().find((x) => vivante(x) && enConflit(a, x)) : null);
@@ -47,9 +62,10 @@ function barreDe({ a, de, long }, jours) {
     <b>${conflit ? ico('alerte') : ''}${e(titreDe(a))}</b><small>${tous.length > 1 ? `jour ${rang}${long > 1 ? ` à ${rang + long - 1}` : ''} sur ${tous.length}` : ''}${a.heure_debut ? `${tous.length > 1 ? ' · ' : ''}${heureTexte(a.heure_debut)}${a.heure_fin ? ` à ${heureTexte(a.heure_fin)}` : ''}` : ''}${sur ? ` · ${sur} sur place` : ''}</small></button>`;
 }
 function semaine() {
-  const jours = semaineDe(jour), auj = ymd(), toutes = visibles().filter((a) => a.fin >= jours[0] && a.debut <= jours[6]);
-  if (!S.equipes.length) return `<section class="ui-card">${vide('Créez vos équipes pour remplir le calendrier.', estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-equipes>Créer une équipe</button>')}</section>`;
-  return `<section class="ui-card cal" data-defile="cal"><div class="cal-tete"><span></span>${jours.map((j) => `<div class="cal-jour${j === auj ? ' auj' : ''}${ferme(j) ? ' conge' : ''}"><b>${midi(j).toLocaleDateString('fr-CA', { weekday: 'short' })} ${midi(j).getDate()}</b>${conge(j) ? `<small class="nom-conge">${e(conge(j))}</small>` : ''}${caseMeteo(j)}${meteo[j]?.genre === 'pluie' && j >= auj && !estEquipe() && toutes.some((a) => travaille(a, j)) ? `<button type="button" data-pluie="${j}">Décaler</button>` : ''}</div>`).join('')}</div>
+  const jours = semaineDe(jour), auj = ymd(), toutes = affichees().filter((a) => a.fin >= jours[0] && a.debut <= jours[6]), rdvs = jours.flatMap((j, i) => rdvLe(j).map((l) => barreRdv(l, i)));
+  if (!S.equipes.length && !tousRdv().length) return `<section class="ui-card">${vide('Créez vos équipes pour remplir le calendrier.', estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-equipes>Créer une équipe</button>')}</section>`;
+  return `<section class="ui-card cal" data-defile="cal"><div class="cal-tete"><span></span>${jours.map((j) => `<div class="cal-jour${j === auj ? ' auj' : ''}${ferme(j) ? ' conge' : ''}"><b>${midi(j).toLocaleDateString('fr-CA', { weekday: 'short' })} ${midi(j).getDate()}</b>${conge(j) ? `<small class="nom-conge">${e(conge(j))}</small>` : ''}${caseMeteo(j)}${meteo[j]?.genre === 'pluie' && j >= auj && !estEquipe() && visibles().some((a) => travaille(a, j)) ? `<button type="button" data-pluie="${j}">Décaler</button>` : ''}</div>`).join('')}</div>
+    ${rdvs.length ? `<div class="cal-rang"><div class="cal-nom"><b><i class="point" style="--c:#3b6fd4"></i>Rendez-vous</b><small>Représentants</small></div><div class="cal-jours">${jours.map((j, i) => `<span class="cal-case${j === auj ? ' auj' : ''}${ferme(j) ? ' conge' : ''}" style="grid-column:${i + 1}"></span>`).join('')}${rdvs.join('')}</div></div>` : ''}
     ${rangees().map((q) => `<div class="cal-rang"><div class="cal-nom"><b><i class="point" style="--c:${e(q.couleur)}"></i>${e(q.nom)}</b><small>${q.sous_traitant ? 'Sous-traitant' : q.id ? membresDe(q.id).map((x) => e(x.nom.split(' ')[0])).join(', ') || 'Personne' : ''}</small></div>
       <div class="cal-jours" data-equipe="${e(q.id)}">${jours.map((j, i) => `<span class="cal-case${j === auj ? ' auj' : ''}${ferme(j) ? ' conge' : ''}" style="grid-column:${i + 1}"></span>`).join('')}${toutes.filter((a) => (a.equipe_id || '') === q.id).flatMap((a) => morceaux(a, jours)).sort((x, y) => x.de - y.de || y.long - x.long).map((m) => barreDe(m, jours)).join('')}</div></div>`).join('')}</section>
     ${ville ? `<p class="aide">Météo de ${e(ville)} : Environnement et Changement climatique Canada.</p>` : ''}`;
@@ -58,11 +74,11 @@ function semaine() {
 function agenda() {
   // La semaine en cours commence aujourd'hui : les jours passés restent à un clic
   const auj = ymd(), semaine = semaineDe(jour), cache = !passes && semaine.includes(auj) && semaine[0] < auj, jours = cache ? semaine.filter((j) => j >= auj) : semaine;
-  return `<div class="agenda">${cache ? '<button type="button" class="ui-btn ui-btn-ghost" data-passes>Voir les jours passés</button>' : ''}${jours.map((j) => { const l = visibles().filter((a) => travaille(a, j)); return `<section class="ui-card${j === auj ? ' auj' : ''}"><h2>${midi(j).toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric' })}${conge(j) ? `<small class="nom-conge">${e(conge(j))}</small>` : ''}${caseMeteo(j)}${meteo[j]?.genre === 'pluie' && j >= auj && l.length && !estEquipe() ? `<button type="button" data-pluie="${j}">Décaler</button>` : ''}</h2>${l.map((a) => `<button type="button" class="doc-lien" data-affectation="${e(a.id)}"><b><i class="point" style="--c:${e(equipeDe(a.equipe_id)?.couleur || '#9c998f')}"></i> ${e(titreDe(a))}</b><small>${e(equipeDe(a.equipe_id)?.nom || 'Équipe à choisir')}${a.heure_debut ? ` · ${heureTexte(a.heure_debut)}` : ''}${chantierDe(a.chantier_id)?.adresse ? ` · ${e(chantierDe(a.chantier_id).adresse)}` : ''}</small></button>`).join('') || `<p class="aide">${conge(j) ? 'Congé.' : 'Rien de prévu.'}</p>`}</section>`; }).join('')}</div>`;
+  return `<div class="agenda">${cache ? '<button type="button" class="ui-btn ui-btn-ghost" data-passes>Voir les jours passés</button>' : ''}${jours.map((j) => { const l = affichees().filter((a) => travaille(a, j)), r = rdvLe(j); return `<section class="ui-card${j === auj ? ' auj' : ''}"><h2>${midi(j).toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric' })}${conge(j) ? `<small class="nom-conge">${e(conge(j))}</small>` : ''}${caseMeteo(j)}${meteo[j]?.genre === 'pluie' && j >= auj && l.length && !estEquipe() ? `<button type="button" data-pluie="${j}">Décaler</button>` : ''}</h2>${l.map((a) => `<button type="button" class="doc-lien" data-affectation="${e(a.id)}"><b><i class="point" style="--c:${e(equipeDe(a.equipe_id)?.couleur || '#9c998f')}"></i> ${e(titreDe(a))}</b><small>${e(equipeDe(a.equipe_id)?.nom || 'Équipe à choisir')}${a.heure_debut ? ` · ${heureTexte(a.heure_debut)}` : ''}${chantierDe(a.chantier_id)?.adresse ? ` · ${e(chantierDe(a.chantier_id).adresse)}` : ''}</small></button>`).join('') + r.map((x) => `<button type="button" class="doc-lien" data-rdv="${e(x.id)}"><b><i class="point" style="--c:#3b6fd4"></i> Rendez-vous : ${e(nomRdv(x))}</b><small>${e(detailRdv(x))}</small></button>`).join('') || `<p class="aide">${conge(j) ? 'Congé.' : 'Rien de prévu.'}</p>`}</section>`; }).join('')}</div>`;
 }
 function mois() {
   const premier = `${jour.slice(0, 7)}-01`, debut = debutSemaine(premier), auj = ymd(), cases = Array.from({ length: 42 }, (_, i) => plusJours(debut, i)).filter((j, i, t) => t[Math.floor(i / 7) * 7].slice(0, 7) <= jour.slice(0, 7));
-  return `<section class="ui-card mois-grille">${['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'].map((d) => `<b class="mois-nom">${d}</b>`).join('')}${cases.map((j) => { const l = visibles().filter((a) => travaille(a, j)); return `<button type="button" class="mois-jour${j.slice(0, 7) !== jour.slice(0, 7) ? ' hors' : ''}${j === auj ? ' auj' : ''}" data-semaine="${j}" aria-label="${dateLongue(j)}${conge(j) ? `, ${e(conge(j))}` : ''} : ${l.length} chantier${l.length > 1 ? 's' : ''}"><b>${midi(j).getDate()}${conge(j) ? `<small class="nom-conge">${e(conge(j))}</small>` : ''}</b>${l.slice(0, 3).map((a) => `<span style="--c:${e(equipeDe(a.equipe_id)?.couleur || '#9c998f')}">${e(titreDe(a))}</span>`).join('')}${l.length > 3 ? `<em>+ ${l.length - 3}</em>` : ''}</button>`; }).join('')}</section>`;
+  return `<section class="ui-card mois-grille">${['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'].map((d) => `<b class="mois-nom">${d}</b>`).join('')}${cases.map((j) => { const l = [...rdvLe(j).map((x) => ({ c: '#3b6fd4', t: nomRdv(x) })), ...affichees().filter((a) => travaille(a, j)).map((a) => ({ c: equipeDe(a.equipe_id)?.couleur || '#9c998f', t: titreDe(a) }))]; return `<button type="button" class="mois-jour${j.slice(0, 7) !== jour.slice(0, 7) ? ' hors' : ''}${j === auj ? ' auj' : ''}" data-semaine="${j}" aria-label="${dateLongue(j)}${conge(j) ? `, ${e(conge(j))}` : ''} : ${l.length} à l’horaire"><b>${midi(j).getDate()}${conge(j) ? `<small class="nom-conge">${e(conge(j))}</small>` : ''}</b>${l.slice(0, 3).map((x) => `<span style="--c:${e(x.c)}">${e(x.t)}</span>`).join('')}${l.length > 3 ? `<em>+ ${l.length - 3}</em>` : ''}</button>`; }).join('')}</section>`;
 }
 function bacAPlanifier() {
   const l = S.chantiers.filter((c) => c.statut === 'a_planifier');
@@ -75,7 +91,7 @@ export function dessiner() {
   peindre(zone, `<div class="tete"><div><h1>Calendrier</h1><p>${vue === 'mois' ? midi(jour).toLocaleDateString('fr-CA', { month: 'long', year: 'numeric' }) : `${dateCourte(jours[0])} au ${dateCourte(jours[6])}`}</p></div>
       ${onglets([['semaine', 'Semaine'], ['mois', 'Mois']], vue, 'data-vue')}<div class="pas"><button type="button" class="rond" data-pas="-1" aria-label="Précédent">${ico('gauche')}</button><button type="button" class="ui-btn ui-btn-outline" data-pas="0">Aujourd’hui</button><button type="button" class="rond" data-pas="1" aria-label="Suivant">${ico('droite')}</button></div>
       ${estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-ajouter>+ À l’horaire</button>'}</div>
-    ${vue === 'mois' ? mois() : telephone ? agenda() : semaine()}${bacAPlanifier()}`);
+    ${filtres()}${vue === 'mois' ? mois() : telephone ? agenda() : semaine()}${bacAPlanifier()}`);
   lireMeteo();
 }
 
@@ -145,10 +161,19 @@ export function demarrer(fournis) {
     if ('passes' in d) { passes = true; return dessiner(); }
     if (d.semaine) { jour = d.semaine; vue = 'semaine'; return dessiner(); }
     if (d.pluie) return pluie(d.pluie);
+    if (d.rdv) return outils.aller('tab-pipeline', d.rdv);
     if (d.affectation) return voirAffectation(d.affectation);
     if (d.chantier) return planifier(d.chantier);
     if ('ajouter' in d) return planifier(null, null, { debut: jour >= ymd() ? jour : ymd() });
     if ('equipes' in d) return outils.aller('p-equipe');
+  });
+  zone.addEventListener('change', (ev) => {
+    const k = ev.target.dataset.voir;
+    if (!k) return;
+    if (ev.target.checked) caches.delete(k); else caches.add(k);
+    try { localStorage.setItem(CLE, JSON.stringify([...caches])); } catch (x) { console.warn(x); }
+    dessiner();
+    zone.querySelector(`[data-voir="${k}"]`)?.focus();
   });
   zone.addEventListener('dragstart', (ev) => {
     const b = ev.target.closest('[data-affectation], [data-chantier]');
@@ -158,8 +183,8 @@ export function demarrer(fournis) {
     ev.dataTransfer.setData('text/plain', 'horaire');
     setTimeout(() => zone.classList.add('glisse'));
   });
-  zone.addEventListener('dragover', (ev) => { if (glisse && ev.target.closest('.cal-jours')) ev.preventDefault(); });
-  zone.addEventListener('drop', (ev) => { const r = ev.target.closest('.cal-jours'); if (!r || !glisse) return; ev.preventDefault(); poser(ev, r); glisse = null; zone.classList.remove('glisse'); });
+  zone.addEventListener('dragover', (ev) => { if (glisse && ev.target.closest('.cal-jours[data-equipe]')) ev.preventDefault(); });
+  zone.addEventListener('drop', (ev) => { const r = ev.target.closest('.cal-jours[data-equipe]'); if (!r || !glisse) return; ev.preventDefault(); poser(ev, r); glisse = null; zone.classList.remove('glisse'); });
   zone.addEventListener('dragend', () => { glisse = null; zone.classList.remove('glisse'); });
   let large = innerWidth < 768;
   addEventListener('resize', () => { if (large !== innerWidth < 768) { large = innerWidth < 768; if (zone.checkVisibility()) dessiner(); } });
