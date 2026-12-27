@@ -4,7 +4,6 @@ import { soumissionHtml, lignesVues, decidee, STYLES } from './doc/documents.js'
 import { $, e, dire, image, imageEnTexte, essayer, coordonneesBonnes, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide, boutonRetour } from './outils.js';
 import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, avecProduction, estVendeur, estPatron, planifie, leadDe, soumissionDe, equipesMaison, sousTraitants } from './donnees.js';
 import { sousTraitant } from './equipe.js';
-import { poserQuestions } from './questions.js';
 import { aRelancer, blocSuivi, envoyer, lien, questionOuverte, resumeSuivi } from './envois.js';
 
 export const tables = ['soumissions', 'suivis', 'articles', 'leads', 'equipes', 'employes', 'taux', 'chantiers', 'factures', 'paiements'];
@@ -115,23 +114,6 @@ const nouvelle = (plus = {}) => { depart = plus; return outils.aller('p-soumissi
 const modeles = () => (S.reglages.modeles || []).filter((m) => m.nom && m.lignes?.length);
 // Une soumission part d'un modèle ou d'une page vide : la question ne se pose que s'il y a des modèles
 function commencer(plus = {}, services = []) {
-  if (estVendeur()) return choisirModele(plus, services);
-  const rang = (x) => (services.includes(x.service) ? 0 : 1);
-  const travaux = [
-    ...modeles().map((m) => ({ nom: m.nom, service: m.service, lignes: m.lignes, detail: m.lignes.map((l) => l.nom).join(', ') })),
-    ...S.articles.filter((a) => a.service && (a.description || nombre(a.prix) || nombre(a.cout))).map((a) => ({ nom: a.nom, service: a.service, lignes: [ligneDe(a)], detail: nombre(a.prix) ? argentCents(a.prix) : 'Prix à inscrire' }))
-  ].sort((a, b) => rang(a) - rang(b));
-  poserQuestions({
-    plus, travaux, autrement: (p) => choisirModele(p, services),
-    finir: async (d, suite) => {
-      await nouvelle({ ...d });
-      if (s?.id) return;
-      if (suite === 'envoyer') return ACTIONS.envoyer();
-      vue = 'apercu'; dessinerFiche();
-    }
-  });
-}
-function choisirModele(plus = {}, services = []) {
   const l = [...modeles()].sort((a, b) => services.includes(b.service) - services.includes(a.service));
   // Un service déjà décrit arrive avec son prix, ses matériaux et ses heures ; ceux que le client a demandés passent en premier
   const fiches = S.articles.filter((a) => a.service && (a.description || nombre(a.prix) || nombre(a.cout))).sort((a, b) => services.includes(b.service) - services.includes(a.service) || a.nom.localeCompare(b.nom, 'fr'));
