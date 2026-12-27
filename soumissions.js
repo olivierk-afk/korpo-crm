@@ -235,7 +235,8 @@ function dessinerStyle() {
   const style = s.style || 'detaillee';
   $('soum-style').innerHTML = `<label>Style de cette soumission<select id="soum-style-choix">${STYLES.map(([k, n]) => `<option value="${k}"${k === style ? ' selected' : ''}>${n}</option>`).join('')}</select><small>${style === 'choix' ? 'La base est le niveau « Bon ». Marquez « optionnelle » la ligne qui fait « Mieux », puis celle qui fait « Meilleur ».' : STYLES.find(([k]) => k === style)[2]}</small></label>${style === 'photos' ? `<div class="soum-photos">${(s.photos || []).map((p, k) => `<span><img src="${e(image(p))}" alt=""><button type="button" data-photo="${k}" aria-label="Retirer la photo">✕</button></span>`).join('')}</div>${(s.photos || []).length < 4 ? '<label>Ajouter une photo<input type="file" id="soum-photo" accept="image/png,image/jpeg,image/webp"></label>' : ''}` : ''}`;
 }
-const dessinerDocument = () => { $('document').innerHTML = soumissionHtml(s, S.compagnie, { cochees, preuve: true }); };
+const extrasDe = (s) => { const ch = s.id && S.chantiers.find((c) => c.soumission_id === s.id); return ch ? S.extras.filter((x) => x.chantier_id === ch.id && x.statut === 'accepte') : []; };
+const dessinerDocument = () => { $('document').innerHTML = soumissionHtml({ ...s, extras: extrasDe(s) }, S.compagnie, { cochees, preuve: true }); };
 
 // ---------- Enregistrer, vendre, changer d'état ----------
 // Sans nombre de jours, la base attend « rien » et refuse 0

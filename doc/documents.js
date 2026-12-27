@@ -50,12 +50,20 @@ export function soumissionHtml(s, c, { cochees = [], preuve = false } = {}) {
     ${options.length ? section('creme', choisir) : ''}
     ${section('creme', `${titre('Vos', 'travaux.')}${liste}${totaux(t)}${s.note ? `<div class="d-note">${enHtml(s.note)}</div>` : ''}`)}
     ${section('clair', `${titre('Conditions', 'à retenir.')}<div class="d-regles">${regles.map(([n, x]) => `<div><h3>${n}</h3><p>${e(x)}</p></div>`).join('')}</div>${s.conditions ? `<div class="d-colonnes d-conditions">${enHtml(s.conditions)}</div>` : ''}`)}
-    ${signee(s.signature, 'cette soumission', preuve)}</article>`;
+    ${signee(s.signature, 'cette soumission', preuve)}${(s.extras || []).map((x) => partieExtra(x, preuve)).join('')}</article>`;
+}
+
+// Un extra ajouté à la suite de la soumission : sa propre section, sa propre signature
+function partieExtra(x, preuve) {
+  const t = taxes(cent(x.montant));
+  return `${section('clair', `${titre('Extra', x.signature || x.accepte_par ? 'ajouté au contrat.' : 'à signer.')}${travaux([{ nom: x.titre, description: x.description, quantite: 1, prix: x.montant }])}${totaux({ net: cent(x.montant), ...t })}<p class="d-aide">Ce montant s’ajoute au contrat. Le reste du contrat ne change pas.${!x.signature && x.accepte_par ? ` Accepté par ${e(x.accepte_par)}.` : ''}</p>`)}${signee(x.signature, 'cet extra', preuve)}`;
 }
 
 // Un extra : le changement au contrat, son prix, et ce qu'il change
-export function extraHtml(x, c, { chantier = {}, client = {}, preuve = false } = {}) {
+export function extraHtml(x, c, { chantier = {}, client = {}, preuve = false, soumission = null, autres = [] } = {}) {
   const t = taxes(cent(x.montant));
+  // Avec une soumission : un seul dossier, et l'extra du jour tout en bas, près de la signature
+  if (soumission) return soumissionHtml({ ...soumission, extras: [...autres, x] }, c, { preuve }).replace(/(<article[^>]*>)/, (a) => `${a}${x.signature ? '' : section('creme', '<p><b>Un extra est à signer, au bas de ce document.</b> Votre soumission signée ne change pas.</p>')}`);
   return `<article class="doc">${couverture(c, { debut: 'Un changement', fin: x.signature ? 'approuvé.' : 'à approuver.', pastille: `Chantier n° ${chantier.numero}`, pour: client.nom })}
     ${section('creme', `${titre('Ce qui', 's’ajoute.')}${travaux([{ nom: x.titre, description: x.description, quantite: 1, prix: x.montant }])}${totaux({ net: cent(x.montant), ...t })}<p class="d-aide">Ce montant s’ajoute au contrat${chantier.nom ? ` « ${e(chantier.nom)} »` : ''}. Le reste du contrat ne change pas.</p>`)}
     ${signee(x.signature, 'ce changement', preuve)}</article>`;

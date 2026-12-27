@@ -128,6 +128,8 @@ export function fenetre(html, classe = '') {
 }
 export const enTete = (titre) => `<header><h3>${e(titre)}</h3><button type="button" data-fermer aria-label="Fermer">✕</button></header>`;
 
+// Des listes déroulantes pour trier une liste : une seule valeur permise ne se propose pas
+export const listesFiltre = (choisis, listes) => listes.map(([cle, tout, valeurs]) => (valeurs.length > 1 || choisis[cle] ? `<select class="ui-input" data-tri="${cle}" aria-label="${e(tout)}"><option value="">${e(tout)}</option>${valeurs.map(([v, n]) => `<option value="${e(v)}"${choisis[cle] === v ? ' selected' : ''}>${e(n)}</option>`).join('')}</select>` : '')).join('');
 export const confirmer = (titre, texte, bouton = 'Supprimer') => new Promise((repondre) => {
   const f = fenetre(`<form method="dialog" class="kx-pipe-fiche">${enTete(titre)}<p>${e(texte)}</p><button type="submit" class="danger">${e(bouton)}</button><button type="button" data-fermer class="plus-tard">Annuler</button></form>`, 'petite');
   f.querySelector('form').onsubmit = () => repondre(true);

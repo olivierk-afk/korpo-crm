@@ -129,13 +129,14 @@ export const ACTIONS = {
     x.exiger(telephone || !x.ligne(corps.telephone), 'Vérifiez votre numéro de téléphone : il faut 10 chiffres.');
     x.exiger(corps.consentement === true, 'Acceptez les conditions d’utilisation pour continuer.');
     await x.limiter(`inscription:${(await x.sha256(x.deps.ip || '')).slice(0, 32)}`, 5, 1, 'Trop d’essais. Réessayez dans une heure.');
-    await x.limiter(`inscription:${(await x.sha256(courriel)).slice(0, 32)}`, 3, 24, 'Un lien vous a déjà été envoyé. Regardez dans vos courriels indésirables.');
+    await x.limiter(`inscription:${(await x.sha256(courriel)).slice(0, 32)}`, 3, 24, 'Un code vous a déjà été envoyé. Regardez dans vos courriels indésirables.');
     await x.limiter('inscriptions', 60, 1, 'Trop de demandes en ce moment. Réessayez dans une heure.');
-    const jeton = x.hasard(32);
+    // Un code à 6 chiffres part par courriel. Le navigateur garde la « demande » : il faut les deux pour ouvrir le compte
+    const demande = x.hasard(32), code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0'), jeton = await x.sha256(`${demande}:${code}`);
     await x.db.inserer('inscriptions', { jeton_hache: await x.sha256(jeton), donnees: { entreprise, nom, courriel, telephone, metier, conditions: x.deps.config.conditions, accepte_le: x.le }, cree_le: x.le });
     const v = { nom: 'Korpo CRM', couleur: '#242426', accent: '#ffd65a' };
-    x.exiger(await x.essayer(() => x.poster({ de: 'Korpo CRM', to: courriel, subject: 'Confirmez votre compte Korpo CRM', html: x.courrielHtml(v, `Bonjour ${nom},\n\nVoici le lien pour ouvrir le compte de ${entreprise}. Il fonctionne pendant 24 heures.\n\nSi vous n’avez rien demandé, ignorez ce courriel : aucun compte n’est créé.`, `${x.site}/inscription.html#${jeton}`, 'Ouvrir mon compte') })), 'Le courriel n’a pas pu partir. Vérifiez l’adresse et réessayez.', 502);
-    return x.bien();
+    x.exiger(await x.essayer(() => x.poster({ de: 'Korpo CRM', to: courriel, subject: `${code} : votre code Korpo CRM`, html: x.courrielHtml(v, `Bonjour ${nom},\n\nVotre code pour ouvrir le compte de ${entreprise} :\n\n${code}\n\nCliquez sur « Confirmer », puis entrez ce code. Il fonctionne pendant 24 heures. Si vous n’avez rien demandé, ignorez ce courriel : aucun compte n’est créé.`, `${x.site}/inscription.html#code-${demande}`, 'Confirmer') })), 'Le courriel n’a pas pu partir. Vérifiez l’adresse et réessayez.', 502);
+    return x.bien({ demande });
   },
   // Un propriétaire donne un accès : l'employé reçoit un lien et choisit lui-même son mot de passe
   inviter: async (x, corps) => {
@@ -152,14 +153,22 @@ export const ACTIONS = {
     return x.bien();
   },
   confirmer: async (x, corps) => {
-    const jeton = String(corps.jeton || ''), PERIME = 'Ce lien n’est plus valide.', mdp = String(corps.mdp || '');
+    let jeton = String(corps.jeton || '');
+    const PERIME = 'Ce lien n’est plus valide.', mdp = String(corps.mdp || ''), demande = String(corps.demande || '');
+    if (demande) {
+      const code = String(corps.code || '').replace(/\D/g, ''), FAUX = 'Ce code n’est pas le bon.';
+      x.exiger(/^[0-9a-f]{64}$/.test(demande) && code.length === 6, FAUX, 404);
+      await x.limiter(`code:${demande.slice(0, 32)}`, 6, 24, 'Trop d’essais. Recommencez l’inscription.');
+      jeton = await x.sha256(`${demande}:${code}`);
+      x.exiger(await x.db.un('inscriptions', { jeton_hache: await x.sha256(jeton), utilise_le: null }), FAUX, 404);
+    }
     x.exiger(/^[0-9a-f]{64}$/.test(jeton), PERIME, 404);
     const i = await x.db.un('inscriptions', { jeton_hache: await x.sha256(jeton), utilise_le: null }), d = i?.donnees;
     x.exiger(i && x.maintenant - new Date(i.cree_le) < 864e5 * (d.invitation ? INVITATION_JOURS : 1), PERIME, 404);
     // Une invitation reste bonne même si les inscriptions publiques sont fermées ; un accès retiré l'annule
     if (d.invitation) x.exiger(await x.db.un('membres', { compagnie_id: d.compagnie_id, courriel: d.courriel }), 'Cette invitation a été retirée. Demandez-en une autre à votre patron.', 404);
     else x.exiger(ouvertes(x), 'Les inscriptions ne sont pas encore ouvertes.', 403);
-    if (!mdp) return x.bien({ entreprise: d.entreprise, courriel: d.courriel, invitation: Boolean(d.invitation) });
+    if (!mdp) return x.bien({ entreprise: d.entreprise, courriel: d.courriel, invitation: Boolean(d.invitation), ...(demande ? { jeton } : {}) });
     x.exiger(mdp.length >= 10 && mdp.length <= 72, 'Choisissez un mot de passe d’au moins 10 caractères.');
     // Le lien est pris avant de créer quoi que ce soit : deux clics ne font pas deux entreprises
     x.exiger(await x.db.maj('inscriptions', i.id, { utilise_le: x.le }, { utilise_le: null }), PERIME, 409);

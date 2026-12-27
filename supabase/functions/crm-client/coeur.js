@@ -25,6 +25,9 @@ const couleur = (c, d) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c : d);
 const PERIME = 'Ce lien n’est plus valide. Demandez-en un nouveau à l’entreprise.';
 
 // ---------- Les trois documents ----------
+// Ce que le client revoit d'une signature : jamais l'adresse IP ni l'appareil
+const vue = (s) => (s ? { nom: s.nom, image: s.image, date: s.date } : null);
+const extrasAcceptes = async (db, chantierId, sauf) => (await db.tous('extras', { chantier_id: chantierId })).filter((x) => x.statut === 'accepte' && x.id !== sauf).sort((a, b) => (String(a.accepte_le) < String(b.accepte_le) ? -1 : 1)).map((x) => ({ titre: x.titre, description: x.description || '', montant: cent(Number(x.montant)), accepte_par: x.accepte_par || '', signature: vue(x.signature) }));
 const DOCS = {
   soumission: {
     table: 'soumissions', nom: (d) => `Soumission n° ${d.numero}`, bouton: 'Voir ma soumission', depart: ['brouillon'], ouverts: ['envoyee', 'ouverte', 'lue'], refuse: 'refusee', page: 'soumissions',
@@ -32,13 +35,13 @@ const DOCS = {
     motif: (d, auj) => (!ligne(d.client?.nom) ? 'Inscrivez le nom du client.' : totauxSoumission(d, d.lignes || []).net <= 0 ? 'Le total doit être plus grand que zéro.' : d.valide_jusqua && d.valide_jusqua < auj ? 'Cette soumission est échue : changez sa date de validité.' : ''),
     fiche: async (d) => { const t = totauxSoumission(d), options = (d.lignes || []).filter((l) => l.optionnel).length; return { titre: `Soumission n° ${d.numero}`, etiquette: options ? 'Total sans les options' : 'Total', montant: argentCents(t.total), sous: 'taxes comprises', lignes: [d.valide_jusqua && ['Valide jusqu’au', dateEcrite(d.valide_jusqua)], t.depot > 0 && ['Dépôt à la signature', argentCents(t.depot)], options > 0 && ['Options à choisir', String(options)]].filter(Boolean) }; },
     // Jamais le coûtant ni les heures : seulement ce que le document montre
-    contenu: async (d) => ({ numero: d.numero, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ ...(l.inclus ? { inclus: true } : {}), nom: l.nom, description: l.description || '', quantite: Number(l.quantite), prix: Number(l.prix), optionnel: Boolean(l.optionnel) })), rabais: nombre(d.rabais), depot_pct: nombre(d.depot_pct), valide_jusqua: d.valide_jusqua || null, debut_prevu: d.debut_prevu || null, note: d.note || '', conditions: d.conditions || '', style: d.style || '', photos: d.photos || [] })
+    contenu: async (d, db) => ({ extras: await (async () => { const ch = db && decidee(d) ? await db.un('chantiers', { soumission_id: d.id }) : null; return ch ? extrasAcceptes(db, ch.id) : []; })(), numero: d.numero, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ ...(l.inclus ? { inclus: true } : {}), nom: l.nom, description: l.description || '', quantite: Number(l.quantite), prix: Number(l.prix), optionnel: Boolean(l.optionnel) })), rabais: nombre(d.rabais), depot_pct: nombre(d.depot_pct), valide_jusqua: d.valide_jusqua || null, debut_prevu: d.debut_prevu || null, note: d.note || '', conditions: d.conditions || '', style: d.style || '', photos: d.photos || [] })
   },
   extra: {
     table: 'extras', nom: (d) => `Extra : ${d.titre}`, bouton: 'Voir le changement', depart: ['propose'], ouverts: ['propose'], refuse: 'refuse', page: 'chantiers',
     premier: (d) => !d.envoye_le, envoi: (le) => ({ envoye_le: le }), motif: (d) => (nombre(d.montant) > 0 ? '' : 'Le prix doit être plus grand que zéro.'),
     fiche: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { titre: d.titre, etiquette: 'Prix du changement', montant: argentCents(taxes(cent(Number(d.montant))).total), sous: 'taxes comprises', lignes: [c?.nom && ['Chantier', c.nom]].filter(Boolean) }; },
-    contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { titre: d.titre, description: d.description || '', montant: cent(Number(d.montant)), chantier: { numero: c?.numero, nom: c?.nom || '' }, client: { nom: c?.client?.nom || '' } }; }
+    contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); const s = c?.soumission_id ? await db.un('soumissions', { id: c.soumission_id }) : null; return { soumission: s && decidee(s) ? { ...(await DOCS.soumission.contenu(s)), statut: s.statut, options_choisies: s.options_choisies || [], signature: vue(s.signature) } : null, autres: await extrasAcceptes(db, d.chantier_id, d.id), titre: d.titre, description: d.description || '', montant: cent(Number(d.montant)), chantier: { numero: c?.numero, nom: c?.nom || '' }, client: { nom: c?.client?.nom || '' } }; }
   },
   facture: {
     table: 'factures', nom: (d) => `Facture n° ${d.numero}`, bouton: 'Voir ma facture', depart: ['brouillon'], ouverts: ['envoyee'], page: 'factures',

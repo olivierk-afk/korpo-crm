@@ -1,8 +1,8 @@
 // Courriel : une vraie boîte. Dossiers, conversations, réponse et transfert dans la page.
 // L'envoi passe par le Gmail relié ; sans Gmail, la fenêtre habituelle ouvre la messagerie de la personne.
 import { dateCourte } from './calcul.js';
-import { $, e, ico, initiales, essayer, confirmer, dire, onglets } from './outils.js';
-import { S, relire } from './donnees.js';
+import { $, e, ico, initiales, essayer, confirmer, dire, onglets, fenetre } from './outils.js';
+import { S, relire, garderReglages, estVendeur } from './donnees.js';
 
 export const tables = ['courriels', 'leads'];
 const DOSSIERS = [['recus', 'Réception'], ['envoyes', 'Envoyés'], ['archives', 'Archivés']];
@@ -47,8 +47,37 @@ export function dessiner() {
   zone.onclick = clic; zone.oninput = saisie; zone.onchange = changement; zone.onsubmit = envoyerForm;
   const n = nonLus();
   zone.innerHTML = `<div class="tete"><div><h1>Courriel</h1><p>${n ? `${n} non lu${n > 1 ? 's' : ''}` : 'Vos échanges avec vos clients'}</p></div>
-      <div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-primary" data-nouveau>+ Nouveau courriel</button></div></div>
+      <div class="kx-pipe-avenir">${estVendeur() ? '' : '<button type="button" class="ui-btn ui-btn-outline" data-modeles>Mes modèles</button>'}<button type="button" class="ui-btn ui-btn-primary" data-nouveau>+ Nouveau courriel</button></div></div>
     <div class="kx-boite-corps">${redige?.neuf ? composeur() : choisie ? conversation(choisie) : liste()}</div>`;
+}
+
+// Les modèles de l'entreprise : on les écrit ici, ils s'offrent partout où l'on écrit à un client
+function mesModeles() {
+  const tous = () => S.reglages.messages || [];
+  const f = fenetre('<div class="kx-pipe-fiche"></div>'), boite = f.firstElementChild;
+  const montrer = (cle = '') => {
+    const m = tous().find((x) => x.cle === cle) || { nom: '', objet: '', texte: 'Bonjour {prenom},\n\n\n\n{moi}\n{compagnie}\n{numero}' };
+    boite.innerHTML = `<header class="modele-tete"><h2>Mes modèles</h2><button type="button" class="ui-btn ui-btn-ghost" data-fermer aria-label="Fermer">✕</button></header>
+      ${tous().map((x) => `<button type="button" class="doc-lien" data-modele="${e(x.cle)}" aria-pressed="${x.cle === cle}"><b>${e(x.nom)}</b><small>${x.texto ? 'Texto' : 'Courriel'}</small></button>`).join('')}
+      <form class="champs" novalidate><h3>${cle ? 'Modifier le modèle' : 'Nouveau modèle'}</h3>
+        <label>Nom du modèle<input class="ui-input" name="nom" maxlength="60" value="${e(m.nom)}"></label>
+        <label>Pour<select class="ui-input" name="sorte"><option value="">Un courriel</option><option value="texto"${m.texto ? ' selected' : ''}>Un texto</option></select></label>
+        <label>Objet du courriel<input class="ui-input" name="objet" maxlength="200" value="${e(m.objet)}"></label>
+        <label>Message<textarea class="ui-input" name="texte" rows="9" maxlength="3000">${e(m.texte)}</textarea></label>
+        <p class="aide">Ces mots se remplissent tout seuls : {prenom}, {entreprise}, {moi}, {compagnie}, {numero}, {date}.</p>
+        <div class="kx-pipe-avenir">${cle ? '<button type="button" class="ui-btn ui-btn-ghost" data-oter>Retirer</button><button type="button" class="ui-btn ui-btn-outline" data-neuf>Nouveau</button>' : ''}<button type="submit" class="ui-btn ui-btn-primary">Enregistrer</button></div></form>`;
+    const form = boite.querySelector('form');
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      const v = Object.fromEntries(new FormData(form)), neuf = { cle: cle || `p_${Date.now().toString(36)}`, nom: v.nom.trim(), texto: v.sorte === 'texto', objet: v.objet.trim(), texte: v.texte.trim() };
+      if (!neuf.nom || !neuf.texte) return dire('Donnez un nom et un message à votre modèle.', 'error');
+      essayer(async () => { await garderReglages({ messages: [...tous().filter((x) => x.cle !== neuf.cle), neuf] }); dire('Modèle enregistré.'); montrer(neuf.cle); });
+    };
+    boite.querySelector('[data-neuf]')?.addEventListener('click', () => montrer());
+    boite.querySelector('[data-oter]')?.addEventListener('click', async () => { if (await confirmer('Retirer ce modèle ?', `« ${m.nom} » ne sera plus offert.`, 'Retirer')) essayer(async () => { await garderReglages({ messages: tous().filter((x) => x.cle !== cle) }); montrer(); }); });
+    boite.querySelectorAll('[data-modele]').forEach((b) => { b.onclick = () => montrer(b.dataset.modele); });
+  };
+  montrer();
 }
 
 function liste() {
@@ -131,6 +160,7 @@ async function clic(ev) {
   const b = ev.target.closest('button');
   if (!b || b.type === 'submit') return;
   const d = b.dataset, ms = conversations().find(([k]) => k === ouverte)?.[1] || [], dernier = ms.at(-1);
+  if ('modeles' in d) return mesModeles();
   if ('nouveau' in d) { ouverte = null; return ecrire('Nouveau courriel', { neuf: true }); }
   if (d.dossier) { dossier = d.dossier; ouverte = null; redige = null; return dessiner(); }
   if (d.conv) return ouvrir(d.conv);

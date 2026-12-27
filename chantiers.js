@@ -1,6 +1,6 @@
 // Chantiers : tableau de production, page du chantier, dépenses, extras, photos.
 import { argent, argentCents, pourcent, heuresTexte, dateCourte, ymd, plusJours, nombre, cent, somme, totauxSoumission, lignesRetenues, coutantPrevu, parSt, CATEGORIES, joursDe, ouvrable, enConflit, devancer, heureTexte, dureeTexte, heuresDe, sousCible, rentabilite, netDe } from './calcul.js';
-import { $, e, ico, dire, essayer, confirmer, formulaire, poserChoix, fenetre, enTete, barre, vide, peindre, reduirePhoto, image, tel, kpi, onglets, boutonRetour } from './outils.js';
+import { $, e, ico, dire, essayer, confirmer, formulaire, poserChoix, fenetre, enTete, barre, vide, peindre, reduirePhoto, image, tel, kpi, onglets, boutonRetour, listesFiltre } from './outils.js';
 import { S, garder, retirer, creerNumerote, modifierChantier, completer, chantierDe, equipeDe, employeDe, leadDe, soumissionDe, dans, nomChantier, presents, bilan, argentDe, ETAPES_CHANTIER, nomStatut, estEquipe, fichiers, membresDe, relire, avecProduction, mainPrevue, budgetPour, suivreEquipes, equipesMaison, sousTraitants } from './donnees.js';
 import { extraHtml } from './doc/documents.js';
 import { depotDe, apercuSolde, inscrireDepot, depotNonPaye, facturerSolde, recevoirDepot, champsDepot, etapeArgent, finaleEnPreparation } from './factures.js';
@@ -37,7 +37,10 @@ function carte(c) {
 }
 const ARGENT = { sans_prix: ['Aucun prix inscrit', 'manque'], a_facturer: ['À facturer', 'retard'], a_envoyer: ['Facture à envoyer', 'manque'], a_recevoir: ['À recevoir', 'manque'], retenue: ['Retenue à facturer', 'manque'], paye: ['Payé au complet', 'jour'] };
 const etiquetteArgent = (c, b) => { const x = etapeArgent(c, b), [nom, classe] = ARGENT[x.etat]; return `<em class="${x.retard ? 'retard' : classe}">${nom}${x.montant ? ` · ${argent(x.montant)}` : ''}</em>`; };
-const cherche = (c) => { const q = recherche.toLowerCase(); return !q || `${c.numero} ${nomChantier(c)} ${c.adresse} ${c.client?.nom} ${c.client?.telephone}`.toLowerCase().includes(q); };
+const tris = { equipe: '', service: '', argent: '' };
+const trie = (c) => (!tris.equipe || affectationsDe(c).some((a) => a.equipe_id === tris.equipe)) && (!tris.service || c.service === tris.service) && (!tris.argent || etapeArgent(c).etat === tris.argent);
+const trisHtml = () => listesFiltre(tris, [['equipe', 'Toutes les équipes', S.equipes.filter((q) => q.actif !== false).map((q) => [q.id, q.nom])], ['service', 'Tous les services', [...new Set(S.chantiers.map((c) => c.service).filter(Boolean))].map((v) => [v, (S.reglages.services || []).find((s) => s.cle === v)?.nom || v])], ['argent', 'Tous les paiements', estEquipe() ? [] : Object.entries(ARGENT).map(([k, [n]]) => [k, n])]]);
+const cherche = (c) => { if (!trie(c)) return false; const q = recherche.toLowerCase(); return !q || `${c.numero} ${nomChantier(c)} ${c.adresse} ${c.client?.nom} ${c.client?.telephone}`.toLowerCase().includes(q); };
 // Les chantiers terminés et payés quittent le tableau après deux mois ; ils restent dans la liste
 const recent = (c) => c.statut !== 'termine' || (!estEquipe() && !['paye', 'sans_prix'].includes(etapeArgent(c).etat)) || (c.fin_reelle || ymd(new Date(c.maj_le))) >= plusJours(ymd(), -60);
 
@@ -66,6 +69,7 @@ export function dessiner() {
   peindre(zone, `<div class="kx-pipe-tete"><div><h1>Chantiers</h1><p>${enCours} en cours · ${attente.length} à venir${estEquipe() ? '' : ` · ${argent(attente.reduce((t, x) => t + bilan(x).revenu, 0))} de travaux au programme`}</p></div>
       ${onglets([['tableau', 'Tableau'], ['liste', 'Liste']], vue, 'data-vue')}<input id="chantier-recherche" type="search" class="ui-input" placeholder="Chercher un chantier" aria-label="Chercher un chantier" value="${e(recherche)}">
       ${estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-nouveau>+ Nouveau chantier</button>'}</div>
+    <div class="tris">${trisHtml()}</div>
     ${vue === 'liste' ? listeChantiers([...vus].sort((a, b) => b.numero - a.numero)) : `<div class="kx-pipe" data-defile="chantiers">${ETAPES_CHANTIER.map(([s, n]) => {
     const dedans = vus.filter((x) => x.statut === s && recent(x)).sort((a, b) => (periode(a)?.debut || '9').localeCompare(periode(b)?.debut || '9'));
     return `<section class="kx-pipe-col" data-etape="${s}"><header><h3>${n}</h3><p>${estEquipe() ? '' : `${argent(dedans.reduce((t, x) => t + bilan(x).revenu, 0))} · `}${dedans.length} chantier${dedans.length > 1 ? 's' : ''}</p></header>${dedans.map(carte).join('')}${s === 'a_planifier' && !estEquipe() ? '<button type="button" class="kx-pipe-ajout" data-nouveau aria-label="Ajouter un chantier">+</button>' : ''}</section>`;
@@ -431,7 +435,7 @@ export function nouvelleDepense(chantier = ouvert, d = null) {
 }
 function extra(c, x = null) {
   // Accepté en ligne : le document signé se consulte, il ne se modifie plus
-  if (x?.signature) return fenetre(`<div class="kx-pipe-fiche">${enTete('Extra accepté')}${extraHtml(x, S.compagnie, { chantier: c, client: c.client, preuve: true })}</div>`, 'grande');
+  if (x?.signature) return fenetre(`<div class="kx-pipe-fiche">${enTete('Extra accepté')}${extraHtml(x, S.compagnie, { chantier: c, client: c.client, preuve: true, soumission: soumissionDe(c.soumission_id) || null, autres: S.extras.filter((y) => y.chantier_id === c.id && y.statut === 'accepte' && y.id !== x.id) })}</div>`, 'grande');
   const v0 = x || { statut: 'propose' }, moyen = mainPrevue({}, affectationsDe(c)).taux;
   formulaire({ titre: x ? 'Extra' : 'Nouvel extra', aide: x?.envoye_le && x.statut === 'propose' ? 'Déjà envoyé : le client verra la nouvelle version en ouvrant son lien.' : '', champs: [{ nom: 'titre', titre: 'Travail ajouté ou changé', valeur: v0.titre, requis: true }, { type: 'texte', nom: 'description', titre: 'Détails', lignes: 2, valeur: v0.description }, { type: 'nombre', nom: 'montant', titre: 'Prix au client avant taxes ($)', valeur: v0.montant ?? '', requis: true }, [{ type: 'nombre', nom: 'heures', titre: 'Heures prévues', valeur: v0.heures || '' }, { type: 'nombre', nom: 'materiaux', titre: 'Matériaux ($)', valeur: v0.materiaux || '' }], { type: 'pastilles', nom: 'statut', titre: 'Réponse du client', valeur: v0.statut, options: Object.entries(ETATS_EXTRA).map(([k, [n]]) => [k, n]) }, { nom: 'accepte_par', titre: 'Accepté par (nom et moyen)', valeur: v0.accepte_par, exemple: 'Julie, par courriel le 12 mai' }],
     envoyer: async (v) => {
@@ -517,6 +521,7 @@ export function demarrer(fournis) {
   zone.addEventListener('input', (ev) => { if (ev.target.id === 'chantier-recherche') { recherche = ev.target.value; dessiner(); } if ('avancement' in ev.target.dataset) ev.target.closest('section').querySelector('em').textContent = `${ev.target.value} %`; });
   zone.addEventListener('change', (ev) => {
     const c = ouvert && chantierDe(ouvert), t = ev.target;
+    if ('tri' in t.dataset) { tris[t.dataset.tri] = t.value; return dessiner(); }
     if (t.tagName === 'SELECT' && t.closest('.kx-pipe-carte')) return changerStatut(chantierDe(t.closest('.kx-pipe-carte').dataset.id), t.value);
     if (!c) return;
     if ('avancement' in t.dataset) return essayer(async () => { await modifierChantier(c.id, () => ({ avancement: Number(t.value) })); dessiner(); });

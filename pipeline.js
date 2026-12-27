@@ -2,7 +2,7 @@
 // Valeur par colonne, prochaine activité sur chaque carte, barre d'étapes dans la
 // fiche, « Perdu » avec sa raison. Les données passent toutes par base.js.
 import { argent, argentCents, totauxSoumission, totauxFacture, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead, annulerVente as sansVente, ancienClient } from './calcul.js';
-import { $, e, choix, champAdresse, dire as toast, essayer, coordonneesBonnes, fenetre, ico, tel as chiffres, boutonRetour } from './outils.js';
+import { $, e, choix, champAdresse, dire as toast, essayer, coordonneesBonnes, fenetre, ico, tel as chiffres, boutonRetour, listesFiltre } from './outils.js';
 import { S, relire, fichiers, avecProduction, estVendeur, planifie } from './donnees.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, traces, zoneEnvoi } from './envois.js';
 
@@ -80,7 +80,7 @@ const brouillons = {}; // note commencée, gardée quand la page se redessine
 
 // La prochaine activité : en retard, aujourd'hui, plus tard, ou aucune (à corriger)
 function activite(l) {
-  if (l.etape === 'perdu') return ['aucune', l.perdu_raison || 'Raison non précisée'];
+  if (l.etape === 'perdu') return ['perdu', l.perdu_raison || 'Raison non précisée'];
   if (!l.relance_le) return l.etape === 'service' ? ['faite', ancienClient(l) ? 'Ancien client' : 'Client en service'] : ['manque', 'Aucune activité prévue'];
   const aujourdhui = localYmd(new Date()), quoi = l.activite || 'Relance';
   if (l.relance_le < aujourdhui) return ['retard', `${quoi} en retard · ${jour(l.relance_le + 'T12:00:00')}`];
@@ -99,7 +99,7 @@ function carte(l) {
       <small>${e([l.contact, l.telephone].filter(Boolean).join(' · ') || 'Aucune coordonnée')}</small>
       <span class="bas"><strong>${montants(l.valeur, l.mensuel)}</strong><small>${stagne(l) ? `Inactif ${jours(l.maj_le)} j` : `${jours(l.etape_depuis)} j à cette étape`}</small></span>
       ${OFFRE.some(([c]) => interesse(l, c)) ? `<span class="offre">${OFFRE.filter(([c]) => interesse(l, c)).map(([c, n]) => `<i${vendu(l, c) ? ' class="vendu"' : ''}>${vendu(l, c) ? '✓ ' : ''}${e(n)}</i>`).join('')}</span>` : ''}
-      <em class="${etat}">${e(texte)}</em>${dernierDocument(l)}${l.ne_pas_appeler ? '<small class="stop">Ne plus appeler</small>' : ''}</button>
+      <em class="${etat}">${etat === 'perdu' ? '<i class="bulle-perdu">Perdu</i> ' : ''}${e(texte)}</em>${dernierDocument(l)}${l.ne_pas_appeler ? '<small class="stop">Ne plus appeler</small>' : ''}</button>
     <select aria-label="Déplacer ${e(l.entreprise)}">${options(l.etape)}</select>
   </article>`;
 }
@@ -205,6 +205,16 @@ const MODELES = [
   { cle: 'c5', nom: 'Courriel 5 · à la prochaine (jour 28)', objet: 'À la prochaine !', texte: 'Bonjour {prenom},\n\nJe suis sûr que nous aurons l’occasion de nous parler un jour, mais pour le moment nous allons fermer votre demande.\n\nCe n’est pas un au revoir, mais un à la prochaine. Que ce soit aujourd’hui ou demain, il nous fera plaisir de vous rencontrer.' },
   { cle: 'rv', nom: 'Texto · confirmation de rendez-vous', texto: true, objet: '', texte: '{compagnie} : rappel de votre rendez-vous avec {moi} le {date}.\n\nPour confirmer, répondez CONFIRMER. Pour annuler ou déplacer, répondez ANNULER.\n\nAu plaisir de vous rencontrer !' }
 ];
+// Ceux du CRM, puis ceux que l'entreprise a écrits (ils ont déjà leur signature)
+const tris = { responsable: '', service: '', source: '' };
+const passe = (l) => (!tris.responsable || l.responsable === tris.responsable) && (!tris.service || interesse(l, tris.service)) && (!tris.source || l.source === tris.source);
+const valeurs = (champ) => [...new Set(leads.map((l) => l[champ]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr')).map((v) => [v, v]);
+function dessinerTris() {
+  const zone = $('pipe-filtres');
+  zone.innerHTML = listesFiltre(tris, [['responsable', 'Tous les représentants', valeurs('responsable')], ['service', 'Tous les services', OFFRE], ['source', 'Toutes les sources', valeurs('source')]]);
+  zone.onchange = (ev) => { tris[ev.target.dataset.tri] = ev.target.value; dessiner(); };
+}
+const tousModeles = () => [...MODELES, ...(S.reglages.messages || []).map((m) => ({ ...m, propre: true }))];
 const numero = () => localStorage.getItem('crm_pipe_numero') || compagnie.telephone || '';
 
 function remplir(gabarit, l) {
@@ -227,10 +237,10 @@ const lienEnvoi = (l, sms, adresse, objet, texte) => (sms
 export function ecrire(l, genre) {
   if (!l || l.ne_pas_appeler) return null;
   const sms = genre === 'texto', direct = sms ? textoDirect() : gmailDirect(), gmail = S.branchements?.gmail, cle = `${l.id}:${genre}`;
-  const liste = MODELES.filter((m) => Boolean(m.texto) === sms);
+  const liste = tousModeles().filter((m) => Boolean(m.texto) === sms);
   // Pendant la relance, le prochain courriel de la cadence est déjà rempli
   const suivant = sms || !enRelance(l) ? '' : liste.find((m) => !(l.historique || []).some((h) => h.modele === m.cle))?.cle || '';
-  const contenu = (c) => { const m = liste.find((x) => x.cle === c); return { modele: c, objet: m ? remplir(m.objet, l) : '', texte: remplir((m ? m.texte : 'Bonjour {prenom},\n\n') + (sms ? '' : SIGNATURE), l) }; };
+  const contenu = (c) => { const m = liste.find((x) => x.cle === c); return { modele: c, objet: m ? remplir(m.objet, l) : '', texte: remplir((m ? m.texte : 'Bonjour {prenom},\n\n') + (sms || m?.propre ? '' : SIGNATURE), l) }; };
   const depuis = brouillons[cle] || contenu(suivant);
   const f = fenetre(`<form class="kx-message" autocomplete="off" novalidate>
     <header><button type="button" data-fermer aria-label="Fermer">✕</button><h3>${sms ? 'Nouveau texto' : 'Nouveau courriel'}</h3></header>
@@ -287,8 +297,10 @@ export function ecrire(l, genre) {
 }
 
 function blocSuite(l, etat, texte) {
+  // Un client perdu n’a plus de prochaine action : la raison est écrite en haut de sa fiche
+  if (l.etape === 'perdu') return '';
   return `<section class="kx-pipe-bloc kx-pipe-conseil"><h3>Prochaine action</h3>
-    ${!l.relance_le && l.etape !== 'perdu' ? '<div class="kx-pipe-avenir demande"><p><b>Aucune activité prévue</b><small>Planifiez la suite pour ne pas oublier ce client.</small></p><button type="button" data-suite>Planifier</button></div>'
+    ${!l.relance_le ? '<div class="kx-pipe-avenir demande"><p><b>Aucune activité prévue</b><small>Planifiez la suite pour ne pas oublier ce client.</small></p><button type="button" data-suite>Planifier</button></div>'
   : `<div class="kx-pipe-avenir"><p class="kx-pipe-etat ${etat}">${e(texte)}</p>${l.relance_le ? '<button type="button" data-fait>Activité faite</button><button type="button" data-suite>Modifier</button><button type="button" data-deprevoir>Supprimer</button>' : ''}</div>`}</section>`;
 }
 const sansPrevu = (l) => {
@@ -492,7 +504,7 @@ function page(l) {
   const entrees = tout.filter((h) => filtre === 'tout' || famille(h) === filtre);
   return `<div class="kx-pipe-entete">
       ${boutonRetour('Clients')}
-      <div><h2>${e(l.entreprise)}</h2><p>Clients → ${e(nomEtape(l.etape))}${perdu ? ` · ${e(l.perdu_raison || 'raison non précisée')}` : ''}</p></div>
+      <div><h2>${e(l.entreprise)}</h2><p>${perdu ? `<i class="bulle-perdu">Perdu</i> ${e(l.perdu_raison || 'Raison non précisée')}` : `Clients → ${e(nomEtape(l.etape))}`}</p></div>
       ${l.etape === 'service' ? `<strong class="gagne">${ancienClient(l) ? 'Ancien client' : 'Gagné'}</strong>${planifie() && (!ancienClient(l) || outils.chantierDuLead(l.id)) ? `<button type="button" class="ui-btn ui-btn-primary" data-chantier>${outils.chantierDuLead(l.id) ? 'Voir le chantier' : 'Planifier le chantier'}</button>` : ''}` : '<button type="button" class="gagne" data-gagne>Gagné</button>'}
       ${perdu ? '' : '<button type="button" class="perdre" data-perdre>Perdu</button>'}
     </div>
@@ -552,7 +564,8 @@ function dessiner() {
   if (client) return montrerPhotos();
   const q = ($('pipe-recherche').value || '').trim().toLowerCase();
   // Un client gagné qui a son chantier se suit dans Chantiers : il sort du pipeline
-  const vus = leads.filter((l) => !(avecProduction() && l.etape === 'service' && outils.chantierDuLead(l.id))).filter((l) => !q || [l.entreprise, l.contact, l.telephone, l.courriel].join(' ').toLowerCase().includes(q));
+  const vus = leads.filter((l) => !(avecProduction() && l.etape === 'service' && outils.chantierDuLead(l.id))).filter((l) => !q || [l.entreprise, l.contact, l.telephone, l.courriel].join(' ').toLowerCase().includes(q)).filter(passe);
+  dessinerTris();
   const ouverts = leads.filter((l) => !['service', 'perdu'].includes(l.etape));
   const perdus = leads.filter((l) => l.etape === 'perdu').length, urgents = leads.filter(aFaire).length;
   $('pipe-resume').textContent = `${ouverts.length} en cours · ${montants(somme(ouverts), somme(ouverts, 'mensuel'))}${urgents ? ` · ${urgents} à faire` : ''}`;
@@ -869,7 +882,7 @@ export async function preparerCourriel(id) {
   const l = leads.find((x) => x.id === id);
   return {
     direct: gmailDirect(), de: S.branchements?.gmail?.adresse || '',
-    modeles: l ? MODELES.filter((m) => !m.texto).map((m) => ({ cle: m.cle, nom: m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase()), objet: remplir(m.objet, l), texte: remplir(m.texte + SIGNATURE, l) })) : [],
+    modeles: l ? tousModeles().filter((m) => !m.texto).map((m) => ({ cle: m.cle, nom: m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase()), objet: remplir(m.objet, l), texte: remplir(m.texte + (m.propre ? '' : SIGNATURE), l) })) : [],
     champs: [['Prénom du client', l ? remplir('{prenom}', l) : ''], ['Nom du client', l ? l.contact || l.entreprise : ''], ['Adresse des travaux', l?.adresse || ''], ['Mon nom', profil.nom], ['Ma compagnie', compagnie.nom]].filter(([, v]) => v)
   };
 }
