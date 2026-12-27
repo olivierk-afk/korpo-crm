@@ -140,6 +140,18 @@ async function poser(ev, rang) {
   if (await essayer(async () => { await garder('affectations', neuf); await suivreEquipes(chantierDe(a.chantier_id)); })) { dessiner(); dire(enTrop({ ...a, ...neuf }) ? 'Déplacé, mais cette équipe a maintenant deux chantiers en même temps.' : 'Horaire déplacé.', enTrop({ ...a, ...neuf }) ? 'error' : 'success'); }
 }
 
+// Un rendez-vous s'ouvre d'abord en résumé : la fiche complète reste à un toucher
+function voirRdv(id) {
+  const l = (S.leads || []).find((x) => x.id === id);
+  if (!l) return;
+  const note = [...(l.historique || [])].reverse().find((h) => h.type === 'note' && h.texte)?.texte || '';
+  const ligne = (titre, valeur) => (valeur ? `<p><small>${titre}</small><br><b>${e(valeur)}</b></p>` : '');
+  const f = fenetre(`<div class="kx-pipe-fiche">${enTete(nomRdv(l))}<p><b>${dateLongue(l.relance_le)}${l.relance_heure ? ` · ${heureTexte(l.relance_heure)}${l.relance_fin > l.relance_heure ? ` à ${heureTexte(l.relance_fin)}` : ''}` : ''}</b></p>
+    ${ligne('Représentant', qui(l))}${ligne('Personne à rencontrer', l.contact !== l.entreprise ? l.contact : '')}${ligne('Téléphone', l.telephone)}${ligne('Courriel', l.courriel)}${ligne('Adresse', l.adresse)}${ligne('Dernière note', note.slice(0, 300))}
+    <div class="kx-pipe-avenir">${l.telephone ? `<a class="ui-btn ui-btn-outline" href="tel:${e(String(l.telephone).replace(/[^\d+]/g, ''))}">${ico('telephone')} Appeler</a>` : ''}${l.adresse ? `<a class="ui-btn ui-btn-outline" href="${lienItineraire(l)}" target="_blank" rel="noopener">${ico('boussole')} Itinéraire</a>` : ''}<button type="button" class="ui-btn ui-btn-primary" data-fiche>Ouvrir la fiche</button></div></div>`, 'petite resume-rdv');
+  f.querySelector('[data-fiche]').onclick = () => { f.close(); outils.aller('tab-pipeline', l.id); };
+}
+
 function voirAffectation(id) {
   const a = S.affectations.find((x) => x.id === id), c = chantierDe(a.chantier_id);
   if (!c) { if (!estEquipe()) planifier(null, a); return; }
@@ -161,7 +173,7 @@ export function demarrer(fournis) {
     if ('passes' in d) { passes = true; return dessiner(); }
     if (d.semaine) { jour = d.semaine; vue = 'semaine'; return dessiner(); }
     if (d.pluie) return pluie(d.pluie);
-    if (d.rdv) return outils.aller('tab-pipeline', d.rdv);
+    if (d.rdv) return voirRdv(d.rdv);
     if (d.affectation) return voirAffectation(d.affectation);
     if (d.chantier) return planifier(d.chantier);
     if ('ajouter' in d) return planifier(null, null, { debut: jour >= ymd() ? jour : ymd() });
