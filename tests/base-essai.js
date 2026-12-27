@@ -14,7 +14,7 @@ export function baseEssai(genre) {
   let n = 0, hasard = 7;
   const id = (p) => `${p}-${++n}`, alea = () => { hasard = (hasard * 16807) % 2147483647; return hasard / 2147483647; };
   const demo = ['toiture', 'equipe'].includes(genre), courriel = genre === 'equipe' ? 'samuel@exemple.test' : 'a@exemple.test';
-  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'boites', 'appareils', 'autres'].map((t) => [t, []]));
+  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'courriels', 'boites', 'appareils', 'autres'].map((t) => [t, []]));
   let etapes = [], preferences = null;
   const mettre = (t, x) => { const l = { id: x.id || id(t), compagnie_id: 'c1', ...x }; T[t].push(l); return l; };
   const compagnie = { id: 'c1', nom: 'Toitures Essai', couleur: '#26364a', accent: '#f2b04a', adresse: '1, rue Fictive, Longueuil', telephone: '450 555-0100', courriel: 'info@exemple.test', rbq: '0000-0000-00', production: true };

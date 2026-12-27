@@ -42,7 +42,7 @@ function carteEquipe(q) {
   for (const h of pointes) par.set(h.chantier_id, [...(par.get(h.chantier_id) || []), h]);
   const prevu = S.affectations.filter((a) => a.equipe_id === q.id && travaille(a, ymd()) && chantierDe(a.chantier_id));
   return `<article class="lieu" style="--c:${e(q.couleur)}"><div class="corps"><b><i class="point" style="--c:${e(q.couleur)}"></i> ${e(q.nom)}</b><small>${gens.map((x) => e(x.nom.split(' ')[0])).join(', ') || 'Aucun membre'}</small>
-    ${[...par].map(([id, l]) => `<button type="button" class="doc-lien" data-lieu="${e(id || '')}"><b>${e(id ? nomChantier(chantierDe(id)) : 'Hors chantier')}</b><small>${l.length} sur ${gens.length} · depuis ${heureCourte(l[0].debut)} · ${chrono(l[0])}</small></button>`).join('') || `<p>${prevu.length ? `<span class="etat attention">Personne de pointé</span> prévue sur ${e(nomChantier(chantierDe(prevu[0].chantier_id)))}` : '<span class="etat">Libre aujourd’hui</span>'}</p>`}</div></article>`;
+    ${[...par].map(([id, l]) => `<button type="button" class="doc-lien" data-lieu="${e(id || '')}"><b>${e(id ? nomChantier(chantierDe(id)) : 'Hors chantier')}${chantierDe(id)?.statut === 'annule' ? ' · chantier annulé, pointage à arrêter dans Heures' : ''}</b><small>${l.length} sur ${gens.length} · depuis ${heureCourte(l[0].debut)} · ${chrono(l[0])}</small></button>`).join('') || `<p>${prevu.length ? `<span class="etat attention">Personne de pointé</span> prévue sur ${e(nomChantier(chantierDe(prevu[0].chantier_id)))}` : '<span class="etat">Libre aujourd’hui</span>'}</p>`}</div></article>`;
 }
 // Trajet du jour dans l'ordre de l'horaire : au plus dix arrêts dans un lien
 function trajet() {

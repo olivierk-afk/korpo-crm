@@ -6,6 +6,7 @@ import { nombre, cent, somme, plusJours, argentCents, etatFacture, totauxSoumiss
 import { abonne, garderBranchement, membreDe, pareil, patron, signer } from './commun.js';
 import { INTERAC, lireAvis, lireCodeGmail, nombresDe } from './avis.js';
 import { synchroniser } from './quickbooks.js';
+import { recevoirReponses } from './courriels.js';
 
 const domaine = (x) => x.deps.config?.depots_domaine || '';
 const offert = (x) => Boolean(domaine(x) && x.deps.lireCourriel && x.deps.secrets?.resend);
@@ -112,6 +113,7 @@ export async function courrielRecu(x, req) {
   if (!id || !(Math.abs(+x.maintenant / 1000 - Number(t)) < 300) || !String(req.entetes('svix-signature') || '').split(' ').some((y) => pareil(y.replace(/^v1,/, ''), attendue))) return rep(400, 'signature');
   const ev = JSON.parse(req.brut), d = ev.data || {};
   if (ev.type !== 'email.received' || !/^[\w-]{8,80}$/.test(d.email_id || '')) return rep(200, 'ok');
+  if (!(await recevoirReponses(x, d))) return rep(429, 'trop de courriels');
   // Un courriel transféré garde le « À » d'origine : l'adresse du CRM est alors dans « received_for »
   const fin = `@${domaine(x)}`, cles = new Set([d.to, d.received_for, d.cc, d.bcc].flat().flatMap(adresses).filter((y) => y.endsWith(fin)).map((y) => /^depots-([0-9a-f]{24})$/.exec(y.slice(0, -fin.length))?.[1]).filter(Boolean));
   for (const cle of [...cles].slice(0, 3)) {

@@ -232,3 +232,38 @@ html body .kx-pipe-deux .kx-rapide { margin: 0; }
 
 html body .kx-pipe-rdv { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .7rem .9rem; border-radius: .8rem; background: var(--bg-muted); font-size: .85rem; }
 html body .kx-pipe-rdv svg { width: 1.1rem; height: 1.1rem; }
+
+/* ---------- Courriel ---------- */
+html body .kx-mail-tete { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+html body .kx-mail-neuf { background: #f5b445; color: #1b1b1b; border-radius: .7rem; padding: .55rem 1rem; font-weight: 600; white-space: nowrap; }
+html body .kx-mail { display: grid; grid-template-columns: 20rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+html body .kx-mail-liste, html body .kx-mail-fil { background: var(--bg-card, var(--bg-muted)); border: 1px solid var(--border, #8883); border-radius: 1rem; overflow: hidden; }
+html body .kx-mail-liste button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .5rem; width: 100%; text-align: left; padding: .75rem .9rem; border-bottom: 1px solid var(--border, #8883); font-size: .85rem; }
+html body .kx-mail-liste button span { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .75; }
+html body .kx-mail-liste button.choisie { background: var(--bg-muted); }
+html body .kx-mail-liste button.neuve span { font-weight: 700; opacity: 1; }
+html body .kx-mail-liste .pastille, html body .kx-rb .pastille { min-width: 1.25rem; height: 1.25rem; padding: 0 .35rem; border-radius: 1rem; background: #d9372c; color: #fff; font: 700 .7rem/1.25rem sans-serif; font-style: normal; text-align: center; justify-self: end; }
+html body .kx-rb .pastille { margin-left: auto; }
+html body .kx-mail-fil { padding: .9rem; display: grid; gap: .8rem; }
+html body .kx-mail-fil header { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+html body .kx-mail-fil header b { margin-right: auto; }
+html body .kx-mail-fil [data-retour] { display: none; font-size: 1.4rem; }
+html body .kx-mail-fil article { border: 1px solid var(--border, #8883); border-radius: .9rem; padding: .75rem .9rem; max-width: 40rem; }
+html body .kx-mail-fil article.envoye { justify-self: end; background: var(--bg-muted); }
+html body .kx-mail-fil article h3 { font-size: .9rem; margin: .25rem 0; }
+html body .kx-mail-fil article p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .88rem; }
+@media (max-width: 800px) {
+  html body .kx-mail { grid-template-columns: minmax(0, 1fr); }
+  html body .kx-mail.ouverte .kx-mail-liste, html body .kx-mail:not(.ouverte) .kx-mail-fil { display: none; }
+  html body .kx-mail-fil [data-retour] { display: inline-block; }
+}
+
+/* Une seule barre : les onglets, puis les actions à côté */
+html body .kx-pipe-onglets .kx-rapide { display: contents; }
+html body .kx-pipe-onglets .kx-rapide > * { display: inline-flex; align-items: center; gap: .35rem; min-height: 2.75rem; margin: 0; padding: .5rem .8rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; box-shadow: none; color: inherit; font-family: inherit; font-size: .82rem; font-weight: 700; text-decoration: none; cursor: pointer; }
+html body .kx-pipe-onglets .kx-rapide svg { width: 1rem; height: 1rem; }
+html body form[data-prise] .kx-pipe-quand { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+html body form[data-prise] .kx-pipe-quand > :first-child { grid-column: 1 / -1; }
+/* Un gros montant reste sur une ligne */
+html body .kx-pipe-montants { display: flex; flex-wrap: wrap; gap: .6rem 1.5rem; }
+html body .kx-pipe-montants .kx-pipe-montant { font-size: 1.3rem; white-space: nowrap; }

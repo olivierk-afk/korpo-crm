@@ -3,7 +3,7 @@ import { baseSupabase } from './base.js';
 import { encre, contraste, argent, totauxSoumission, STATUTS } from './calcul.js';
 import { $, e, ico, image, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
 import { S, ouvrirDonnees, relire, toutRelire, estEquipe, estVendeur, planifie, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
-import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, annulerVente, noterEnvoi, noterLead, voirClients } from './pipeline.js';
+import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, ecrireAu, fermerLead, noterVente, annulerVente, noterEnvoi, noterLead, voirClients } from './pipeline.js';
 import * as importer from './importer.js';
 import { styleDocument, marque } from './doc/documents.js';
 import { demarrerEnvois } from './envois.js';
@@ -15,6 +15,7 @@ import * as carte from './carte.js';
 import * as heures from './heures.js';
 import * as rentabilite from './rentabilite.js';
 import * as factures from './factures.js';
+import * as courriels from './courriels.js';
 import * as depot from './depot.js';
 import * as equipe from './equipe.js';
 import * as reglages from './reglages.js';
@@ -47,12 +48,13 @@ const PAGES = {
   'p-carte': { nom: 'Carte des équipes', court: 'Carte', icone: 'epingle', module: carte, production: true, equipe: 'aussi' },
   'p-heures': { nom: 'Heures', icone: 'horloge', module: heures, production: true, equipe: 'aussi' },
   'p-rentabilite': { nom: 'Rentabilité', icone: 'courbe', module: rentabilite, production: true },
+  'p-courriels': { nom: 'Courriel', icone: 'courriel', module: courriels },
   'p-factures': { nom: 'Factures', icone: 'dollar', module: factures, production: true },
   'p-equipe': { nom: 'Équipe', icone: 'personnes', module: equipe, production: true },
   'p-reglages': { nom: 'Réglages', icone: 'reglages', module: reglages }
 };
 const SANS_RESEAU = ['p-journee', 'p-heures', 'p-calendrier'];
-const POUR_VENDEUR = ['tab-pipeline', 'p-soumissions', 'p-calendrier'];
+const POUR_VENDEUR = ['tab-pipeline', 'p-soumissions', 'p-courriels', 'p-calendrier'];
 const permise = (p) => PAGES[p] && (!estVendeur() || POUR_VENDEUR.includes(p)) && (!S.horsLigne || SANS_RESEAU.includes(p)) && (!PAGES[p].production || avecProduction()) && (estEquipe() ? Boolean(PAGES[p].equipe) : PAGES[p].equipe !== 'seule');
 const accueil = () => (estEquipe() ? 'p-journee' : estVendeur() ? (S.horsLigne ? 'p-calendrier' : 'tab-pipeline') : S.horsLigne ? 'p-heures' : 'p-tableau');
 let page = null;
@@ -81,7 +83,7 @@ async function montrer(vers, id = null) {
   dessinerAlertes();
 }
 // Après un enregistrement : la page ouverte se redessine sans bouger
-function rafraichir() { const m = PAGES[page].module; if (m.dessiner) m.dessiner(); else m.rendre(); dessinerAlertes(); }
+function rafraichir() { const m = PAGES[page].module; if (m.dessiner) m.dessiner(); else m.rendre(); dessinerAlertes(); marquerCourriels(); }
 // Le bouton « Précédent » du navigateur et du téléphone revient à la page d'avant
 const enAdresse = (vers, id) => `#/${vers.replace(/^(p|tab)-/, '')}${id ? `/${id}` : ''}`;
 let ici = null; // l'adresse affichée : elle revient si la personne choisit de ne pas quitter une saisie
@@ -114,15 +116,24 @@ function lireAdresse() {
 brancherNavigation(aller);
 
 // ---------- Menus ----------
-const GROUPES = [['', ['p-tableau', 'p-journee']], ['Ventes', ['tab-pipeline', 'p-soumissions']], ['Chantiers', ['p-chantiers', 'p-calendrier', 'p-carte', 'p-heures', 'p-equipe']], ['Argent', ['p-factures', 'p-rentabilite']], [' ', ['p-reglages']]];
+const GROUPES = [['', ['p-tableau', 'p-journee']], ['Ventes', ['tab-pipeline', 'p-soumissions', 'p-courriels']], ['Chantiers', ['p-chantiers', 'p-calendrier', 'p-carte', 'p-heures', 'p-equipe']], ['Argent', ['p-factures', 'p-rentabilite']], [' ', ['p-reglages']]];
 const listePages = () => GROUPES.map(([nom, l]) => [nom, l.filter(permise)]).filter(([, l]) => l.length).map(([nom, l]) => `${nom && !estEquipe() ? `<h2 class="kx-groupe"><span>${nom}</span></h2>` : ''}${l.map((p) => `<button type="button" class="kx-rb" data-page="${p}" aria-label="${PAGES[p].nom}">${ico(PAGES[p].icone, 'kx-rail-ico')}<span>${PAGES[p].nom}</span></button>`).join('')}`).join('');
 function dessinerMenus() {
   $('desktop-sidebar-nav').innerHTML = `<div class="kx-liste"><b class="kx-glisse" hidden></b>${listePages()}</div>`;
   const bas = estEquipe() ? ['p-journee', 'p-calendrier', '+', 'p-carte'] : estVendeur() ? ['tab-pipeline', 'p-soumissions', '+', 'p-calendrier'] : ['p-tableau', 'tab-pipeline', '+', avecProduction() ? 'p-chantiers' : 'p-soumissions'];
   $('barre-bas').innerHTML = bas.map((p) => (p === '+' ? `<button type="button" class="kx-plus" data-creer aria-label="${estEquipe() ? 'Pointer' : 'Créer'}">${ico(estEquipe() ? 'horloge' : 'plus')}</button>` : `<button type="button" data-page="${p}">${ico(PAGES[p].icone)}${PAGES[p].court || PAGES[p].nom}</button>`)).join('') + `<button type="button" data-menu>${ico('menu')}Menu</button>`;
   $('b-chercher').innerHTML = `${ico('loupe')}<span>Rechercher</span><kbd>Ctrl K</kbd>`;
+  marquerCourriels();
   $('b-relire').innerHTML = ico('tourner');
   $('b-creer').hidden = $('b-chercher').hidden = $('b-alertes').hidden = estEquipe();
+}
+// Les réponses de clients pas encore lues, sur le bouton Courriel du menu
+function marquerCourriels() {
+  const n = courriels.nonLus();
+  for (const b of document.querySelectorAll('[data-page="p-courriels"]')) {
+    b.querySelector('.pastille')?.remove();
+    if (n) b.insertAdjacentHTML('beforeend', `<span class="pastille">${n > 99 ? '99+' : n}</span>`);
+  }
 }
 function placerGlisse() {
   const glisse = document.querySelector('.kx-glisse'), actif = document.querySelector('#desktop-sidebar-nav .on');
@@ -131,6 +142,8 @@ function placerGlisse() {
   if (actif) glisse.style.transform = `translateY(${actif.offsetTop}px)`;
 }
 addEventListener('resize', placerGlisse);
+// Une rÃ©ponse de client se voit sans recharger la page
+setInterval(() => { if (S.compagnie && !S.horsLigne && !estEquipe() && document.visibilityState === 'visible') relire('courriels').then(marquerCourriels, () => {}); }, 60000);
 function feuille(titre, choix) {
   const f = fenetre(`<div class="kx-pipe-fiche">${enTete(titre)}</div><div class="feuille">${choix.map(([, nom, icone], k) => `<button type="button" data-k="${k}">${ico(icone)}${nom}</button>`).join('')}</div>`);
   f.addEventListener('click', (ev) => { const b = ev.target.closest('[data-k]'); if (b) { f.close(); choix[b.dataset.k][0](); } });
@@ -297,12 +310,12 @@ async function ouvrirApplication(compagnie, profil, charger) {
   ouvrirDonnees(base, compagnie, profil);
   brancherAdresses(base.chercherAdresse);
   const outils = { base, compagnie, profil: S.profil, aller, adresse, empiler, revenir, ouvrir, noterVente, annulerVente, noterEnvoi, noterLead, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
-    creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, ouvrirFacture: (id) => { factures.ouvrir(id); aller('p-factures'); }, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, demanderDepot: depot.demanderDepot, depotAttendu: depot.depotAttendu, etatDemande: depot.etatDemande, signerSurPlace: depot.signerSurPlace, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
+    creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, ecrireAu, ouvrirClient: (id) => { aller('tab-pipeline'); return ouvrirLead(id); }, menus: () => dessinerMenus(), ouvrirFacture: (id) => { factures.ouvrir(id); aller('p-factures'); }, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, demanderDepot: depot.demanderDepot, depotAttendu: depot.depotAttendu, etatDemande: depot.etatDemande, signerSurPlace: depot.signerSurPlace, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
   // Un vendeur signe la vente ; le bureau planifie, facture et ouvre les chantiers
   if (estVendeur()) { const bureau = async () => dire('Bravo pour la vente. Le bureau planifie la suite.'); Object.assign(outils, { creerChantier: bureau, planifierLead: bureau, chantierDuLead: () => null, ouvrirChantier: () => {} }); }
   document.body.classList.toggle('vendeur', estVendeur());
   habiller(); dessinerMenus(); dessinerCompte();
-  telephone.demarrer(outils); demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils); depot.demarrer(outils); importer.demarrer({ ...outils, voirClients: (anciens) => { voirClients(anciens); return aller('tab-pipeline'); } });
+  courriels.demarrer(outils); telephone.demarrer(outils); demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils); depot.demarrer(outils); importer.demarrer({ ...outils, voirClients: (anciens) => { voirClients(anciens); return aller('tab-pipeline'); } });
   for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages]) m.demarrer(outils);
   await charger();
   $('app').hidden = false;
@@ -335,7 +348,7 @@ $('app').addEventListener('click', (ev) => {
   if (b.id === 'b-chercher') return chercher();
   if (b.id !== 'b-relire') return creer();
   b.classList.add('tourne');
-  essayer(async () => { await toutRelire(); await rendre(); dessinerAlertes(); }, 'Les données n’ont pas pu être relues.').then((ok) => { b.classList.remove('tourne'); if (ok) dire('À jour.'); });
+  essayer(async () => { await toutRelire(); await rendre(); dessinerAlertes(); marquerCourriels(); }, 'Les données n’ont pas pu être relues.').then((ok) => { b.classList.remove('tourne'); if (ok) dire('À jour.'); });
 });
 document.addEventListener('click', (ev) => {
   if (!ev.target.closest('[data-theme-bouton]')) return;

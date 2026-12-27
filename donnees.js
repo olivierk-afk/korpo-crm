@@ -3,7 +3,7 @@
 import { HEURES_JOUR, rentabilite, facturation, partFrais, tauxEquipes, heuresJour, joursDe, cent, nombre, ymd, travaille, heuresDe, poserConges } from './calcul.js';
 
 // L'équipe sur le chantier ne lit jamais ce qui parle d'argent ; la base le refuse aussi (règles « bureau »)
-const BUREAU = ['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'suivis', 'quickbooks', 'virements'];
+const BUREAU = ['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'suivis', 'quickbooks', 'virements', 'courriels'];
 const PRODUCTION = ['equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos'];
 const RECENT = { heures: 'debut', depenses: 'le' }; // le reste de l'année se charge d'un coup, l'ancien à l'ouverture du chantier
 export const S = { compagnie: null, profil: null, reglages: {}, preferences: null };
@@ -14,7 +14,7 @@ export const estEquipe = () => S.profil?.role === 'equipe';
 // Le vendeur : ses clients, ses soumissions et l'horaire. La base ne lui envoie aucun coût, taux ni profit
 export const estVendeur = () => S.profil?.role === 'vendeur';
 export const estPatron = () => S.profil?.role === 'proprietaire';
-const VENDEUR = ['membres', 'leads', 'soumissions', 'articles', 'suivis', 'equipes', 'employes', 'chantiers', 'affectations'];
+const VENDEUR = ['membres', 'courriels', 'leads', 'soumissions', 'articles', 'suivis', 'equipes', 'employes', 'chantiers', 'affectations'];
 export const avecProduction = () => S.compagnie?.production !== false;
 // Peut planifier et facturer : le bureau, si l'entreprise a la production
 export const planifie = () => avecProduction() && !estVendeur();

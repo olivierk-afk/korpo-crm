@@ -515,8 +515,7 @@ function page(l) {
       </aside>
       <div>
         ${blocSuite(l, etat, texte)}
-        <div class="kx-rapide">${tel ? `<a class="ui-btn ui-btn-outline" href="tel:${e(tel)}">${ico('telephone')} Appeler</a><button type="button" class="ui-btn ui-btn-outline" data-ecrire="texto">${ico('bulle')} Texto</button>` : ''}${l.ne_pas_appeler ? '' : `<button type="button" class="ui-btn ui-btn-outline" data-ecrire="courriel">${ico('courriel')} Courriel</button>`}${l.adresse ? `<a class="ui-btn ui-btn-outline" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${ico('epingle')} Itinéraire</a>` : ''}${['service', 'perdu'].includes(l.etape) && !ancienClient(l) ? '' : `<button type="button" class="ui-btn ui-btn-primary" data-soumission="nouvelle">${ico('fichier')} Soumission</button>`}</div>
-        <section class="kx-pipe-bloc"><div class="kx-pipe-onglets" role="tablist">${ONGLETS.map(([c, n]) => `<button type="button" role="tab" data-onglet="${c}" aria-selected="${c === onglet}">${n}</button>`).join('')}</div>${saisie(l, tel)}</section>
+        <section class="kx-pipe-bloc"><div class="kx-pipe-onglets" role="tablist">${ONGLETS.map(([c, n]) => `<button type="button" role="tab" data-onglet="${c}" aria-selected="${c === onglet}">${n}</button>`).join('')}<div class="kx-rapide">${tel ? `<button type="button" data-ecrire="texto">${ico('bulle')} Texto</button>` : ''}${l.ne_pas_appeler ? '' : `<button type="button" data-ecrire="courriel">${ico('courriel')} Courriel</button>`}${l.adresse ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${ico('epingle')} Itinéraire</a>` : ''}${['service', 'perdu'].includes(l.etape) && !ancienClient(l) ? '' : `<button type="button" class="ui-btn ui-btn-primary" data-soumission="nouvelle">${ico('fichier')} Soumission</button>`}</div></div>${saisie(l, tel)}</section>
         <h3 class="kx-pipe-titre">Historique</h3>
         <div class="kx-pipe-filtres">${FILTRES.map(([c, n]) => `<button type="button" data-filtre="${c}" aria-pressed="${c === filtre}">${n} (${c === 'tout' ? tout.length : tout.filter((h) => famille(h) === c).length})</button>`).join('')}</div>
         <ol class="kx-pipe-fil">${entrees.map((h) => entree(h, l)).join('') || '<li><div>Rien pour le moment.</div></li>'}</ol>
@@ -864,6 +863,12 @@ export const nouveauLead = () => fiche();
 export const etapesPipeline = () => ETAPES;
 export const activiteDe = activite;
 export const aFaireLead = aFaire;
+export async function ecrireAu(id) {
+  if (!leads.some((l) => l.id === id)) await lire();
+  const l = leads.find((x) => x.id === id);
+  if (l?.ne_pas_appeler) return toast('Cette personne a demandé de ne plus être contactée.', 'error');
+  if (l) ecrire(l, 'courriel');
+}
 export async function ouvrirLead(id) { await renderPipeline(); if (leads.some((l) => l.id === id)) ouvrir(id); }
 export const fermerLead = () => { ouvert = null; };
 export const voirClients = (anciens) => { ouvert = null; vue = anciens ? 'anciens' : 'cours'; $('pipe-recherche').value = ''; };

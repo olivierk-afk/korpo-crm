@@ -2,6 +2,7 @@
 // Chaque membre du bureau relie sa propre adresse (table crm_boites, fermée à tous sauf au serveur).
 // https://developers.google.com/workspace/gmail/api/guides/sending
 import { abonne, membreDe, pareil } from './commun.js';
+import { adresseReponses, inscrireCourriel } from './courriels.js';
 import { joindreImages } from './courriel.js';
 
 const DROIT = 'https://www.googleapis.com/auth/gmail.send';
@@ -20,9 +21,9 @@ function entete(t) {
   return parts.map((p) => `=?UTF-8?B?${en64(p)}?=`).join('\r\n ');
 }
 const nomEcrit = (n) => { const propre = String(n || '').replace(/["\\<>]/g, ''), c = entete(propre); return c.startsWith('=?') ? c : `"${c}"`; };
-export function ecrireMessage({ de, adresse, to, subject, texte, html }) {
+export function ecrireMessage({ de, adresse, to, subject, texte, html, repondreA }) {
   const partie = (type, t) => `Content-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${lignes(t)}`, coupe = `crm_${crypto.randomUUID()}`;
-  const tete = [`From: ${nomEcrit(de)} <${adresse}>`, `To: ${to}`, `Subject: ${entete(subject)}`, 'MIME-Version: 1.0'].join('\r\n');
+  const tete = [`From: ${nomEcrit(de)} <${adresse}>`, `To: ${to}`, `Subject: ${entete(subject)}`, ...(repondreA ? [`Reply-To: ${repondreA}`] : []), 'MIME-Version: 1.0'].join('\r\n');
   if (!html) return `${tete}\r\n${partie('text/plain', texte)}`;
   // Le logo voyage avec la page, dans la même enveloppe
   const p = joindreImages(html), lot = `lot_${coupe}`, page = partie('text/html', p.html);
@@ -111,9 +112,12 @@ export const ACTIONS_GMAIL = {
     x.exiger(objet && message, 'Écrivez un objet et un message.');
     x.exiger(!/\[[^\]]+\]/.test(`${objet} ${message}`), 'Remplissez les champs entre [crochets] avant d’envoyer.');
     await x.limiter(`envoi:${c.id}`, 200, 24, 'Limite de 200 envois par jour atteinte. Réessayez demain.');
-    const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to, subject: objet, texte: message });
+    // La réponse du client revient dans le CRM quand la réception est offerte
+    const retour = await adresseReponses(x, c);
+    const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to, subject: objet, texte: message, ...(retour ? { repondreA: retour } : {}) });
     x.exiger(r === 'gmail', r === 'panne' ? 'Gmail n’a pas confirmé l’envoi. Regardez vos messages envoyés avant de réessayer.' : 'Votre Gmail n’est plus connecté. Reconnectez-le dans Réglages, Options.', 502);
     const modele = x.ligne(corps.modele, 40);
+    await inscrireCourriel(x, { compagnie_id: c.id, lead_id: l.id, sens: 'envoye', de: m.courriel, a: to, objet, texte: message, par: m.nom || m.courriel, lu: true });
     await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: m.nom || m.courriel, type: 'courriel', texte: `${objet}\n${message}`, ...(modele ? { modele } : {}) }] }));
     return x.bien();
   }
