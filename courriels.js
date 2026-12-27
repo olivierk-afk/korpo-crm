@@ -1,7 +1,7 @@
 // Courriel : une vraie boîte. Dossiers, conversations, réponse et transfert dans la page.
 // L'envoi passe par le Gmail relié ; sans Gmail, la fenêtre habituelle ouvre la messagerie de la personne.
 import { dateCourte } from './calcul.js';
-import { $, e, ico, initiales, essayer, confirmer, dire } from './outils.js';
+import { $, e, ico, initiales, essayer, confirmer, dire, onglets } from './outils.js';
 import { S, relire } from './donnees.js';
 
 export const tables = ['courriels', 'leads'];
@@ -11,6 +11,11 @@ const deplies = new Set();
 export const demarrer = (o) => { outils = o; };
 export const nonLus = () => (S.courriels || []).filter((m) => m.sens === 'recu' && !m.lu && !m.archive).length;
 
+const FORMATS = [['bold', 'Gras', '<b>G</b>'], ['italic', 'Italique', '<i>I</i>'], ['underline', 'Souligné', '<u>S</u>'], ['insertUnorderedList', 'Liste à puces', '• —'], ['insertOrderedList', 'Liste numérotée', '1. —'], ['createLink', 'Lien', '🔗'], ['removeFormat', 'Effacer la mise en forme', '⌫']];
+const enHtml = (t) => e(t).replace(/\n/g, '<br>');
+const poids = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} Mo` : `${Math.max(1, Math.round(n / 1e3))} Ko`);
+const enBase64 = (f) => new Promise((ok, non) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = non; r.readAsDataURL(f); });
+let plage = null; // l'endroit choisi dans le message, pour y poser le lien
 const nomDe = (l) => l?.entreprise || l?.contact || '';
 const client = (id) => S.leads.find((x) => x.id === id);
 const moment = (m) => {
@@ -37,17 +42,19 @@ export function rendre() { return essayer(async () => { await relire(...tables);
 
 export function dessiner() {
   const zone = $('p-courriels'), choisie = ouverte && conversations().find(([k]) => k === ouverte);
+  zone.onmousedown = (ev) => { if (ev.target.closest('[data-format]')) ev.preventDefault(); }; // le texte choisi le reste
+  zone.onpaste = (ev) => { if (!ev.target.closest?.('.kx-editeur')) return; ev.preventDefault(); document.execCommand('insertText', false, ev.clipboardData.getData('text/plain')); };
   zone.onclick = clic; zone.oninput = saisie; zone.onchange = changement; zone.onsubmit = envoyerForm;
-  zone.innerHTML = `<div class="kx-boite">
-    <nav class="kx-dossiers"><button type="button" class="kx-mail-neuf" data-nouveau>+ Nouveau courriel</button>
-      ${DOSSIERS.map(([c, n]) => { const k = c === 'recus' ? nonLus() : 0; return `<button type="button" data-dossier="${c}" class="${c === dossier ? 'choisi' : ''}">${n}${k ? `<i class="pastille">${k}</i>` : ''}</button>`; }).join('')}</nav>
-    <div class="kx-boite-corps">${redige?.neuf ? composeur() : choisie ? conversation(choisie) : liste()}</div></div>`;
+  const n = nonLus();
+  zone.innerHTML = `<div class="tete"><div><h1>Courriel</h1><p>${n ? `${n} non lu${n > 1 ? 's' : ''}` : 'Vos échanges avec vos clients'}</p></div>
+      <div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-primary" data-nouveau>+ Nouveau courriel</button></div></div>
+    <div class="kx-boite-corps">${redige?.neuf ? composeur() : choisie ? conversation(choisie) : liste()}</div>`;
 }
 
 function liste() {
   const l = visibles();
-  return `<input type="search" data-cherche placeholder="Chercher un courriel" aria-label="Chercher un courriel" value="${e(cherche)}">
-    <div class="kx-mail-liste">${rangees(l)}</div>`;
+  return `<div class="filtres">${onglets(DOSSIERS.map(([c, n]) => [c, c === 'recus' && nonLus() ? `${n} (${nonLus()})` : n]), dossier, 'data-dossier')}<input type="search" class="ui-input" data-cherche placeholder="Chercher un courriel" aria-label="Chercher un courriel" value="${e(cherche)}"></div>
+    <div class="ui-card kx-mail-liste">${rangees(l)}</div>`;
 }
 const rangees = (l) => l.map((c) => {
   const [k, ms] = c, d = ms.at(-1), neufs = ms.filter((m) => m.sens === 'recu' && !m.lu).length;
@@ -57,44 +64,50 @@ const rangees = (l) => l.map((c) => {
 function conversation([cle, ms]) {
   const l = client(ms.at(-1).lead_id), toutes = visibles(), i = toutes.findIndex(([k]) => k === cle);
   const adresse = l?.courriel || (ms.at(-1).sens === 'recu' ? ms.at(-1).de : ms.at(-1).a);
-  return `<div class="kx-outils-mail"><button type="button" data-retour>‹ Retour</button>
-      <button type="button" data-ranger="${ms.every((m) => m.archive) ? 'sortir' : 'archiver'}">${ms.every((m) => m.archive) ? 'Sortir des archives' : 'Archiver'}</button>
-      <button type="button" data-ranger="supprimer">Supprimer</button><button type="button" data-ranger="non_lu">Marquer non lu</button>
-      ${i >= 0 ? `<span>${i + 1} de ${toutes.length}</span><button type="button" data-voisin="-1" aria-label="Précédent"${i ? '' : ' disabled'}>▲</button><button type="button" data-voisin="1" aria-label="Suivant"${i < toutes.length - 1 ? '' : ' disabled'}>▼</button>` : ''}</div>
+  return `<div class="kx-outils-mail"><button type="button" class="ui-btn ui-btn-outline" data-retour>‹ Retour</button>
+      <button type="button" class="ui-btn ui-btn-outline" data-ranger="${ms.every((m) => m.archive) ? 'sortir' : 'archiver'}">${ms.every((m) => m.archive) ? 'Sortir des archives' : 'Archiver'}</button>
+      <button type="button" class="ui-btn ui-btn-outline" data-ranger="supprimer">Supprimer</button><button type="button" class="ui-btn ui-btn-outline" data-ranger="non_lu">Marquer non lu</button>
+      ${i >= 0 ? `<span>${i + 1} de ${toutes.length}</span><button type="button" class="ui-btn ui-btn-outline" data-voisin="-1" aria-label="Précédent"${i ? '' : ' disabled'}>▲</button><button type="button" class="ui-btn ui-btn-outline" data-voisin="1" aria-label="Suivant"${i < toutes.length - 1 ? '' : ' disabled'}>▼</button>` : ''}</div>
     <h2 class="kx-sujet">${e(ms.at(-1).objet)}</h2>
     <div class="kx-fil-deux"><div class="kx-mail-fil">
       ${ms.map((m, k) => message(m, l, k === ms.length - 1 || deplies.has(m.id))).join('')}
-      ${redige ? composeur() : '<div class="kx-repondre"><button type="button" data-repondre>↩ Répondre</button><button type="button" data-transferer>➦ Transférer</button></div>'}</div>
-    <aside class="kx-fiche-mail"><h3>${e(nomDe(l) || adresse)}</h3>
+      ${redige ? composeur() : '<div class="kx-repondre"><button type="button" class="ui-btn ui-btn-outline" data-repondre>↩ Répondre</button><button type="button" class="ui-btn ui-btn-outline" data-transferer>➦ Transférer</button></div>'}</div>
+    <aside class="ui-card kx-fiche-mail"><h2 class="ui-title">${e(nomDe(l) || adresse)}</h2>
       <p>${ico('courriel')} ${e(adresse)}</p>${l?.telephone ? `<p>${ico('telephone')} <a href="tel:${e(l.telephone.replace(/[^\d+]/g, ''))}">${e(l.telephone)}</a></p>` : ''}${l?.adresse ? `<p>${ico('epingle')} ${e(l.adresse)}</p>` : ''}
-      ${l ? `<button type="button" data-fiche="${e(l.id)}">Voir la fiche</button><button type="button" data-fiche="${e(l.id)}">+ Ajouter une activité</button>` : '<p class="aide">Aucune fiche client n’a cette adresse.</p>'}</aside></div>`;
+      ${l ? `<button type="button" class="ui-btn ui-btn-outline" data-fiche="${e(l.id)}">Voir la fiche</button><button type="button" class="ui-btn ui-btn-outline" data-fiche="${e(l.id)}">+ Ajouter une activité</button>` : '<p class="aide">Aucune fiche client n’a cette adresse.</p>'}</aside></div>`;
 }
 function message(m, l, ouvert) {
   const qui = m.sens === 'recu' ? nomDe(l) || m.de : m.par || 'Vous';
-  return `<article class="${m.sens}${ouvert ? ' deplie' : ''}"><button type="button" data-deplier="${e(m.id)}"><i>${e(initiales(qui))}</i><b>${e(qui)}</b>${ouvert ? '' : `<span>${e(m.texte.slice(0, 140))}</span>`}<small>${moment(m)}</small></button>
-    ${ouvert ? `<dl><div><dt>À :</dt><dd>${e(m.a)}</dd></div>${m.cc ? `<div><dt>Cc :</dt><dd>${e(m.cc)}</dd></div>` : ''}<div><dt>De :</dt><dd>${e(m.de)}</dd></div></dl><p>${e(m.texte)}</p>` : ''}</article>`;
+  return `<article class="ui-card ${m.sens}${ouvert ? ' deplie' : ''}"><button type="button" data-deplier="${e(m.id)}"><i>${e(initiales(qui))}</i><b>${e(qui)}</b>${ouvert ? '' : `<span>${e(m.texte.slice(0, 140))}</span>`}<small>${moment(m)}</small></button>
+    ${ouvert ? `<dl><div><dt>À :</dt><dd>${e(m.a)}</dd></div>${m.cc ? `<div><dt>Cc :</dt><dd>${e(m.cc)}</dd></div>` : ''}<div><dt>De :</dt><dd>${e(m.de)}</dd></div></dl>${m.sens === 'envoye' && m.html ? `<div class="kx-mail-corps">${m.html}</div>` : `<p>${e(m.texte)}</p>`}${(m.pieces || []).length ? `<div class="kx-pieces">${m.pieces.map((x) => (m.sens === 'recu' ? `<button type="button" data-piece="${e(x.id)}" data-de="${e(m.id)}">📎 ${e(x.nom)} <small>${poids(x.taille)}</small></button>` : `<span>📎 ${e(x.nom)} <small>${poids(x.taille)}</small></span>`)).join('')}</div>` : ''}` : ''}</article>`;
 }
 
 function composeur() {
   const r = redige, p = r.prep;
-  return `<form class="kx-composeur" novalidate><header><b>${r.titre}</b><button type="button" data-annuler aria-label="Fermer">✕</button></header>
+  return `<form class="ui-card kx-composeur" novalidate><header><h2 class="ui-title">${r.titre}</h2><button type="button" data-annuler aria-label="Fermer">✕</button></header>
     <label><span>De</span><output>${e(p.de || 'Gmail non relié')}</output></label>
-    <label><span>À</span><input name="a" list="kx-clients" autocomplete="off" placeholder="Nom ou adresse courriel" value="${e(r.a)}"></label>
-    <label><span>Cc</span><input name="cc" autocomplete="off" value="${e(r.cc)}"></label>
-    <label><span>Objet</span><input name="objet" maxlength="200" value="${e(r.objet)}"></label>
-    <div class="kx-composeur-outils">${p.modeles.length ? `<select name="modele" aria-label="Modèle"><option value="">Choisir un modèle</option>${p.modeles.map((m) => `<option value="${m.cle}"${m.cle === r.modele ? ' selected' : ''}>${e(m.nom)}</option>`).join('')}</select>` : ''}
-      <select name="champ" aria-label="Insérer un champ"><option value="">Insérer un champ</option>${p.champs.map(([n, v]) => `<option value="${e(v)}">${e(n)}</option>`).join('')}</select></div>
-    <textarea name="texte" maxlength="3000" rows="9" aria-label="Message" placeholder="Écrivez votre message">${e(r.texte)}</textarea>
+    <label><span>À</span><input class="ui-input" name="a" list="kx-clients" autocomplete="off" placeholder="Nom ou adresse courriel" value="${e(r.a)}"></label>
+    <label><span>Cc</span><input class="ui-input" name="cc" autocomplete="off" value="${e(r.cc)}"></label>
+    <label><span>Objet</span><input class="ui-input" name="objet" maxlength="200" value="${e(r.objet)}"></label>
+    <div class="kx-composeur-outils">${p.modeles.length ? `<select class="ui-input" name="modele" aria-label="Modèle"><option value="">Choisir un modèle</option>${p.modeles.map((m) => `<option value="${m.cle}"${m.cle === r.modele ? ' selected' : ''}>${e(m.nom)}</option>`).join('')}</select>` : ''}
+      <select class="ui-input" name="champ" aria-label="Insérer un champ"><option value="">Insérer un champ</option>${p.champs.map(([n, v]) => `<option value="${e(v)}">${e(n)}</option>`).join('')}</select></div>
+    <div class="kx-zone"><div class="kx-format" role="toolbar" aria-label="Mise en forme">${FORMATS.map(([c, n, s]) => `<button type="button" data-format="${c}" title="${n}" aria-label="${n}">${s}</button>`).join('')}
+      <label class="kx-joindre">📎 Joindre<input type="file" name="fichiers" multiple hidden></label></div>
+    <div class="kx-editeur" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message" data-vide="Écrivez votre message">${r.html || enHtml(r.texte)}</div></div>
+    ${r.lien ? '<div class="kx-lien"><input class="ui-input" name="adresseLien" placeholder="https://…" aria-label="Adresse du lien"><button type="button" class="ui-btn ui-btn-outline" data-poser-lien>Ajouter le lien</button></div>' : ''}
+    <div class="kx-pieces">${r.fichiers.map((x, i) => `<span>${e(x.name)} <small>${poids(x.size)}</small><button type="button" data-retirer="${i}" aria-label="Retirer ${e(x.name)}">✕</button></span>`).join('')}</div>
+    
+
     <datalist id="kx-clients">${S.leads.filter((l) => l.courriel && !l.ne_pas_appeler).map((l) => `<option value="${e(l.courriel)}">${e(nomDe(l))}</option>`).join('')}</datalist>
-    <footer>${p.direct ? `<button type="submit" class="kx-mail-neuf">${ico('envoi')} Envoyer</button>` : '<p class="aide">Pour envoyer d’ici, connectez votre Gmail dans Réglages, Options.</p>'}</footer></form>`;
+    <footer>${p.direct ? `<button type="submit" class="ui-btn ui-btn-primary">${ico('envoi')} Envoyer</button>` : '<p class="aide">Pour envoyer d’ici, connectez votre Gmail dans Réglages, Options.</p>'}</footer></form>`;
 }
 
 async function ecrire(titre, plus = {}) {
   const prep = await outils.preparerCourriel(plus.lead || null);
   if (!prep.direct && plus.lead && titre === 'Répondre') return outils.ecrireAu(plus.lead);
-  redige = { titre, lead: null, a: '', cc: '', objet: '', texte: '', modele: '', prep, ...plus };
+  redige = { titre, lead: null, a: '', cc: '', objet: '', texte: '', html: '', fichiers: [], lien: false, modele: '', prep, ...plus };
   dessiner();
-  $('p-courriels').querySelector(redige.a ? 'textarea[name=texte]' : 'input[name=a]')?.focus({ preventScroll: !redige.neuf });
+  $('p-courriels').querySelector(redige.a ? '.kx-editeur' : 'input[name=a]')?.focus({ preventScroll: !redige.neuf });
 }
 
 async function ranger(quoi, ms) {
@@ -126,20 +139,56 @@ async function clic(ev) {
   if (d.fiche) return outils.ouvrirClient(d.fiche);
   if (d.voisin) { const l = visibles(), c = l[l.findIndex(([k]) => k === ouverte) + Number(d.voisin)]; return c && ouvrir(c[0]); }
   if (d.deplier) { if (!deplies.delete(d.deplier)) deplies.add(d.deplier); return dessiner(); }
+  if (d.format) {
+    if (d.format !== 'createLink') { document.execCommand(d.format); return garder(); }
+    const s = getSelection();
+    plage = s.rangeCount && $('p-courriels').querySelector('.kx-editeur').contains(s.anchorNode) ? s.getRangeAt(0).cloneRange() : null;
+    redige.lien = !redige.lien; dessiner(); return $('p-courriels').querySelector('[name=adresseLien]')?.focus();
+  }
+  if ('poserLien' in d) return poserLien();
+  if (d.retirer) { redige.fichiers.splice(Number(d.retirer), 1); return dessiner(); }
+  if (d.piece) {
+    const w = window.open('', '_blank'), r = await outils.base.appelClient({ action: 'courriel_piece', compagnie: S.compagnie.id, id: d.de, piece: d.piece });
+    if (!r.ok) { w?.close(); return dire(r.erreur, 'error'); }
+    if (w) { w.opener = null; w.location = r.url; }
+    return;
+  }
   if (d.ranger) return ranger(d.ranger, ms);
   const objet = (prefixe) => (dernier.objet.startsWith(prefixe) ? dernier.objet : `${prefixe} ${dernier.objet}`).slice(0, 200);
   if ('repondre' in d) return ecrire('Répondre', { lead: dernier.lead_id, a: dernier.sens === 'recu' ? dernier.de : dernier.a, objet: objet('Re :') });
   if ('transferer' in d) return ecrire('Transférer', { lead: dernier.lead_id, objet: objet('Tr :'), texte: `\n\n---------- Message transféré ----------\nDe : ${dernier.de}\nÀ : ${dernier.a}\nObjet : ${dernier.objet}\n\n${dernier.texte}`.slice(0, 3000) });
 }
 
+function garder() {
+  const z = $('p-courriels').querySelector('.kx-editeur');
+  if (z && redige) { redige.html = z.innerHTML; redige.texte = z.innerText; }
+}
+function poserLien() {
+  let url = $('p-courriels').querySelector('[name=adresseLien]').value.trim();
+  if (!url) return;
+  if (!/^(https?:\/\/|mailto:)/i.test(url)) url = url.includes('@') ? `mailto:${url}` : `https://${url}`;
+  redige.lien = false; dessiner();
+  const z = $('p-courriels').querySelector('.kx-editeur'), a = document.createElement('a');
+  a.href = url; a.textContent = plage?.toString() || url;
+  // La page vient d'être redessinée : le lien s'ajoute à la place du texte choisi, sinon à la fin
+  const choisi = a.textContent, i = z.innerHTML.indexOf(e(choisi));
+  if (plage && !plage.collapsed && i >= 0) z.innerHTML = z.innerHTML.slice(0, i) + a.outerHTML + z.innerHTML.slice(i + e(choisi).length); else z.append(' ', a);
+  garder();
+}
 function saisie(ev) {
   const t = ev.target;
   if ('cherche' in t.dataset) { cherche = t.value; $('p-courriels').querySelector('.kx-mail-liste').innerHTML = rangees(visibles()); return; }
-  if (redige && ['a', 'cc', 'objet', 'texte'].includes(t.name)) redige[t.name] = t.value;
+  if (t.classList.contains('kx-editeur')) return garder();
+  if (redige && ['a', 'cc', 'objet'].includes(t.name)) redige[t.name] = t.value;
 }
 async function changement(ev) {
   const t = ev.target, f = t.form;
   if (!redige || !f) return;
+  if (t.name === 'fichiers') {
+    const tous = [...redige.fichiers, ...t.files];
+    if (tous.length > 5 || tous.reduce((n, x) => n + x.size, 0) > 5e6) return dire('5 fichiers et 5 Mo au maximum.', 'error');
+    redige.fichiers = tous; return dessiner();
+  }
   // Une adresse de client choisie : ses modèles deviennent disponibles
   if (t.name === 'a') {
     const l = S.leads.find((x) => String(x.courriel || '').toLowerCase() === t.value.trim().toLowerCase() && x.courriel);
@@ -149,11 +198,13 @@ async function changement(ev) {
   if (t.name === 'modele') {
     const m = redige.prep.modeles.find((x) => x.cle === t.value);
     redige.modele = t.value;
-    if (m) { redige.objet = f.elements.objet.value = m.objet; redige.texte = f.elements.texte.value = m.texte; }
+    if (m) { redige.objet = f.elements.objet.value = m.objet; redige.texte = m.texte; redige.html = enHtml(m.texte); f.querySelector('.kx-editeur').innerHTML = redige.html; }
   }
   if (t.name === 'champ' && t.value) {
-    const z = f.elements.texte;
-    z.setRangeText(t.value, z.selectionStart, z.selectionEnd, 'end'); redige.texte = z.value; t.value = ''; z.focus();
+    const z = f.querySelector('.kx-editeur'), s = getSelection();
+    z.focus();
+    if (!s.rangeCount || !z.contains(s.anchorNode)) { s.selectAllChildren(z); s.collapseToEnd(); }
+    document.execCommand('insertText', false, t.value); t.value = ''; garder();
   }
 }
 
@@ -161,12 +212,13 @@ async function envoyerForm(ev) {
   ev.preventDefault();
   const f = ev.target, b = f.querySelector('[type=submit]'), r = redige;
   if (!b || b.disabled) return;
-  const v = Object.fromEntries(['a', 'cc', 'objet', 'texte'].map((n) => [n, f.elements[n].value.trim()]));
+  const z = f.querySelector('.kx-editeur'), v = { ...Object.fromEntries(['a', 'cc', 'objet'].map((n) => [n, f.elements[n].value.trim()])), texte: z.innerText.trim(), html: z.innerHTML };
   if (!v.a) return dire('Inscrivez l’adresse du destinataire.', 'error');
   if (!v.objet || !v.texte) return dire('Écrivez un objet et un message.', 'error');
   b.disabled = true;
   await essayer(async () => {
-    const rep = await outils.base.appelClient({ action: 'courriel_lead', compagnie: S.compagnie.id, lead: r.lead || '', ...v, modele: r.modele });
+    const pieces = await Promise.all(r.fichiers.map(async (x) => ({ nom: x.name, type: x.type, base64: await enBase64(x) })));
+    const rep = await outils.base.appelClient({ pieces, action: 'courriel_lead', compagnie: S.compagnie.id, lead: r.lead || '', ...v, modele: r.modele });
     if (!rep.ok) return dire(rep.erreur, 'error');
     redige = null;
     if (r.neuf) { dossier = 'envoyes'; ouverte = null; }

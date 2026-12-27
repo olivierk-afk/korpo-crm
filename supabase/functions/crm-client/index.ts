@@ -93,6 +93,12 @@ const lireCourriel = async (id: string) => {
   if (!res.ok) throw new Error(`Resend, lecture ${res.status}`);
   return res.json();
 };
+// Les fichiers joints à un courriel reçu, avec une adresse de téléchargement temporaire
+const piecesRecues = async (id: string) => {
+  const res = await fetch(`https://api.resend.com/emails/receiving/${id}/attachments?limit=100`, { headers: { Authorization: `Bearer ${env("CRM_RESEND_LECTURE") || env("RESEND_API_KEY")}` }, signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`Resend, pièces ${res.status}`);
+  return (await res.json()).data || [];
+};
 // Le registre public des licences de la RBQ (Données Québec, mis à jour chaque jour) : une licence à la fois
 const RBQ = "32f6ec46-85fd-45e9-945b-965d9235840a";
 const registre = async (licence: string) => {
@@ -211,7 +217,7 @@ Deno.serve(async (req: Request) => {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
-    stripe, telephonie, meta, intuit, gmail, pousser, registre, lireWeb, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
+    stripe, telephonie, meta, intuit, gmail, pousser, registre, lireWeb, lireCourriel, piecesRecues, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },

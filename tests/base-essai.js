@@ -204,10 +204,14 @@ export function baseEssai(genre) {
     }
     if (google.panne) throw google.panne;
     if (google.retire || google.perimes.has(acces) || acces !== `ga${google.n}`) throw refusG(401, 'authError');
-    const brut = un64(corps.raw), [tete, ...reste] = brut.split('\r\n\r\n'), plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b) => un64(b)), champ = (n) => mot(new RegExp(`^${n}: (.*)$`, 'm').exec(plat)?.[1] || ''), corpsBrut = reste.join('\r\n\r\n'), coupe = /boundary="([^"]+)"/.exec(plat)?.[1];
+    // Avec des pièces jointes, le message est la première partie de l'enveloppe
+    const entier = un64(corps.raw), mixte = /multipart\/mixed; boundary="([^"]+)"/.exec(entier)?.[1];
+    const brut = mixte ? `${entier.slice(0, entier.indexOf('Content-Type: multipart/mixed'))}${entier.split(`\r\n--${mixte}\r\n`)[1]}` : entier;
+    const [tete, ...reste] = brut.split('\r\n\r\n'), 
+plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b) => un64(b)), champ = (n) => mot(new RegExp(`^${n}: (.*)$`, 'm').exec(plat)?.[1] || ''), corpsBrut = reste.join('\r\n\r\n'), coupe = /boundary="([^"]+)"/.exec(plat)?.[1];
     let images = [];
     const parts = coupe ? corpsBrut.split(`--${coupe}`).slice(1, -1).map((p) => { const lot = /multipart\/related; boundary="([^"]+)"/.exec(p)?.[1], q = lot ? p.split(`--${lot}`).slice(1, -1) : [p]; images = q.slice(1); return un64(q[0].split('\r\n\r\n')[1]); }) : [un64(corpsBrut)];
-    google.envois.push({ brut, tete, de: champ('From'), a: champ('To'), objet: champ('Subject'), texte: parts[0], html: parts[1] || '', images });
+    google.envois.push({ brut: entier, tete, de: champ('From'), a: champ('To'), objet: champ('Subject'), texte: parts[0], html: parts[1] || '', images });
     return { id: `m${google.envois.length}` };
   };
   // Faux Twilio, JustCall et Zapier : refusent les mauvaises clés, retiennent ce qu'on y change
@@ -220,8 +224,9 @@ export function baseEssai(genre) {
   // Resend inventé : un courriel transféré au CRM, signé comme le vrai. Les avis Interac sont fictifs.
   const recus = etat.recus = {}, SECRET = `whsec_${btoa('secret d-essai')}`;
   const lireCourriel = async (i) => { if (etat.recusPanne) throw new Error('Resend, lecture 500'); return copie(recus[i]); };
-  etat.recevoirCourriel = async ({ vers, pour = 'paiements@exemple.test', de = 'Interac <notify@payments.interac.ca>', dmarc = 'pass', objet = '', texte = '', html = '', message_id, id: i = `courriel-${++n}`, sceau, quand }) => {
-    recus[i] = { id: i, from: de, to: [pour], subject: objet, text: texte, html, headers: { To: pour, From: de }, message_id: message_id || `<${i}@exemple.test>`, received_for: [vers], authentication: { spf: 'fail', dkim: dmarc, dmarc } };
+  const piecesRecues = async (i) => copie(recus[i]?.attachments || []);
+  etat.recevoirCourriel = async ({ vers, pour = 'paiements@exemple.test', de = 'Interac <notify@payments.interac.ca>', dmarc = 'pass', attachments = [], objet = '', texte = '', html = '', message_id, id: i = `courriel-${++n}`, sceau, quand }) => {
+    recus[i] = { attachments, id: i, from: de, to: [pour], subject: objet, text: texte, html, headers: { To: pour, From: de }, message_id: message_id || `<${i}@exemple.test>`, received_for: [vers], authentication: { spf: 'fail', dkim: dmarc, dmarc } };
     const brut = JSON.stringify({ type: 'email.received', data: { email_id: i, from: de, to: [pour], received_for: [vers], subject: objet } }), t = String(Math.floor((quand || Date.now()) / 1000)), s = sceau || await signer(new TextEncoder().encode('secret d-essai'), `msg_1.${t}.${brut}`, 'SHA-256', 'base64');
     return etat.canal({ canal: 'courriel', brut, entetes: (k) => ({ 'svix-id': 'msg_1', 'svix-timestamp': t, 'svix-signature': `v1,${s}` })[k] || null });
   };
@@ -247,7 +252,7 @@ export function baseEssai(genre) {
   const deps = () => ({ db, lireWeb, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: '0.0.0.0', agent: 'essai', cron: false, membre: null,
     registre: async (n) => { if (etat.registrePanne) throw new Error('registre'); return copie(etat.registre?.[n] || null); },
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
-    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, pousser, lireCourriel, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
+    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, pousser, lireCourriel, piecesRecues, coffre: coffreEssai, telephonie, creerCompte: async (c) => { etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
       config: { verification: etat.verification ?? false, stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1', gmail_app: 'google_1', vapid: 'BAAA', gmail_essai: etat.gmailEssai ?? null }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;

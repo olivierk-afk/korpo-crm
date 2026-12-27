@@ -751,12 +751,22 @@ async function courriels() {
   const cli = T.leads.find((x) => x.courriel && !x.ne_pas_appeler);
   await clic('[data-nouveau]', z(), 900); mettre('a', cli.courriel); await attendre(900);
   verifier(c()?.elements.modele?.querySelector('option[value=c1]'), 'choisir un client donne ses modèles, dans la page');
-  mettre('modele', 'c1'); verifier(c().elements.objet.value && c().elements.texte.value.includes('Bonjour'), 'le modèle remplit l’objet et le message');
-  mettre('objet', 'Essai'); mettre('texte', 'Bonjour, ceci est un essai.'); c().elements.texte.setSelectionRange(0, 0); const ch = c().elements.champ; mettre('champ', ch.options[ch.options.length - 1].value); verifier(c().elements.texte.value.length > 27, 'on insère un champ dans le message');
+  mettre('modele', 'c1'); verifier(c().elements.objet.value && c().querySelector('.kx-editeur').textContent.includes('Bonjour'), 'le modèle remplit l’objet et le message');
+  mettre('objet', 'Essai'); const ed = () => c().querySelector('.kx-editeur'); ed().innerHTML = 'Bonjour, <b>ceci</b> est un <a href="javascript:alert(1)" onclick="x()">essai</a>.<img src=x onerror=y>'; ed().dispatchEvent(new w.Event('input', { bubbles: true }));
+  const dt = new w.DataTransfer(); dt.items.add(new w.File(['contenu du devis'], 'devis é.pdf', { type: 'application/pdf' })); c().elements.fichiers.files = dt.files; c().elements.fichiers.dispatchEvent(new w.Event('change', { bubbles: true })); await attendre(300);
+  verifier(/devis é\.pdf/.test(c().querySelector('.kx-pieces').textContent), 'le fichier joint paraît avant l’envoi'); const ch = c().elements.champ; mettre('champ', ch.options[ch.options.length - 1].value); verifier(ed().textContent.length > 27, 'on insère un champ dans le message');
   await clic('.kx-composeur [type=submit]', z(), 1500);
   const envoye = () => T.courriels.filter((x) => x.sens === 'envoye');
   verifier(envoye().length === 1 && envoye()[0].lead_id === cli.id && /Envoyés/.test(z().textContent) && /Essai/.test(z().querySelector('.kx-mail-liste')?.textContent), 'le courriel part et paraît dans « Envoyés »', [$('toast')?.textContent, z().textContent]);
-  await clic('[data-conv]', z(), 700); await clic('[data-transferer]', z(), 900); verifier(c().elements.texte.value.includes('Message transféré') && !c().elements.a.value, 'transférer reprend le message');
+  const un = envoye()[0];
+  verifier(un.html.includes('<b>ceci</b>') && !/javascript|onclick|onerror|<img/.test(un.html) && un.pieces[0]?.nom === 'devis é.pdf', 'la mise en forme reste, le code dangereux disparaît, le fichier est noté', un);
+  const brut = etat.google.envois.at(-1).brut;
+  verifier(/multipart\/mixed/.test(brut) && /filename="devis _\.pdf"/.test(brut) && brut.includes(btoa('contenu du devis')) && /text\/html/.test(brut), 'le courriel part avec la mise en forme et le fichier', brut.slice(0, 600));
+  await etat.recevoirCourriel({ vers: `reponses-${T.branchements.find((x) => x.genre === 'courriels').cle}@depots.exemple.test`, de: cli.courriel, objet: 'Photos', texte: 'Voici', id: 'courriel-photos99', attachments: [{ id: 'p1', filename: 'toit.jpg', size: 2000, download_url: 'https://exemple.test/toit.jpg' }] });
+  const ph = T.courriels.find((x) => x.objet === 'Photos'); const rp = await act('courriel_piece', { id: ph?.id, piece: 'p1' });
+  verifier(ph?.pieces[0]?.nom === 'toit.jpg' && rp.ok && rp.url === 'https://exemple.test/toit.jpg', 'un fichier reçu d’un client s’ouvre', [ph, rp]);
+  if (ph) T.courriels.splice(T.courriels.indexOf(ph), 1); await charger2(); await aller('courriels', 900); await clic('[data-dossier=envoyes]', z(), 500);
+  await clic('[data-conv]', z(), 700); await clic('[data-transferer]', z(), 900); verifier(c().querySelector('.kx-editeur').textContent.includes('Message transféré') && !c().elements.a.value, 'transférer reprend le message');
   mettre('a', 'comptable@exemple.test'); mettre('cc', 'associe@exemple.test'); await clic('.kx-composeur [type=submit]', z(), 1500);
   verifier(envoye().length === 2 && envoye().some((x) => x.a === 'comptable@exemple.test' && x.cc === 'associe@exemple.test'), 'envoi à une autre adresse, avec copie', [$('toast')?.textContent, envoye()]);
   await clic('[data-ranger=archiver]', z(), 1200); await clic('[data-dossier=archives]', z(), 500); verifier(z().querySelector('[data-conv]') && envoye().every((x) => x.archive), 'la conversation va dans les archives');
@@ -765,6 +775,13 @@ async function courriels() {
   verifier(!envoye().length, 'la conversation est supprimée', envoye());
   const r2 = await act('courriel_lead', { a: 'x@exemple.test, pas-une-adresse', objet: 'o', texte: 't' }); verifier(!r2.ok, 'une mauvaise adresse est refusée', r2);
 
+}
+async function pointage() {
+  partie = 'Pointage oublié : '; await charger('toiture'); const c = T.chantiers[0], x = T.employes.find((y) => y.equipe_id && y.actif !== false);
+  T.heures.splice(0, T.heures.length, ...T.heures.filter((h) => h.fin)); c.statut = 'annule'; T.heures.push({ id: 'h-oubli', compagnie_id: 'c1', employe_id: x.id, chantier_id: c.id, debut: new Date(Date.now() - 36e5).toISOString(), fin: null, pause: 0, note: '', genre: 'travail' });
+  await charger2(); await aller('carte', 900); await clic('[data-vue=equipes]', $('p-carte'), 500);
+  const b = $('p-carte').querySelector('[data-arreter=h-oubli]'); verifier(b && /chantier annulé/.test($('p-carte').textContent), 'la carte dit que le chantier est annulé et offre d’arrêter', $('p-carte').textContent.slice(0, 300));
+  await clic('[data-arreter=h-oubli]', $('p-carte'), 600); await clic('[type=submit]', fen(), 1200); verifier(T.heures.find((h) => h.id === 'h-oubli').fin, 'le pointage est arrêté'); verifier(!$('p-carte').querySelector('[data-arreter]'), 'il disparaît de la carte');
 }
 async function haut() {
   partie = 'Haut du CRM : '; await charger('toiture'); etat.compagnie.logo = ''; await charger2(); verifier($('rail-marque').textContent === 'T' && !$('rail-marque').querySelector('img'), 'sans logo : la première lettre'); etat.compagnie.logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='; await charger2();
@@ -954,6 +971,6 @@ async function importation() {
   await charger('vide'); etat.reglages.services = [{ cle: 's1', nom: 'Toit plat' }]; etat.reglages.conditions = 'Garantie'; T.equipes.push({ id: 'gq', compagnie_id: 'c1', nom: 'G', couleur: '#2f6fb5', actif: true }); T.taux.push({ id: 'gt', compagnie_id: 'c1', employe_id: 'ge', depuis: '2026-01-01', taux: 30, charges: 0 }); await window.CRM_ESSAI.garderPreferences({ compagnie_id: 'c1', courriel: etat.courriel || 'a@exemple.test', tableau: { faites: ['facturation'] } }); await ouvrirPage(); await clic('[data-vers=importer-clients]', $('p-tableau')); verifier(ouverte() && /Importer mes clients/.test(fen().textContent), 'le guide de départ offre l’import'); const dt = new w.DataTransfer(); dt.items.add(new w.File([classeur], 'c.xlsx')); const champ = fen().querySelector('[type=file]'); champ.files = dt.files; champ.dispatchEvent(new w.Event('change', { bubbles: true })); await attendre(500); verifier(/1 client à ajouter/.test(fen().textContent) && /450 555-0142/.test(fen().textContent), 'un fichier Excel choisi s’affiche', fen().innerText); await envoyer(600); verifier(T.leads.length === 1 && T.leads[0].entreprise === 'Éva Fictive', 'et s’ajoute');
 }
 
-for (const f of (new URLSearchParams(location.search).get('parties') || 'pipeline,production,finir,depot,virements,sansDepot,guide,fin,gagne,metier,client,chantier,comptable,services,abonnement,lignes,gmail,livres,importation,horsLigne,argent,retours,fiches,coordonnees,verification,budget,styles,regles,limite,agendaFiltres,haut,marque,avis,cloche,telephone,taux,vendeur').split(',').map((n) => ({ courriels, rdv, fiche, gagnes, mainoeuvre, agendaFiltres, limite, regles, styles, budget, verification, pipeline, production, finir, depot, virements, sansDepot, guide, fin, gagne, metier, client, chantier, comptable, services, abonnement, lignes, gmail, livres, importation, horsLigne, argent, retours, fiches, coordonnees, haut, marque, avis, cloche, telephone, taux, vendeur })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
+for (const f of (new URLSearchParams(location.search).get('parties') || 'pipeline,production,finir,depot,virements,sansDepot,guide,fin,gagne,metier,client,chantier,comptable,services,abonnement,lignes,gmail,livres,importation,horsLigne,argent,retours,fiches,coordonnees,verification,budget,styles,regles,limite,agendaFiltres,haut,marque,avis,cloche,telephone,taux,vendeur').split(',').map((n) => ({ pointage, courriels, rdv, fiche, gagnes, mainoeuvre, agendaFiltres, limite, regles, styles, budget, verification, pipeline, production, finir, depot, virements, sansDepot, guide, fin, gagne, metier, client, chantier, comptable, services, abonnement, lignes, gmail, livres, importation, horsLigne, argent, retours, fiches, coordonnees, haut, marque, avis, cloche, telephone, taux, vendeur })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
 document.getElementById('resume').textContent = (resultats.every((r) => r[0] === '✓') ? `✓ Tout passe (${resultats.length})\n` : `✗ ${resultats.filter((r) => r[0] === '✗').length} échec(s) sur ${resultats.length}\n`) + resultats.join('\n'); window.fini = true;
 </script></body></html>

@@ -3,7 +3,7 @@ import { ymd, semaineDe, dateCourte, heuresDe, heuresTexte, travaille, nombre, s
 import { $, e, ico, dire, essayer, confirmer, onglets, tel, vide } from './outils.js';
 import { S, chantierDe, employeDe, equipeDe, dans, nomChantier, presents, estEquipe, moi, modifierChantier, nomStatut } from './donnees.js';
 import { affectationsDe, equipesDe, joursPrevus, rangJour, lienItineraire, pastilleEquipe } from './chantiers.js';
-import { chrono, heureCourte } from './heures.js';
+import { chrono, heureCourte, arreter } from './heures.js';
 
 export const tables = ['chantiers', 'affectations', 'equipes', 'employes', 'heures', 'budgets'];
 const zone = $('p-carte'), GRIS = '#8d8a80';
@@ -35,6 +35,8 @@ function carteChantier(s) {
     ${ouvert ? `<div class="lieu-plus">${s.sur.map((h) => `<div class="rang"><span>${e(employeDe(h.employe_id)?.nom || '')}</span><span>${heureCourte(h.debut)} · ${chrono(h)}</span></div>`).join('')}<div class="kx-pipe-avenir">${s.c.adresse || s.c.lat ? `<a class="ui-btn ui-btn-outline" href="${lienItineraire(s.c)}" target="_blank" rel="noopener">${ico('boussole')} Itinéraire</a>` : ''}${numero ? `<a class="ui-btn ui-btn-outline" href="tel:${e(numero)}">${ico('telephone')} Client</a>` : ''}<button type="button" class="ui-btn ui-btn-outline" data-ouvrir="${e(s.c.id)}">Ouvrir le chantier</button></div></div>` : ''}
     ${!s.c.lat && !estEquipe() ? `<button type="button" class="placer" data-placer="${e(s.c.id)}">${aPlacer === s.c.id ? 'Cliquez à l’endroit voulu sur la carte' : 'Placer sur la carte'}</button>` : ''}</article>`;
 }
+// Un pointage resté ouvert sur un chantier fini ou annulé
+const clos = (id) => ({ termine: 'terminé', annule: 'annulé' }[chantierDe(id)?.statut] || '');
 // Vue par équipe : où est-elle maintenant ?
 function carteEquipe(q) {
   const gens = S.employes.filter((x) => x.equipe_id === q.id && x.actif !== false), pointes = gens.map((x) => S.heures.find((h) => !h.fin && h.employe_id === x.id)).filter(Boolean).sort((a, b) => new Date(a.debut) - new Date(b.debut));
@@ -42,7 +44,7 @@ function carteEquipe(q) {
   for (const h of pointes) par.set(h.chantier_id, [...(par.get(h.chantier_id) || []), h]);
   const prevu = S.affectations.filter((a) => a.equipe_id === q.id && travaille(a, ymd()) && chantierDe(a.chantier_id));
   return `<article class="lieu" style="--c:${e(q.couleur)}"><div class="corps"><b><i class="point" style="--c:${e(q.couleur)}"></i> ${e(q.nom)}</b><small>${gens.map((x) => e(x.nom.split(' ')[0])).join(', ') || 'Aucun membre'}</small>
-    ${[...par].map(([id, l]) => `<button type="button" class="doc-lien" data-lieu="${e(id || '')}"><b>${e(id ? nomChantier(chantierDe(id)) : 'Hors chantier')}${chantierDe(id)?.statut === 'annule' ? ' · chantier annulé, pointage à arrêter dans Heures' : ''}</b><small>${l.length} sur ${gens.length} · depuis ${heureCourte(l[0].debut)} · ${chrono(l[0])}</small></button>`).join('') || `<p>${prevu.length ? `<span class="etat attention">Personne de pointé</span> prévue sur ${e(nomChantier(chantierDe(prevu[0].chantier_id)))}` : '<span class="etat">Libre aujourd’hui</span>'}</p>`}</div></article>`;
+    ${[...par].map(([id, l]) => `<button type="button" class="doc-lien" data-lieu="${e(id || '')}"><b>${e(id ? nomChantier(chantierDe(id)) : 'Hors chantier')}${clos(id) ? ` · chantier ${clos(id)}` : ''}</b><small>${l.length} sur ${gens.length} · depuis ${heureCourte(l[0].debut)} · ${chrono(l[0])}</small></button>${clos(id) && !estEquipe() ? l.map((h) => `<button type="button" class="ui-btn ui-btn-outline" data-arreter="${e(h.id)}">Arrêter le pointage de ${e((employeDe(h.employe_id)?.nom || '').split(' ')[0])}</button>`).join('') : ''}`).join('') || `<p>${prevu.length ? `<span class="etat attention">Personne de pointé</span> prévue sur ${e(nomChantier(chantierDe(prevu[0].chantier_id)))}` : '<span class="etat">Libre aujourd’hui</span>'}</p>`}</div></article>`;
 }
 // Trajet du jour dans l'ordre de l'horaire : au plus dix arrêts dans un lien
 function trajet() {
@@ -148,6 +150,7 @@ export function demarrer(fournis) {
     if (d.filtre) { filtre = d.filtre; return dessiner(); }
     if (d.vue) { vue = d.vue; return dessiner(); }
     if (d.ouvrir) return outils.ouvrirChantier(d.ouvrir);
+    if (d.arreter) { const h = S.heures.find((x) => String(x.id) === d.arreter && !x.fin); return h && arreter(h); }
     if (d.lieu) return choisir(d.lieu);
     if (d.placer) {
       if (!carte) return dire('La carte n’est pas disponible : inscrivez plutôt l’adresse dans la fiche du chantier.', 'error');

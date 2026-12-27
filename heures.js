@@ -41,7 +41,7 @@ async function premierPointage(ligne) {
   const c = chantierDe(ligne.chantier_id), debut = ligne.debut;
   if (c && ['a_planifier', 'planifie'].includes(c.statut)) await modifierChantier(c.id, (x) => ({ statut: 'en_cours', debut_reel: x.debut_reel || ymd(new Date(debut)), notes: [...(x.notes || []), { le: new Date().toISOString(), par: S.profil.nom, type: 'etape', texte: 'Étape : En cours (premier pointage)' }] }));
 }
-function arreter(h) {
+export function arreter(h) {
   if (oublie(h)) { dire(`Ce pointage dure depuis plus de ${LIMITE} heures. Inscrivez la vraie heure de fin.`, 'error'); return corrigerHeure(h); }
   const qui = employeDe(h.employe_id);
   formulaire({ titre: 'Arrêter le pointage', bouton: 'Arrêter', aide: `${qui?.nom || ''} · ${lieu(h)}, depuis ${heureCourte(h.debut)} (${dureeTexte(heuresDe(h))}).`,

@@ -339,9 +339,8 @@ function saisieAppel(l, tel) {
 // Au rendez-vous, on dit qui y va : ce nom suit le client et s'affiche au calendrier
 function choixRepresentant(l) {
   const noms = [...new Set([...S.membres.filter((m) => ['proprietaire', 'membre', 'vendeur'].includes(m.role)).map((m) => m.nom), l.responsable].filter(Boolean))];
-  if (noms.length < 2) return '';
   const choisi = l.responsable || profil.nom;
-  return `<label>Représentant pour le rendez-vous<select name="representant">${noms.map((n) => `<option${n === choisi ? ' selected' : ''}>${e(n)}</option>`).join('')}</select></label>`;
+  return `<label>Représentant pour le rendez-vous<select name="representant">${noms.map((n) => `<option${n === choisi ? ' selected' : ''}>${e(n)}</option>`).join('')}</select></label>${noms.length < 2 ? '<p class="aide">Vous êtes la seule personne au bureau. Pour choisir un représentant, ajoutez-le dans Équipe.</p>' : ''}`;
 }
 
 // Un clic inscrit l'appel et fixe la suite, en une seule écriture

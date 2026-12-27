@@ -6,6 +6,27 @@ const domaine = (x) => x.deps.config?.depots_domaine || '';
 const offert = (x) => Boolean(domaine(x) && x.deps.lireCourriel && x.deps.secrets?.resend);
 const adresses = (t) => (String(t || '').toLowerCase().match(/[^\s<>,;"]+@[^\s<>,;"]+/g) || []);
 
+// Seule la mise en forme permise reste : gras, italique, souligné, listes, paragraphes et liens. Aucun autre attribut, aucun script.
+const BALISES = ['b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'br', 'p', 'div', 'a'];
+export function htmlPropre(html) {
+  return String(html || '').replace(/<(script|style)\b[\s\S]*?(<\/\1>|$)/gi, '').split(/(<[^<>]*>)/).map((bout, i) => {
+    if (!(i % 2)) return bout.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const t = /^<(\/?)([a-z0-9]+)\b([^<>]*)>$/i.exec(bout), nom = t?.[2].toLowerCase();
+    if (!t || !BALISES.includes(nom)) return '';
+    const lien = nom === 'a' && !t[1] && /\shref\s*=\s*"((https?:\/\/|mailto:)[^"<>\s]+)"/i.exec(t[3]);
+    return `<${t[1]}${nom}${lien ? ` href="${lien[1]}" target="_blank" rel="noopener noreferrer"` : ''}>`;
+  }).join('');
+}
+// 5 fichiers, 5 Mo en tout
+export function piecesValides(x, liste) {
+  const l = Array.isArray(liste) ? liste : [];
+  x.exiger(l.length <= 5, 'Joignez au maximum 5 fichiers.');
+  const pieces = l.map((p) => ({ nom: String(p?.nom || 'fichier').replace(/[\r\n"\\/]/g, '_').slice(0, 120), type: /^[\w.+-]+\/[\w.+-]+$/.test(p?.type) ? p.type : 'application/octet-stream', base64: String(p?.base64 || '') }));
+  x.exiger(pieces.every((p) => p.base64 && /^[A-Za-z0-9+/]+={0,2}$/.test(p.base64)), 'Un fichier joint est illisible.');
+  x.exiger(pieces.reduce((n, p) => n + p.base64.length, 0) <= 7000000, 'Les fichiers joints dépassent 5 Mo.');
+  return pieces;
+}
+
 export async function adresseReponses(x, c) {
   if (!offert(x)) return '';
   const deja = await x.db.un('branchements', { compagnie_id: c.id, genre: 'courriels' });
@@ -29,9 +50,10 @@ export async function recevoirReponses(x, d) {
     if (!de || de.endsWith(fin)) continue;
     const l = (await x.db.tous('leads', { compagnie_id: c.id })).find((y) => String(y.courriel || '').trim().toLowerCase() === de);
     const objet = x.ligne(m.subject, 200) || '(sans objet)', texte = enTexte(m).slice(0, 8000), qui = l ? l.entreprise || l.contact : de;
-    await x.db.inserer('courriels', { compagnie_id: c.id, lead_id: l?.id || null, sens: 'recu', de, a: `reponses-${cle}${fin}`, objet, texte, cc: adresses([d.cc].flat().join(' ')).join(', ').slice(0, 500), lu: false, archive: false, ref: d.email_id, cree_le: x.le });
+    const pieces = (Array.isArray(m.attachments) ? m.attachments : []).slice(0, 20).map((p) => ({ id: String(p.id), nom: x.ligne(p.filename, 120) || 'fichier', taille: Number(p.size) || 0 }));
+    await x.db.inserer('courriels', { html: '', pieces, compagnie_id: c.id, lead_id: l?.id || null, sens: 'recu', de, a: `reponses-${cle}${fin}`, objet, texte, cc: adresses([d.cc].flat().join(' ')).join(', ').slice(0, 500), lu: false, archive: false, ref: d.email_id, cree_le: x.le });
     if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: qui, type: 'courriel', texte: `Réponse reçue : ${objet}\n${texte.slice(0, 600)}` }] }));
-    await x.prevenir(c, null, `Réponse de ${qui} : ${objet}`, texte.slice(0, 3000), '#/courriels', de);
+    await x.prevenir(c, null, `Réponse de ${qui} : ${objet}`, `${texte.slice(0, 3000)}${pieces.length ? `\n\nPièces jointes (à ouvrir dans le CRM) : ${pieces.map((p) => p.nom).join(', ')}` : ''}`, '#/courriels', de);
   }
   return true;
 }
@@ -48,6 +70,14 @@ export const ACTIONS_COURRIELS = {
       else await x.db.maj('courriels', y.id, quoi === 'non_lu' ? { lu: false } : { archive: quoi === 'archiver', ...(quoi === 'archiver' ? { lu: true } : {}) });
     }
     return x.bien();
+  },
+  // Un fichier reçu d'un client : Resend donne une adresse temporaire pour le télécharger
+  courriel_piece: async (x, corps) => {
+    const { c, m } = await membreDe(x, corps.compagnie, true), y = await x.db.un('courriels', { id: String(corps.id || ''), compagnie_id: c.id });
+    x.exiger(y && y.sens === 'recu' && (m.role !== 'vendeur' || y.lead_id) && x.deps.piecesRecues, 'Ce fichier n’est pas disponible.', 404);
+    const url = (await x.deps.piecesRecues(y.ref)).find((p) => p.id === String(corps.piece))?.download_url;
+    x.exiger(/^https:\/\//.test(url || ''), 'Ce fichier n’est plus disponible.', 404);
+    return x.bien({ url });
   },
   // Ouvrir une conversation la marque lue
   courriels_lus: async (x, corps) => {

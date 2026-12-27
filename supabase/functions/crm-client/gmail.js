@@ -2,7 +2,7 @@
 // Chaque membre du bureau relie sa propre adresse (table crm_boites, fermée à tous sauf au serveur).
 // https://developers.google.com/workspace/gmail/api/guides/sending
 import { abonne, membreDe, pareil } from './commun.js';
-import { adresseReponses, inscrireCourriel } from './courriels.js';
+import { adresseReponses, htmlPropre, inscrireCourriel, piecesValides } from './courriels.js';
 import { joindreImages } from './courriel.js';
 
 const DROIT = 'https://www.googleapis.com/auth/gmail.send';
@@ -21,14 +21,21 @@ function entete(t) {
   return parts.map((p) => `=?UTF-8?B?${en64(p)}?=`).join('\r\n ');
 }
 const nomEcrit = (n) => { const propre = String(n || '').replace(/["\\<>]/g, ''), c = entete(propre); return c.startsWith('=?') ? c : `"${c}"`; };
-export function ecrireMessage({ de, adresse, to, cc, subject, texte, html, repondreA }) {
+// Les pièces jointes enveloppent le message : d'abord le texte, puis chaque fichier
+function avecPieces(message, pieces) {
+  if (!pieces.length) return message;
+  const coupe = `piece_${crypto.randomUUID()}`, i = message.indexOf('\r\nContent-Type: ');
+  const fichiers = pieces.map((p) => `\r\n--${coupe}\r\nContent-Type: ${p.type}\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="${p.nom.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(p.nom)}\r\n\r\n${p.base64.replace(/.{76}/g, '$&\r\n')}`).join('');
+  return `${message.slice(0, i)}\r\nContent-Type: multipart/mixed; boundary="${coupe}"\r\n\r\n--${coupe}${message.slice(i)}${fichiers}\r\n--${coupe}--`;
+}
+export function ecrireMessage({ de, adresse, to, cc, subject, texte, html, repondreA, pieces = [] }) {
   const partie = (type, t) => `Content-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${lignes(t)}`, coupe = `crm_${crypto.randomUUID()}`;
   const tete = [`From: ${nomEcrit(de)} <${adresse}>`, `To: ${to}`, ...(cc ? [`Cc: ${cc}`] : []), `Subject: ${entete(subject)}`, ...(repondreA ? [`Reply-To: ${repondreA}`] : []), 'MIME-Version: 1.0'].join('\r\n');
-  if (!html) return `${tete}\r\n${partie('text/plain', texte)}`;
+  if (!html) return avecPieces(`${tete}\r\n${partie('text/plain', texte)}`, pieces);
   // Le logo voyage avec la page, dans la même enveloppe
   const p = joindreImages(html), lot = `lot_${coupe}`, page = partie('text/html', p.html);
   const riche = p.images.length ? `Content-Type: multipart/related; boundary="${lot}"\r\n\r\n--${lot}\r\n${page}${p.images.map((i) => `\r\n--${lot}\r\nContent-Type: ${i.type}; name="${i.nom}"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${i.cid}>\r\nContent-Disposition: inline; filename="${i.nom}"\r\n\r\n${i.base64.replace(/.{76}/g, '$&\r\n')}`).join('')}\r\n--${lot}--` : page;
-  return `${tete}\r\nContent-Type: multipart/alternative; boundary="${coupe}"\r\n\r\n--${coupe}\r\n${partie('text/plain', texte)}\r\n--${coupe}\r\n${riche}\r\n--${coupe}--`;
+  return avecPieces(`${tete}\r\nContent-Type: multipart/alternative; boundary="${coupe}"\r\n\r\n--${coupe}\r\n${partie('text/plain', texte)}\r\n--${coupe}\r\n${riche}\r\n--${coupe}--`, pieces);
 }
 const pourUrl = (t) => en64(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -118,13 +125,14 @@ export const ACTIONS_GMAIL = {
     x.exiger(!refus, 'Cette personne a demandé de ne plus être contactée.');
     x.exiger(objet && message, 'Écrivez un objet et un message.');
     x.exiger(!/\[[^\]]+\]/.test(`${objet} ${message}`), 'Remplissez les champs entre [crochets] avant d’envoyer.');
+    const html = corps.html ? htmlPropre(String(corps.html).slice(0, 30000)) : '', pieces = piecesValides(x, corps.pieces);
     await x.limiter(`envoi:${c.id}`, 200, 24, 'Limite de 200 envois par jour atteinte. Réessayez demain.');
     // La réponse du client revient dans le CRM quand la réception est offerte
     const retour = await adresseReponses(x, c);
-    const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to: a.join(', '), ...(cc.length ? { cc: cc.join(', ') } : {}), subject: objet, texte: message, ...(retour ? { repondreA: retour } : {}) });
+    const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to: a.join(', '), ...(cc.length ? { cc: cc.join(', ') } : {}), subject: objet, texte: message, ...(html ? { html: `<div style="font-family:Arial,sans-serif;font-size:14px">${html}</div>` } : {}), pieces, ...(retour ? { repondreA: retour } : {}) });
     x.exiger(r === 'gmail', r === 'panne' ? 'Gmail n’a pas confirmé l’envoi. Regardez vos messages envoyés avant de réessayer.' : 'Votre Gmail n’est plus connecté. Reconnectez-le dans Réglages, Options.', 502);
     const modele = x.ligne(corps.modele, 40);
-    await inscrireCourriel(x, { compagnie_id: c.id, lead_id: l?.id || null, sens: 'envoye', de: m.courriel, a: a.join(', '), cc: cc.join(', '), objet, texte: message, par: m.nom || m.courriel, lu: true });
+    await inscrireCourriel(x, { compagnie_id: c.id, lead_id: l?.id || null, sens: 'envoye', de: m.courriel, a: a.join(', '), cc: cc.join(', '), objet, texte: message, html, pieces: pieces.map((p) => ({ nom: p.nom, taille: Math.floor((p.base64.length * 3) / 4) })), par: m.nom || m.courriel, lu: true });
     if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: m.nom || m.courriel, type: 'courriel', texte: `${objet}\n${message}`, ...(modele ? { modele } : {}) }] }));
     return x.bien();
   }
