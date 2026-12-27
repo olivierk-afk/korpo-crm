@@ -61,14 +61,22 @@ function abonnementHtml(a) {
   const trop = a.etat === 'actif' && f && a.taille > f.max;
   return bloc('Votre abonnement au CRM', mot, `${trop ? `<p class="aide mal">Vous avez ${equipe(a.taille)}, plus que votre forfait. Tout continue de fonctionner, mais vous ne pouvez plus ajouter d’accès bureau ou vendeur sans changer de forfait.</p>${juste ? '' : GRANDE}` : ''}${a.etat === 'retard' ? '<p class="aide mal">Le dernier paiement n’a pas passé. Mettez votre carte à jour pour garder votre accès.</p>' : ''}${essai}${a.gerable ? `<div class="kx-pipe-avenir">${a.etat === 'actif' && juste ? b('forfait', 'Changer de forfait', trop) : ''}${b('gerer', 'Gérer ma carte et mes factures', a.etat === 'retard')}</div>` : ''}`);
 }
-function changerForfait(rythme) {
-  const a = etat.abonnement, juste = forfaitPour(a.taille), possibles = FORFAITS.filter((f) => a.taille <= f.max);
-  formulaire({ titre: 'Changer de forfait', bouton: 'Confirmer ce forfait', aide: 'Le nouveau prix commence aujourd’hui. ' + (rythme === 'an' ? 'La différence pour le reste de l’année est facturée tout de suite, ou gardée en crédit.' : 'La différence pour le reste du mois s’ajoute à votre prochaine facture, ou s’en déduit.'), champs: [{ type: 'liste', nom: 'forfait', titre: 'Forfait', valeur: a.taille > (forfaitDe(a.forfait)?.max || 0) ? juste.cle : a.forfait, options: possibles.map((f) => [f.cle, `${f.nom} : ${argentRond(prixDe(f, rythme))} par ${rythme === 'an' ? 'année' : 'mois'}, plus taxes`]) }], envoyer: async (v) => {
-    if (v.forfait === a.forfait) { dire('C’est déjà votre forfait.'); return true; }
-    const r = await appeler({ action: 'forfait_changer', forfait: v.forfait });
-    if (!r.ok) { dire(r.erreur, 'error'); return false; }
-    dire(`Votre forfait est maintenant : ${forfaitDe(r.forfait).nom}.`); await lireServices(outils.zone);
-  } });
+// La confirmation montre côte à côte ce qu'on paie et ce qu'on paiera, la carte et le moment de la facture
+function changerForfait({ rythme, prix, carte, prochaine }) {
+  const a = etat.abonnement, juste = forfaitPour(a.taille), possibles = FORFAITS.filter((f) => a.taille <= f.max), actuel = forfaitDe(a.forfait), par = rythme === 'an' ? 'année' : 'mois';
+  const paye = prix ?? (actuel ? prixDe(actuel, rythme) : null), le = prochaine ? new Date(`${prochaine}T12:00:00`).toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const moment = rythme === 'an' ? 'La différence pour le reste de l’année est facturée tout de suite, ou gardée en crédit.' : `La différence pour le reste du mois s’ajoute à votre prochaine facture${le ? ` du ${le}` : ''}, ou s’en déduit.`;
+  const colonne = (titre, f, montant, classe) => `<div class="${classe}"><small>${titre}</small><b>${f ? e(f.nom) : '—'}</b><strong>${montant === null ? '—' : argentRond(montant)}</strong><small>par ${par}, plus taxes</small></div>`;
+  const comparer = (cle) => { const f = forfaitDe(cle); return colonne('Maintenant', actuel, paye, '') + (f && f.cle !== a.forfait ? colonne('Nouveau', f, prixDe(f, rythme), 'nouveau') : '<div class="nouveau"><small>Choisissez un autre forfait ci-dessous.</small></div>'); };
+  const depart = a.taille > (actuel?.max || 0) ? juste.cle : a.forfait;
+  formulaire({ titre: 'Changer de forfait', bouton: 'Confirmer ce forfait', champs: [{ html: `<div class="compare-forfait">${comparer(depart)}</div>` }, { type: 'liste', nom: 'forfait', titre: 'Nouveau forfait', valeur: depart, options: possibles.map((f) => [f.cle, `${f.nom} : ${argentRond(prixDe(f, rythme))} par ${par}, plus taxes`]) }, { html: `<p class="aide">${carte ? `Carte utilisée : <b>${e(carte.marque.toUpperCase())} •••• ${e(carte.fin)}</b>. ` : 'La carte déjà enregistrée sera utilisée. '}Rien à retaper. Pour en changer : « Gérer ma carte et mes factures ».</p><p class="aide">Le nouveau prix commence aujourd’hui. ${moment}</p>` }],
+    pret: (f) => f.addEventListener('change', () => { f.querySelector('.compare-forfait').innerHTML = comparer(f.elements.forfait.value); }),
+    envoyer: async (v) => {
+      if (v.forfait === a.forfait) { dire('C’est déjà votre forfait.'); return true; }
+      const r = await appeler({ action: 'forfait_changer', forfait: v.forfait });
+      if (!r.ok) { dire(r.erreur, 'error'); return false; }
+      dire(`Votre forfait est maintenant : ${forfaitDe(r.forfait).nom}.`); await lireServices(outils.zone);
+    } });
 }
 // ---------- Mon Gmail : chacun relie le sien ----------
 function gmailHtml(g) {
@@ -179,7 +187,7 @@ const GESTES = {
   'virements-retirer': async () => ((await confirmer('Désactiver l’inscription automatique ?', 'Vous inscrirez les virements à la main. Retirez aussi la règle dans votre courriel : l’adresse du CRM cesse de fonctionner.', 'Désactiver')) ? appeler({ action: 'virements_retirer' }) : null),
   stripe: async () => { const r = await appeler({ action: 'stripe_relier' }); if (r.ok) partir(r.url); return r; }, meta: async () => { const r = await appeler({ action: 'meta_relier' }); if (r.ok) partir(r.url); return r; },
   'meta-retirer': async () => ((await confirmer('Débrancher votre page ?', 'Les prochains formulaires Facebook n’arriveront plus dans le CRM.', 'Débrancher')) ? appeler({ action: 'meta_retirer' }) : null),
-  forfait: async () => { const r = await appeler({ action: 'forfait_voir' }); if (!r.ok) return r; changerForfait(r.rythme); return null; },
+  forfait: async () => { const r = await appeler({ action: 'forfait_voir' }); if (!r.ok) return r; changerForfait(r); return null; },
   abonner: async (zone) => { const r = await appeler({ action: 'abonner', forfait: zone.querySelector('[name=forfait]:checked')?.value, rythme: zone.querySelector('[name=rythme]:checked')?.value }); if (r.ok) partir(r.url); return r; }, gerer: async () => { const r = await appeler({ action: 'abonnement' }); if (r.ok) partir(r.url); return r; },
   lead: async () => {
     if (etat.lead.existe && !(await confirmer('Remplacer votre adresse ?', 'L’adresse actuelle cessera de fonctionner tout de suite.', 'Remplacer'))) return null;

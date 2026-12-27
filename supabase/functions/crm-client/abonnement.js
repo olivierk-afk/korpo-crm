@@ -27,6 +27,14 @@ async function taxesPretes(stripe) {
 // L'état vient toujours de Stripe, jamais de l'avis reçu : les avis peuvent arriver dans le désordre
 const noter = (x, c, s) => x.db.maj('compagnies', c.id, { stripe_client: String(s.customer), stripe_abonnement: s.id, forfait: forfaitDe(s.items?.data?.[0]?.price?.metadata?.forfait)?.cle || c.forfait || null, abonnement: EN_ORDRE.includes(s.status) ? 'actif' : s.status === 'past_due' ? 'retard' : 'fini' });
 const rythmeDe = (s) => (s.items?.data?.[0]?.price?.recurring?.interval === 'year' ? 'an' : 'mois');
+// La carte qui sera facturée, pour l'écran de confirmation. Sans elle, la confirmation reste possible.
+async function carteDe(stripe, s, client) {
+  try {
+    const id = s.default_payment_method || (await stripe('GET', `customers/${client}`)).invoice_settings?.default_payment_method;
+    const carte = id ? (await stripe('GET', `payment_methods/${id}`)).card : null;
+    return carte?.last4 ? { marque: carte.brand || '', fin: carte.last4 } : null;
+  } catch (e) { console.warn('Carte illisible', e.message); return null; }
+}
 const portail = async (x, stripe, client) => x.bien({ url: (await stripe('POST', 'billing_portal/sessions', { customer: client, return_url: `${x.site}/#/reglages/abonnement` })).url });
 // Le forfait choisi doit contenir toute l'équipe
 async function choisir(x, c, cle) {
@@ -68,7 +76,8 @@ export const ACTIONS_ABONNEMENT = {
   forfait_voir: async (x, corps) => {
     const { c } = await patron(x, corps.compagnie), stripe = stripePour(x, c.id);
     x.exiger(stripe && c.stripe_abonnement, 'Aucun abonnement en ligne à changer.');
-    return x.bien({ rythme: rythmeDe(await stripe('GET', `subscriptions/${c.stripe_abonnement}`)) });
+    const s = await stripe('GET', `subscriptions/${c.stripe_abonnement}`), ligne = s.items?.data?.[0], fin = ligne?.current_period_end || s.current_period_end;
+    return x.bien({ rythme: rythmeDe(s), prix: ligne?.price?.unit_amount ? ligne.price.unit_amount / 100 : null, prochaine: fin ? new Date(fin * 1000).toISOString().slice(0, 10) : null, carte: await carteDe(stripe, s, c.stripe_client) });
   },
   // Changer de forfait : le propriétaire a confirmé le nouveau prix à l'écran
   forfait_changer: async (x, corps) => {

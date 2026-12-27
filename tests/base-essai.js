@@ -137,6 +137,8 @@ export function baseEssai(genre) {
     if (c.startsWith('prices?')) return { data: st.prix.filter((x) => x.lookup_key === q.get('lookup_keys[]')) };
     if (c === 'prices') { const x = { id: `price_${st.prix.length + 1}`, ...p }; st.prix.push(x); return x; }
     if (c === 'customers') return { id: 'cus_1' };
+    if (c.startsWith('payment_methods/')) return { card: { brand: 'visa', last4: '4242' } };
+    if (c.startsWith('customers/')) return { id: 'cus_1', invoice_settings: { default_payment_method: 'pm_1' } };
     if (c.startsWith('subscriptions?')) return { data: st.abonnements.filter((x) => x.customer === q.get('customer')) };
     if (abo) { const x = st.abonnements.find((y) => y.id === abo[1]); if (p?.items) x.items.data = [{ id: p.items[0].id, price: st.prix.find((y) => y.id === p.items[0].price) }]; return x; }
     if (c.startsWith('checkout/sessions?')) return { data: st.sessions.filter((x) => x.status === 'open' && x.customer === q.get('customer')) };
