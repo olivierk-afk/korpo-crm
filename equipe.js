@@ -2,6 +2,7 @@
 import { ymd, argentCents, nombre, cent, dateCourte, tauxDe, tauxCharge, argent, COULEURS_EQUIPE } from './calcul.js';
 import { $, e, dire, confirmer, formulaire, replier, peindre, vide, initiales, tel } from './outils.js';
 import { S, garder, retirer, equipeDe, membresDe, relire, suivreSalaires, equipesMaison, sousTraitants } from './donnees.js';
+import { limiteEquipe, PAYANTS } from './forfaits.js';
 import { typesEmploye, CHEF, BUREAU, VENDEUR } from './metiers.js';
 
 export const tables = ['equipes', 'employes', 'taux', 'membres', 'heures', 'affectations', 'chantiers', 'budgets', 'extras'];
@@ -45,6 +46,13 @@ export function sousTraitant(q = null, suite = () => dessiner()) {
       await garder('equipes', { id: q.id, actif: false }); dessiner();
     }), retirerTexte: 'Retirer ce sous-traitant' });
 }
+// Seuls les accès bureau et vendeur comptent ; le chantier est gratuit
+const accesPleins = () => S.membres.filter((m) => PAYANTS.includes(m.role)).length >= limiteEquipe(S.compagnie);
+async function refuser() {
+  const max = limiteEquipe(S.compagnie);
+  if (await confirmer('Votre forfait est plein', `Il permet ${max} accès bureau ou vendeur. Les accès de chantier restent gratuits. Pour en ajouter un, changez de forfait. Rien n’est facturé sans votre accord.`, 'Voir les forfaits')) { for (const x of document.querySelectorAll('dialog[open]')) x.close(); outils.aller('p-reglages', 'abonnement'); }
+  return false;
+}
 function employe(x = null) {
   const maison = equipesMaison(), t = x && tauxDe(S.taux, x.id, ymd()), suite = x ? S.taux.filter((y) => y.employe_id === x.id).sort((a, b) => b.depuis.localeCompare(a.depuis)) : [], charges = t ? Number(t.charges) : nombre(S.reglages.charges);
   const types = typesEmploye(S.reglages.services, S.employes.map((y) => y.metier)), equipeProposee = maison.length === 1 ? maison[0].id : maison.length ? '' : '+';
@@ -84,6 +92,7 @@ function acces(m = null, soi = false) {
     envoyer: async (v) => {
       const courriel = (m?.courriel || v.courriel).toLowerCase();
       if (!m && S.membres.some((y) => y.courriel === courriel)) { dire('Ce courriel a déjà un accès.', 'error'); return false; }
+      if (!soi && PAYANTS.includes(v.role) && !PAYANTS.includes(m?.role) && accesPleins()) return refuser();
       await garder('membres', { ...(m ? { id: m.id } : { courriel }), nom: v.nom, objectif: nombre(v.objectif), ...(soi ? {} : { role: v.role }) });
       dessiner();
       if (m) return dire('Accès enregistré.');

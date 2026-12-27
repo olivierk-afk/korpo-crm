@@ -20,11 +20,11 @@ const attendre = '<p class="aide">Lecture…</p>';
 export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Options</h2><p class="aide">Rien n’est obligatoire ici : le CRM fonctionne déjà. Touchez une option quand vous en avez besoin.</p><div>${etat ? contenu() : attendre}</div></section>`;
 export const abonnementCarte = () => `<section class="ui-card champs" id="abonnement-crm"><div>${etat ? abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement) : attendre}</div></section>`;
 // Ce qu'on paie et ce qu'on reçoit : seulement ce qui est vrai pour ce compte
-const INCLUS = [['Clients', 'Vos demandes et vos suivis au même endroit.'], ['Soumissions', 'Le client lit et signe en ligne.'], ['Chantiers', 'Calendrier, carte et heures des équipes.'], ['Argent', 'Factures, paiements reçus et rentabilité.'], ['Toute l’équipe', 'Bureau, vendeurs et terrain, sans frais par personne.']];
+const INCLUS = [['Clients', 'Vos demandes et vos suivis au même endroit.'], ['Soumissions', 'Le client lit et signe en ligne.'], ['Chantiers', 'Calendrier, carte et heures des équipes.'], ['Argent', 'Factures, paiements reçus et rentabilité.'], ['Le chantier gratuit', 'Accès illimités pour les employés sur le terrain.']];
 function detailsHtml(a) {
   const f = forfaitDe(a.forfait);
   return `<h3>Ce qui est inclus</h3><ul class="inclus">${INCLUS.map(([n, x]) => `<li><b>${n}</b><span>${x}</span></li>`).join('')}</ul>
-    <h3>Les forfaits</h3><p class="aide">Toutes les fonctions sont dans chaque forfait ; seule la taille de l’équipe change. Votre équipe compte ${equipe(a.taille)}.</p>
+    <h3>Les forfaits</h3><p class="aide">Toutes les fonctions sont dans chaque forfait. Seuls les accès bureau et vendeur comptent : vous en avez ${equipe(a.taille)}. Les employés de chantier sont gratuits et illimités.</p>
     <div class="table-tour"><table class="ui-table"><thead><tr><th>Forfait</th><th>Par mois</th><th>Par année</th></tr></thead><tbody>${FORFAITS.map((y) => `<tr><td><b>${y.nom}</b>${y === f && ['actif', 'retard'].includes(a.etat) ? ' <small class="sous">Le vôtre</small>' : ''}</td><td>${argentRond(prixDe(y, 'mois'))}</td><td>${argentRond(prixDe(y, 'an'))}</td></tr>`).join('')}</tbody></table></div>
     <p class="aide">Prix avant taxes. Par année, vous payez 11 mois sur 12. Si les prix changent, vous gardez celui que vous avez accepté.</p>
     ${a.gerable ? '<p class="aide">Pour voir vos reçus, changer de carte ou annuler, ouvrez la gestion de l’abonnement avec le bouton ci-dessus. Vos données restent à vous.</p>' : ''}`;
@@ -46,20 +46,20 @@ function contenu() {
   return `${liste}${bientot.length ? `<p class="aide bientot"><b>Bientôt :</b> ${bientot.join(', ').replace(/, ([^,]*)$/, ' et $1')}.</p>` : ''}`;
 }
 // ---------- L'abonnement au CRM ----------
-const equipe = (n) => `${n} employé${n > 1 ? 's' : ''}`, joursAvant = (jour) => Math.round((new Date(`${jour}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5);
-const GRANDE = `<p class="aide">Pour plus de ${FORFAITS.at(-1).max} employés, le prix se fait sur demande. <a href="decouvrir.html#contact">Écrivez-nous</a>.</p>`;
+const equipe = (n) => `${n} utilisateur${n > 1 ? 's' : ''}`, joursAvant = (jour) => Math.round((new Date(`${jour}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5);
+const GRANDE = `<p class="aide">Pour plus de ${FORFAITS.at(-1).max} utilisateurs, le prix se fait sur demande. <a href="decouvrir.html#contact">Écrivez-nous</a>.</p>`;
 const argentRond = (n) => `${n.toLocaleString('fr-CA')} $`;
 function abonnementHtml(a) {
   const f = forfaitDe(a.forfait), juste = forfaitPour(a.taille), attente = a.etat === 'essai' && a.fin && joursAvant(a.fin) >= 2, essai = a.essai ? '<p class="aide">Mode essai de Stripe : aucune vraie carte n’est facturée.</p>' : '';
   const mot = `${ABONNEMENTS[a.etat]}${a.etat === 'essai' && a.fin ? ` jusqu’au ${dateCourte(a.fin)}` : ['actif', 'retard'].includes(a.etat) && f ? ` · ${f.nom}` : ''}`;
   if (a.etat === 'offert') return bloc('Votre abonnement au CRM', mot, '<p class="aide">Votre accès est inclus.</p>');
   if (!a.offert) return bloc('Votre abonnement au CRM', mot, ['essai', 'fini'].includes(a.etat) ? '<p class="aide">L’abonnement en ligne ouvrira bientôt. Vos données restent à vous.</p>' : '');
-  if (['essai', 'fini'].includes(a.etat)) return bloc('Votre abonnement au CRM', mot, !juste ? GRANDE : `<p class="aide">Toutes les fonctions sont dans chaque forfait. Votre équipe compte ${equipe(a.taille)}.</p>
+  if (['essai', 'fini'].includes(a.etat)) return bloc('Votre abonnement au CRM', mot, !juste ? GRANDE : `<p class="aide">Toutes les fonctions sont dans chaque forfait. Vous avez ${equipe(a.taille)} au bureau et aux ventes ; le chantier est gratuit.</p>
     <div class="choix-forfait"><fieldset class="forfaits rythme"><legend class="cache">Paiement</legend><label><input type="radio" name="rythme" value="mois" checked><span><b>Par mois</b><small>Sans engagement</small></span></label><label><input type="radio" name="rythme" value="an"><span><b>Par année</b><small>11 mois payés pour 12</small></span></label></fieldset>
     <fieldset class="forfaits"><legend class="cache">Forfait</legend>${FORFAITS.map((y) => `<label><input type="radio" name="forfait" value="${y.cle}"${y === juste ? ' checked' : ''}${a.taille > y.max ? ' disabled' : ''}><span><b>${y.nom}</b><span class="au-mois"><strong>${argentRond(prixDe(y, 'mois'))}</strong><small>par mois, plus taxes</small></span><span class="a-lan"><strong>${argentRond(prixDe(y, 'an'))}</strong><small>par année, plus taxes</small></span></span></label>`).join('')}</fieldset>
     <p class="aide au-mois">${attente ? 'Votre essai continue : la carte n’est pas facturée avant la fin.' : 'Le premier mois est facturé à l’inscription.'} Sans engagement : vous arrêtez quand vous voulez, et vos données restent à vous.</p><p class="aide a-lan">${attente ? 'Votre essai continue : la carte n’est pas facturée avant la fin.' : 'L’année est facturée à l’inscription.'} Le paiement se renouvelle chaque année. Si vous arrêtez avant la fin, vous gardez votre accès jusqu’au bout de l’année payée, sans remboursement.</p></div>${essai}<div class="kx-pipe-avenir">${b('abonner', 'M’abonner', true)}</div>`);
   const trop = a.etat === 'actif' && f && a.taille > f.max;
-  return bloc('Votre abonnement au CRM', mot, `${trop ? `<p class="aide mal">Votre équipe compte ${equipe(a.taille)}, plus que votre forfait. Rien n’est bloqué ni facturé de plus sans votre accord.</p>${juste ? '' : GRANDE}` : ''}${a.etat === 'retard' ? '<p class="aide mal">Le dernier paiement n’a pas passé. Mettez votre carte à jour pour garder votre accès.</p>' : ''}${essai}${a.gerable ? `<div class="kx-pipe-avenir">${a.etat === 'actif' && juste ? b('forfait', 'Changer de forfait', trop) : ''}${b('gerer', 'Gérer ma carte et mes factures', a.etat === 'retard')}</div>` : ''}`);
+  return bloc('Votre abonnement au CRM', mot, `${trop ? `<p class="aide mal">Vous avez ${equipe(a.taille)}, plus que votre forfait. Tout continue de fonctionner, mais vous ne pouvez plus ajouter d’accès bureau ou vendeur sans changer de forfait.</p>${juste ? '' : GRANDE}` : ''}${a.etat === 'retard' ? '<p class="aide mal">Le dernier paiement n’a pas passé. Mettez votre carte à jour pour garder votre accès.</p>' : ''}${essai}${a.gerable ? `<div class="kx-pipe-avenir">${a.etat === 'actif' && juste ? b('forfait', 'Changer de forfait', trop) : ''}${b('gerer', 'Gérer ma carte et mes factures', a.etat === 'retard')}</div>` : ''}`);
 }
 function changerForfait(rythme) {
   const a = etat.abonnement, juste = forfaitPour(a.taille), possibles = FORFAITS.filter((f) => a.taille <= f.max);

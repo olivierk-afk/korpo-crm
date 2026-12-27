@@ -1,11 +1,11 @@
-// L'abonnement au CRM, payé à Korpo : le forfait selon la taille de l'équipe, la carte et les taxes chez Stripe.
+// L'abonnement au CRM, payé à Korpo : le forfait selon le nombre d'utilisateurs, la carte et les taxes chez Stripe.
 // Les prix viennent de forfaits.js ; le serveur les crée dans Stripe à la première vente.
-import { FORFAITS, forfaitDe, forfaitPour, prixDe } from '../../../forfaits.js';
+import { FORFAITS, PAYANTS, forfaitDe, forfaitPour, prixDe } from '../../../forfaits.js';
 import { patron, stripePour } from './commun.js';
 
 const VIVANTS = ['active', 'trialing', 'past_due', 'unpaid'], EN_ORDRE = ['active', 'trialing'];
 // Les employés actifs, ou les accès au CRM s'il y en a plus. Le propriétaire et les sous-traitants ne comptent pas.
-const taille = async (x, c) => Math.max(1, (await x.db.tous('employes', { compagnie_id: c.id })).filter((y) => y.actif !== false).length, (await x.db.tous('membres', { compagnie_id: c.id })).filter((y) => y.role !== 'proprietaire').length);
+const taille = async (x, c) => Math.max(1, (await x.db.tous('membres', { compagnie_id: c.id })).filter((y) => PAYANTS.includes(y.role)).length);
 
 export async function etatAbonnement(x, c) {
   const stripe = stripePour(x, c.id);
@@ -31,7 +31,7 @@ const portail = async (x, stripe, client) => x.bien({ url: (await stripe('POST',
 // Le forfait choisi doit contenir toute l'équipe
 async function choisir(x, c, cle) {
   const n = await taille(x, c), f = cle ? forfaitDe(String(cle)) : forfaitPour(n);
-  x.exiger(n <= FORFAITS.at(-1).max, `Pour plus de ${FORFAITS.at(-1).max} employés, écrivez-nous : le prix se fait sur demande.`);
+  x.exiger(n <= FORFAITS.at(-1).max, `Pour plus de ${FORFAITS.at(-1).max} utilisateurs, écrivez-nous : le prix se fait sur demande.`);
   x.exiger(f, 'Choisissez un forfait.');
   x.exiger(n <= f.max, `Votre équipe compte ${n} personnes : choisissez un forfait plus grand.`);
   return f;
