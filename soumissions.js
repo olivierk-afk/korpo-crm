@@ -20,7 +20,7 @@ const change = () => { modifie = true; dessinerEnregistrer(); };
 export const quitter = async () => !modifie || ((await confirmer('Quitter sans enregistrer ?', 'Les changements faits à cette soumission seront perdus.', 'Quitter')) && !(modifie = false));
 
 const GABARIT = `<div id="soum-liste">
-    <div class="tete"><div><h1>Soumissions</h1><p id="soum-resume"></p></div><div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" data-page="p-reglages" data-id="mes-services">Préparer mes soumissions</button><button type="button" class="ui-btn ui-btn-primary" id="nouvelle">+ Nouvelle soumission</button></div></div>
+    <div class="tete"><div><h1>Soumissions</h1><p id="soum-resume"></p></div><div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" data-page="p-reglages" data-id="mes-services">Mes modèles et prix</button><button type="button" class="ui-btn ui-btn-primary" id="nouvelle">+ Nouvelle soumission</button></div></div>
     <div class="kx-kpis" id="soum-kpis"></div>
     <div class="filtres"><div id="soum-filtres" class="pastilles"></div><input id="soum-chercher" type="search" class="ui-input" placeholder="Chercher un client ou un numéro" aria-label="Chercher une soumission"></div><div id="soumissions" class="ui-card"></div></div>
   <div id="soum-fiche" hidden>
@@ -29,7 +29,7 @@ const GABARIT = `<div id="soum-liste">
       <div class="pile">
         <div class="kx-segments no-print" id="soum-vues" role="tablist"><button type="button" role="tab" data-vue="editeur"></button><button type="button" role="tab" data-vue="apercu">Vue du client</button></div>
         <div id="editeur" class="pile">
-          <details class="ui-card pli" id="soum-client"><summary><h2 class="ui-title">Client</h2><span id="soum-client-nom"></span></summary><div class="champs"><div class="rang-champs"><label>Nom<input id="nom" maxlength="160"></label><label>Courriel<input id="courriel" type="email" maxlength="160"></label><label>Téléphone<input id="telephone" type="tel" maxlength="40"></label></div><div id="soum-adresse"></div></div></details>
+          <details class="ui-card pli" id="soum-client"><summary><h2 class="ui-title">Client</h2><span id="soum-client-nom"></span></summary><div class="champs"><div class="rang-champs"><label>Nom<input id="nom" maxlength="160" list="soum-connus" autocomplete="off"><datalist id="soum-connus"></datalist></label><label>Courriel<input id="courriel" type="email" maxlength="160"></label><label>Téléphone<input id="telephone" type="tel" maxlength="40"></label></div><div id="soum-adresse"></div></div></details>
           <section class="ui-card champs"><div class="titre-ligne"><h2 class="ui-title">Travaux</h2><button type="button" class="ui-btn ui-btn-outline" id="vierge">+ Ligne</button></div><div id="lignes"></div></section>
           <section class="ui-card champs" id="soum-style"></section>
       <section class="ui-card champs" id="soum-equipe" hidden></section>
@@ -52,6 +52,8 @@ const GABARIT = `<div id="soum-liste">
 function dessinerListe() {
   const net = (l) => somme(l, (x) => totauxSoumission(x).net), chez = S.soumissions.filter(attend), relances = S.soumissions.filter(aRelancer), depuis = plusJours(ymd(), -90);
   const recentes = S.soumissions.filter((x) => x.cree_le && ymd(new Date(x.cree_le)) >= depuis), gagnees = recentes.filter(decidee), reglees = gagnees.length + recentes.filter(perdue).length;
+  // Aucune soumission : ni chiffres à zéro, ni filtres
+  for (const x of [$('soum-kpis'), $('soum-chercher').parentElement]) x.style.display = S.soumissions.length ? '' : 'none';
   $('soum-resume').textContent = 'De la préparation à la signature, avec le suivi de chaque client.';
   $('soum-kpis').innerHTML = kpi('Chez le client', argent(net(chez)), `${chez.length} soumission${chez.length > 1 ? 's' : ''}, avant taxes`, 'nuit') + kpi('À relancer', relances.length, relances.length ? `${argent(net(relances))} sans nouvelles depuis 3 jours` : 'Tout est suivi')
     + kpi('Vendues, 90 jours', argent(net(gagnees)), `${gagnees.length} soumission${gagnees.length > 1 ? 's' : ''}`) + kpi('Taux d’acceptation', reglees ? pourcent((gagnees.length / reglees) * 100) : '—', reglees ? `${gagnees.length} sur ${reglees} avec réponse, 90 jours` : 'Aucune réponse en 90 jours');
@@ -207,7 +209,7 @@ function montrerPourcent() {
 const bouton = (id, texte, classe = 'ui-btn-outline') => `<button type="button" class="ui-btn ${classe}" data-action="${id}">${texte}</button>`;
 function dessinerTete() {
   const lie = chantierLie(), or = 'ui-btn-primary', depot = outils.depotAttendu(s) > 0;
-  const principal = !fige() ? '<button type="button" class="ui-btn ui-btn-outline" id="enregistrer" data-action="enregistrer"></button>'
+  const principal = !fige() ? '<button type="button" class="ui-btn ui-btn-outline" id="enregistrer" data-action="enregistrer"></button>' + bouton('envoyer', 'Envoyer au client', or)
     : attend(s) ? (questionOuverte('soumission', s.id) ? bouton('repondre', 'Répondre', or) : bouton('relancer', 'Relancer', or))
       : s.statut === 'refusee' ? bouton('brouillon', 'Modifier et renvoyer', or) : decidee(s) && estVendeur() ? (depot ? bouton('depot', 'Demander le dépôt', or) : '') : decidee(s) && avecProduction() ? (lie ? bouton('chantier', 'Ouvrir le chantier', depot ? undefined : or) : bouton('creer-chantier', 'Planifier le chantier', depot ? undefined : or)) + (depot ? bouton('depot', 'Demander le dépôt', or) : '') : '';
   $('soum-tete').innerHTML = `${boutonRetour('Soumissions')}<div><h2>${s.numero ? `Soumission n° ${e(s.numero)}` : 'Nouvelle soumission'}</h2><p>${e(s.client.nom || 'Client à inscrire')}</p></div>${pastille(s)}${principal}`;
@@ -311,6 +313,19 @@ export function demarrer(fournis) {
   outils = fournis;
   zone.innerHTML = GABARIT;
   for (const [id, k] of Object.entries(CHAMPS)) $(id).addEventListener('input', () => { s.client[k] = $(id).value; change(); });
+  // Un client déjà inscrit se choisit dans la liste : ses coordonnées se remplissent et la soumission lui est liée
+  let choisiDansListe = false;
+  $('nom').addEventListener('focus', () => { $('soum-connus').innerHTML = S.leads.map((l) => `<option value="${e(l.entreprise)}">${e(l.telephone || l.courriel || '')}</option>`).join(''); });
+  $('nom').addEventListener('change', () => {
+    if (s.id) return;
+    const l = S.leads.find((x) => x.entreprise === $('nom').value);
+    if (!l) { if (choisiDansListe) { s.lead_id = null; choisiDansListe = false; } return; }
+    choisiDansListe = true; s.lead_id = l.id;
+    Object.assign(s.client, { nom: l.entreprise, courriel: l.courriel || '', telephone: l.telephone || '', adresse: l.adresse || '', lat: l.lat ?? null, lng: l.lng ?? null });
+    for (const [id, k] of Object.entries(CHAMPS)) $(id).value = s.client[k] || '';
+    $('soum-adresse').innerHTML = champAdresse(s.client); $('soum-client-nom').textContent = l.entreprise;
+    change(); dessinerTete();
+  });
   for (const [id, k] of Object.entries(CONDITIONS)) $(id).addEventListener('input', () => { s[k] = ['note', 'conditions'].includes(id) ? $(id).value : nombre($(id).value); change(); calculer(); });
   $('avec-depot').addEventListener('change', (ev) => { s.depot_pct = ev.target.checked ? nombre(S.reglages.depot) || 15 : 0; $('depot').value = s.depot_pct; $('pct-depot').hidden = !ev.target.checked; change(); calculer(); });
   const adresse = () => { const b = $('soum-adresse'), n = (c) => b.querySelector(`[name=${c}]`).value; Object.assign(s.client, { adresse: n('adresse'), lat: n('lat') ? Number(n('lat')) : null, lng: n('lng') ? Number(n('lng')) : null }); change(); };

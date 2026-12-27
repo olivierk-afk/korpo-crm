@@ -147,7 +147,7 @@ async function texteRecu(x, c, { de, texte, images, nom }) {
   }
   if (refus && REPRISE.test(mots)) { await db.retirer('textos_refus', { compagnie_id: c.id, telephone: tel }); return `${c.nom} : c’est noté, vous recevrez de nouveau nos textos.`; }
   if ((!mots && !images) || !(await x.place(`recu:${c.id}`, 500, 24))) return '';
-  await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Texto', creation: 'Lead créé par un texto reçu', garderFiche: true, ajout: { type: 'texto', recu: true, texte: [mots, images && '(Une image était jointe : elle est visible dans votre application de téléphone.)'].filter(Boolean).join('\n') }, objet: 'Texto de {nom}', intro: '{nom} vous a écrit par texto.' });
+  await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Texto', creation: 'Client ajouté par un texto reçu', garderFiche: true, ajout: { type: 'texto', recu: true, texte: [mots, images && '(Une image était jointe : elle est visible dans votre application de téléphone.)'].filter(Boolean).join('\n') }, objet: 'Texto de {nom}', intro: '{nom} vous a écrit par texto.' });
   return '';
 }
 // Une fiche et un texto au plus par personne, par 12 heures
@@ -155,7 +155,7 @@ async function appelManque(x, c, { de, nom, note }) {
   const tel = x.enTelephone(de);
   if (!tel || !(await x.place(`manque:${(await x.sha256(`${c.id} ${tel}`)).slice(0, 32)}`, 1, 12))) return '';
   const texto = await textoAuto(x, c, 'manque', tel, nom);
-  await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Appel manqué', creation: 'Lead créé par un appel manqué', garderFiche: true, ajout: { type: 'note', texte: `${note || 'Appel manqué.'}${texto ? `\nTexto envoyé : ${texto}` : ''}` }, objet: 'Appel manqué : {nom}', intro: '{nom} a appelé et personne n’a répondu.' });
+  await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Appel manqué', creation: 'Client ajouté par un appel manqué', garderFiche: true, ajout: { type: 'note', texte: `${note || 'Appel manqué.'}${texto ? `\nTexto envoyé : ${texto}` : ''}` }, objet: 'Appel manqué : {nom}', intro: '{nom} a appelé et personne n’a répondu.' });
   return texto;
 }
 async function twilioRecu(x, req, c, b) {

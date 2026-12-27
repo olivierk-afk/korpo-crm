@@ -305,3 +305,10 @@ html body .kx-composeur footer { display: flex; justify-content: flex-end; }
   html body .kx-mail-liste button { grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .6rem; }
   html body .kx-mail-liste button span { grid-column: 1 / -1; grid-row: 2; }
 }
+/* Noter à gauche, raccourcis à droite d’un trait */
+html body .kx-pipe-onglets .kx-rapide > .kx-groupe { margin-left: .6rem; padding: 0 .4rem 0 .9rem; border-left: 1px solid var(--border-strong); font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); }
+/* Rentabilité : trois chiffres, puis le détail sur demande */
+html body .kx-kpis.trois { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+html body .kx-detail > summary { display: inline-flex; margin-bottom: 1rem; cursor: pointer; list-style: none; }
+html body .kx-detail > summary::-webkit-details-marker { display: none; }
+html body .kx-detail[open] > :not(summary) { margin-bottom: 1rem; }

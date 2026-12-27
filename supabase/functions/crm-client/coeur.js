@@ -196,7 +196,7 @@ export async function traiter(corps, deps) {
       await limiter(`demande:${(await sha256(`${c.id} ${deps.ip || ''}`)).slice(0, 32)}`, 5, 1, 'Vous avez déjà envoyé plusieurs demandes. Appelez-nous plutôt.');
       await limiter(`demandes:${c.id}`, 60, 1, 'Trop de demandes en ce moment. Appelez-nous plutôt.');
       const photos = (deps.televerser && Array.isArray(corps.photos) ? corps.photos : []).slice(0, PHOTOS_MAX).map(photoRecue);
-      await creerLead(c, { nom, tel, courriel, adresse: ligne(corps.adresse, 200), lat: Number(corps.lat) || null, lng: Number(corps.lng) || null, source: Object.hasOwn(SOURCES, corps.source) ? corps.source : 'Site web', service, par: 'Formulaire web', creation: 'Lead créé par le formulaire web', photos,
+      await creerLead(c, { nom, tel, courriel, adresse: ligne(corps.adresse, 200), lat: Number(corps.lat) || null, lng: Number(corps.lng) || null, source: Object.hasOwn(SOURCES, corps.source) ? corps.source : 'Site web', service, par: 'Formulaire web', creation: 'Client ajouté par le formulaire web', photos,
         ajout: { type: 'note', texte: [service && `Service demandé : ${service.nom}`, details].filter(Boolean).join('\n') || 'Demande reçue sans détail.' }, objet: 'Nouvelle demande : {nom}', intro: '{nom} vient de remplir votre formulaire.' });
       if (tel) await essayer(() => textoAuto(x, c, 'demande', tel, nom));
       return bien();

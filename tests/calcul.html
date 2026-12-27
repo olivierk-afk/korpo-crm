@@ -50,7 +50,7 @@ egal([x.revenu, x.heuresPrevues, x.heuresReelles, x.heuresProjetees], [11000, 64
 egal([x.reel.main_oeuvre, x.projete.main_oeuvre, x.projete.materiaux, x.projete.permis, x.commission], [1500, 3000, 3500, 120, 550], 'coûts réels et projetés');
 egal([x.couts.prevu, x.couts.reel, x.couts.projete], [6150, 5670, 7170], 'coûts totaux');
 egal([x.marge.prevue, x.marge.projetee, x.fraisGeneraux, x.profit], [4850, 3830, 2200, 1630], 'marge, frais généraux et profit net');
-egal(x.alertes.map((a) => a[1].replace(/\s/g, ' ')), ['À ce rythme : 80 h au lieu de 64 h', 'Matériaux : 300 $ de plus que prévu', 'Marge projetée de 35 %, sous la cible de 40 %'], 'alertes');
+egal(x.alertes.map((a) => a[1].replace(/\s/g, ' ')), ['À ce rythme : 80 h au lieu de 64 h', 'Matériaux : 300 $ de plus que prévu', 'Marge prévue de 35 %, sous la cible de 40 %'], 'alertes');
 const fini = c.rentabilite({ ...base, chantier: { statut: 'termine', avancement: 50 } });
 egal([fini.couts.projete, fini.marge.projetee], [5670, 5330], 'chantier terminé : seul le réel compte');
 const debut = c.rentabilite({ ...base, chantier: { statut: 'planifie', avancement: 0 }, heures: [], depenses: [] });

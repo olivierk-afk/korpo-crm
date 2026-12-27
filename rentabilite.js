@@ -8,7 +8,7 @@ import { cascade, barresCouchees } from './graphiques.js';
 export const tables = ['chantiers', 'budgets', 'extras', 'depenses', 'heures', 'taux', 'employes', 'equipes', 'affectations'];
 const zone = $('p-rentabilite');
 const saisi = {};
-let outils = {}, quels = 'tous', periode = 'annee', axe = 'service', tri = ['pct', 1];
+let outils = {}, detail = false, quels = 'tous', periode = 'annee', axe = 'service', tri = ['pct', 1];
 const PERIODES = { annee: ['Cette année', () => `${ymd().slice(0, 4)}-01-01`], '90': ['90 derniers jours', () => plusJours(ymd(), -90)], '365': ['12 derniers mois', () => plusJours(ymd(), -365)], tout: ['Depuis le début', () => '0000'] };
 const fini = (c) => c.fin_reelle || ymd(new Date(c.maj_le));
 
@@ -61,11 +61,13 @@ export function dessiner() {
   const triee = [...liste].sort((a, b) => { const x = valeur(a), y = valeur(b); return (typeof x === 'string' ? x.localeCompare(y, 'fr') : x - y) * sens; }), nbSous = liste.filter((x) => sousCible(x.b.pct, cible)).length, frais = partFrais(S.reglages);
   peindre(zone, `<div class="tete"><div><h1>Rentabilité</h1><p>${liste.length} chantier${liste.length > 1 ? 's' : ''} · projeté à la fin des travaux, avant taxes</p></div>${onglets([['tous', 'Tous'], ['cours', 'En cours'], ['termine', 'Terminés']], quels, 'data-quels')}<select class="ui-input" id="rent-periode" aria-label="Période des chantiers terminés"${quels === 'cours' ? ' disabled' : ''}>${Object.entries(PERIODES).map(([k, [n]]) => `<option value="${k}"${k === periode ? ' selected' : ''}>${n}</option>`).join('')}</select><button type="button" class="ui-btn ui-btn-outline" data-csv>Télécharger pour Excel</button></div>
     ${!liste.length ? `<section class="ui-card">${vide('Dès qu’un chantier commence, sa rentabilité s’affiche ici : revenu, coûts, marge et profit.')}</section>` : `
-    <div class="kx-kpis">${kpi('Profit projeté', `<span class="${t.profit < 0 ? 'mal' : ''}">${argent(t.profit)}</span>`, frais ? `après ${argent(t.frais)} de frais généraux` : nombre(S.reglages.frais_generaux) ? 'frais généraux non retirés : inscrivez votre objectif de ventes dans Réglages' : 'frais généraux à inscrire dans Réglages', 'nuit')}${kpi('Marge brute', argent(t.marge), `${pourcent(t.pct, 1)} du revenu${cible ? ` · cible ${pourcent(cible)}` : ''}`)}${kpi('Marge par heure', t.heures ? argentCents(t.marge / t.heures) : '—', `${heuresTexte(t.heures)} de travail`)}${kpi('Sous la cible', cible ? String(nbSous) : '—', cible ? `sur ${liste.length} chantiers` : 'marge cible à inscrire dans Réglages')}</div>
+    <div class="kx-kpis trois">${kpi('Profit prévu', `<span class="${t.profit < 0 ? 'mal' : ''}">${argent(t.profit)}</span>`, frais ? `après ${argent(t.frais)} de frais généraux` : nombre(S.reglages.frais_generaux) ? 'frais généraux non retirés : inscrivez votre objectif de ventes dans Réglages' : 'frais généraux à inscrire dans Réglages', 'nuit')}${kpi('Marge brute', argent(t.marge), `${pourcent(t.pct, 1)} du revenu${cible ? ` · cible ${pourcent(cible)}` : ''}`)}${kpi('Sous la cible', cible ? String(nbSous) : '—', cible ? `sur ${liste.length} chantiers` : 'marge cible à inscrire dans Réglages')}</div>
+    <details class="kx-detail"${detail ? ' open' : ''}><summary class="ui-btn ui-btn-outline">Voir le détail</summary>
+    <div class="kx-kpis">${kpi('Marge par heure', t.heures ? argentCents(t.marge / t.heures) : '—', `${heuresTexte(t.heures)} de travail`)}</div>
     <div class="deux-colonnes egales"><section class="ui-card"><h2 class="ui-title">Où va chaque dollar</h2>${cascade(t.revenu, [...t.couts, ['Frais généraux', t.frais]], t.profit, t.profit < 0 ? 'Perte' : 'Profit')}</section>
       <section class="ui-card"><div class="titre-ligne"><h2 class="ui-title">Ce qui rapporte</h2>${onglets([['service', 'Service'], ['equipe', 'Équipe'], ['mois', 'Mois']], axe, 'data-axe')}</div>${barresCouchees(groupes.map((g) => ({ nom: e(axe === 'mois' && g.nom !== 'En cours' ? new Date(`${g.nom}-15T12:00:00`).toLocaleDateString('fr-CA', { month: 'long', year: 'numeric' }) : g.nom), valeur: g.marge, texte: argent(g.marge), detail: `${pourcent(g.pct)} de marge${g.heure === null ? '' : ` · ${argent(g.heure)} par heure`} · ${argent(g.revenu)} de travaux`, bulle: `${g.nom}|Marge : ${argent(g.marge)}|Revenu : ${argent(g.revenu)}|${heuresTexte(g.heures)}` })))}</section></div>
     <section class="ui-card"><h2 class="ui-title">Chantier par chantier</h2><div class="table-tour" data-defile="rentabilite"><table class="ui-table"><thead><tr>${COLONNES.map(([c, n]) => `<th aria-sort="${c === cle ? (sens > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" data-tri="${c}">${n}${c === cle ? (sens > 0 ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>${triee.map(({ c, b }) => { const ecart = b.couts.prevu - b.couts.projete; return `<tr data-ouvrir="${e(c.id)}" tabindex="0"><td><b>${e(nomChantier(c))}</b><small class="sous">${nomStatut(c.statut)}${b.alertes.find((a) => a[0] !== 'info') ? ` · <span class="mal">${e(b.alertes.find((a) => a[0] !== 'info')[1])}</span>` : ''}</small></td><td>${argent(b.revenu)}</td><td>${argent(b.couts.projete)}</td><td>${argent(b.marge.projetee)}</td><td class="${sousCible(b.pct, cible) ? 'mal' : ''}">${pourcent(b.pct)}</td><td class="${ecart < 0 ? 'mal' : 'bien'}">${b.couts.prevu ? `${ecart < 0 ? '− ' : '+ '}${argent(Math.abs(ecart))}` : '—'}</td><td>${b.margeHeure === null ? '—' : argent(b.margeHeure)}</td><td class="${b.profit < 0 ? 'mal' : ''}">${argent(b.profit)}</td></tr>`; }).join('')}</tbody></table></div></section>`}
-    <h2 class="ui-title separe">Calculs rapides</h2>${calculs(t)}`);
+    <h2 class="ui-title separe">Calculs rapides</h2>${calculs(t)}</details>`);
   calculer();
 }
 function exporter() {
@@ -84,6 +86,7 @@ export function demarrer(fournis) {
     calculer();
   } });
   zone.addEventListener('change', (ev) => { if (ev.target.id === 'rent-periode') { periode = ev.target.value; dessiner(); if (periode === 'tout') Promise.all(S.chantiers.map(completer)).then(dessiner, console.error); } });
+  zone.addEventListener('toggle', (ev) => { if (ev.target.matches('.kx-detail')) detail = ev.target.open; }, true);
   zone.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('tr[data-ouvrir]')) ev.target.click(); });
   zone.addEventListener('click', (ev) => {
     const b = ev.target.closest('button, [data-ouvrir]'), d = b?.dataset;

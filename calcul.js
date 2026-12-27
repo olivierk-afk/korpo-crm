@@ -170,8 +170,8 @@ export function rentabilite({ chantier, budget, extras = [], depenses = [], heur
   if (!fini && heuresPrevues && heuresReelles > heuresPrevues) alertes.push(['grave', `Heures prévues dépassées de ${heuresTexte(heuresReelles - heuresPrevues)}`]);
   else if (!fini && heuresPrevues && heuresProjetees > heuresPrevues * 1.1) alertes.push(['attention', `À ce rythme : ${heuresTexte(heuresProjetees)} au lieu de ${heuresTexte(heuresPrevues)}`]);
   for (const [c, n] of CATEGORIES.slice(1)) if (prevu[c] && reel[c] > prevu[c] * 1.02) alertes.push(['attention', `${n} : ${argent(reel[c] - prevu[c])} de plus que prévu`]);
-  if (revenu > 0 && marge.projetee < 0) alertes.push(['grave', `Perte projetée de ${argent(-marge.projetee)}`]);
-  else if (revenu > 0 && sousCible(pct, cible)) alertes.push(['attention', `Marge ${fini ? 'finale' : 'projetée'} de ${pourcent(pct)}, sous la cible de ${pourcent(cible)}`]);
+  if (revenu > 0 && marge.projetee < 0) alertes.push(['grave', `Perte prévue de ${argent(-marge.projetee)}`]);
+  else if (revenu > 0 && sousCible(pct, cible)) alertes.push(['attention', `Marge ${fini ? 'finale' : 'prévue'} de ${pourcent(pct)}, sous la cible de ${pourcent(cible)}`]);
   if (fini) for (const [c, n] of CATEGORIES) {
     if (prevu[c] && !reel[c]) alertes.push(['attention', c === 'main_oeuvre' ? `Main-d’œuvre : aucune heure inscrite. Le montant prévu de ${argent(prevu[c])} est utilisé.` : `${n} : aucune dépense inscrite. Le montant prévu de ${argent(prevu[c])} est utilisé.`]);
     else if (reel[c] < prevu[c] * 0.5) alertes.push(['attention', `${n} : ${argent(reel[c])} inscrits sur ${argent(prevu[c])} prévus. En manque-t-il ?`]);
