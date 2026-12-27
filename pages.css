@@ -298,3 +298,12 @@ html body .marque-site .adopter { min-height: 3rem; border-radius: 999px; backgr
 .compare-forfait > .nouveau { border-color: #2f8f5b; }
 .compare-forfait strong { font-size: 1.5rem; }
 .compare-forfait small { font-size: .76rem; opacity: .75; }
+
+/* Coûts du chantier : la marge en dollars, en clair */
+.coutant td small { display: block; font-size: .75rem; }
+.bilan-cout { display: grid; gap: .4rem; margin: 1rem 0 .6rem; }
+.bilan-cout > div { display: flex; justify-content: space-between; gap: 1rem; }
+.bilan-cout .marge { border-top: 1px solid var(--border); padding-top: .5rem; font-weight: 700; font-size: 1.15rem; }
+.bilan-cout dd { margin: 0; }
+.detail-heures summary { cursor: pointer; font-size: .85rem; color: var(--text-muted); }
+.bilan-cout dt { font-size: .9rem; color: var(--text); text-transform: none; }

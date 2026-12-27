@@ -4,6 +4,7 @@ import { soumissionHtml, lignesVues, decidee, STYLES } from './doc/documents.js'
 import { $, e, dire, image, imageEnTexte, essayer, coordonneesBonnes, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide, boutonRetour } from './outils.js';
 import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, avecProduction, estVendeur, estPatron, planifie, leadDe, soumissionDe, equipesMaison, sousTraitants } from './donnees.js';
 import { sousTraitant } from './equipe.js';
+import { completer } from './descriptions.js';
 import { aRelancer, blocSuivi, envoyer, lien, questionOuverte, resumeSuivi } from './envois.js';
 
 export const tables = ['soumissions', 'suivis', 'articles', 'leads', 'equipes', 'employes', 'taux', 'chantiers', 'factures', 'paiements'];
@@ -119,7 +120,7 @@ function commencer(plus = {}, services = []) {
   const fiches = S.articles.filter((a) => a.service && (a.description || nombre(a.prix) || nombre(a.cout))).sort((a, b) => services.includes(b.service) - services.includes(a.service) || a.nom.localeCompare(b.nom, 'fr'));
   if (!l.length && !fiches.length) return nouvelle(plus);
   const f = fenetre(`<div class="kx-pipe-fiche choix-modele">${enTete('Nouvelle soumission')}${fiches.length ? `<p>Partez d’un service : la description, le prix et la marge sont déjà là.</p>${fiches.map((a, k) => `<button type="button" class="doc-lien" data-service-k="${k}"><b>${e(a.nom)}</b><small>${nombre(a.prix) ? argentCents(a.prix) : 'Prix à inscrire'}</small></button>`).join('')}` : ''}${l.length ? `<p>${fiches.length ? 'Ou d’un modèle' : 'Partez d’un modèle'} : les étapes sont déjà écrites, il reste à mettre vos prix.</p>` : ''}${l.map((m, k) => `<button type="button" class="doc-lien" data-modele="${k}"><b>${e(m.nom)}</b><small>${e(m.lignes.slice(0, 4).map((x) => x.nom).join(', '))}${m.lignes.length > 4 ? '…' : ''}</small></button>`).join('')}<button type="button" class="autre" data-modele="">Partir d’une page vide</button></div>`);
-  f.addEventListener('click', (ev) => { const q = ev.target.closest('[data-service-k]'); if (q) { f.close(); return nouvelle({ ...plus, lignes: [ligneDe(fiches[q.dataset.serviceK])] }); } const b = ev.target.closest('[data-modele]'); if (!b) return; f.close(); nouvelle(b.dataset.modele === '' ? plus : { ...plus, lignes: structuredClone(l[b.dataset.modele].lignes) }); });
+  f.addEventListener('click', (ev) => { const q = ev.target.closest('[data-service-k]'); if (q) { f.close(); return nouvelle({ ...plus, lignes: [ligneDe(fiches[q.dataset.serviceK])] }); } const b = ev.target.closest('[data-modele]'); if (!b) return; f.close(); nouvelle(b.dataset.modele === '' ? plus : { ...plus, lignes: completer(l[b.dataset.modele], planifie()) }); });
 }
 const ligneDe = (a) => ({ nom: a.nom, description: a.description, quantite: Number(a.quantite), prix: Number(a.prix), optionnel: false, ...(a.src ? { src: a.src } : {}), ...(planifie() ? { cout: Number(a.cout) || 0, heures: Number(a.heures) || 0 } : {}) });
 export const preparerSoumission = (l) => commencer(l ? { lead_id: l.id, client: { nom: l.entreprise, courriel: l.courriel, telephone: l.telephone, adresse: l.adresse || '', lat: l.lat ?? null, lng: l.lng ?? null } } : {}, l?.services || []);
@@ -292,7 +293,7 @@ const pret = async () => (!modifie && s.id) || enregistrer();
 const sansPrix = () => { vue = 'editeur'; dessinerFiche(); dire('Ajoutez au moins un article avec un prix.', 'error'); $('lignes').closest('section').scrollIntoView({ block: 'center' }); };
 const ACTIONS = {
   enregistrer,
-  envoyer: async () => { if (totaux().net <= 0) return sansPrix(); const sans = incluses().filter((l) => !cent(l.quantite * l.prix)); if (sans.length && !(await confirmer('Des lignes sont à 0 $', `Votre client verra 0 $ pour : ${sans.map((l) => l.nom || 'ligne sans nom').join(', ')}.`, 'Envoyer quand même'))) return; if (await pret()) envoyer('soumission', s.id); },
+  envoyer: async () => { if (totaux().net <= 0) return sansPrix(); const sans = incluses().filter((l) => !l.inclus && !cent(l.quantite * l.prix)); if (sans.length && !(await confirmer('Des lignes sont à 0 $', `Votre client verra 0 $ pour : ${sans.map((l) => l.nom || 'ligne sans nom').join(', ')}.`, 'Envoyer quand même'))) return; if (await pret()) envoyer('soumission', s.id); },
   relancer: () => envoyer('soumission', s.id, 'relance'), repondre: () => envoyer('soumission', s.id, 'reponse'),
   lien: async () => { if (fige() || ((await pret()) && (await confirmer('Obtenir un lien ?', 'La soumission sera marquée comme envoyée : elle ne se modifie plus, à moins de la remettre en préparation.', 'Obtenir le lien')))) await essayer(() => lien('soumission', s.id)); },
   remise: async () => { if ((await pret()) && (await confirmer('Marquer comme envoyée ?', 'Pour une soumission remise en main propre ou envoyée autrement. Aucun courriel ne part.', 'Déjà remise au client')) && (await passer({ statut: 'envoyee', envoyee_le: new Date().toISOString() }, 'Soumission marquée comme envoyée.')) && s.lead_id) await outils.noterEnvoi(s.lead_id); },
