@@ -321,7 +321,9 @@ async function apresOuverture() {
   if (estVendeur()) { dessinerCompte(); if (!enSaisie()) rafraichir(); return; }
   if (qbBranche() && !enSaisie()) rafraichir();
   const a = S.compagnie.abonnement, reste = S.compagnie.essai_fin ? Math.round((new Date(`${S.compagnie.essai_fin}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5) : 0, bouton = '<button type="button" data-page="p-reglages" data-id="abonnement">Voir l’abonnement</button>';
-  bandeauHaut(a === 'fini' || (a === 'essai' && reste < 0) ? `Votre ${a === 'fini' ? 'abonnement' : 'essai'} est terminé. Vos données restent lisibles et exportables, mais rien ne peut être ajouté. ${bouton}` : a === 'retard' ? `Le dernier paiement de votre abonnement n’a pas passé. ${bouton}` : a === 'essai' ? `${reste ? `Essai gratuit : encore ${reste} jour${reste > 1 ? 's' : ''}.` : 'Dernier jour de l’essai gratuit.'} ${bouton}` : '');
+  const aVerifier = S.branchements?.verification?.requise && S.profil.role === 'proprietaire';
+  document.body.classList.toggle('essai-non-verifie', Boolean(S.branchements?.verification?.requise));
+  bandeauHaut(aVerifier && a !== 'fini' && !(a === 'essai' && reste < 0) ? 'Vérifiez votre entreprise pour écrire à vos clients. <button type="button" data-page="p-reglages" data-id="entreprise">Vérifier</button>' : a === 'fini' || (a === 'essai' && reste < 0) ? `Votre ${a === 'fini' ? 'abonnement' : 'essai'} est terminé. Vos données restent lisibles et exportables, mais rien ne peut être ajouté. ${bouton}` : a === 'retard' ? `Le dernier paiement de votre abonnement n’a pas passé. ${bouton}` : a === 'essai' ? `${reste ? `Essai gratuit : encore ${reste} jour${reste > 1 ? 's' : ''}.` : 'Dernier jour de l’essai gratuit.'} ${bouton}` : '');
 }
 
 $('app').addEventListener('click', (ev) => {

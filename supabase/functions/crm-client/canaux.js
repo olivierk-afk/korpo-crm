@@ -8,6 +8,7 @@ import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
 import { ACTIONS_GMAIL, etatGmail } from './gmail.js';
 import { ACTIONS_TELEPHONE, etatTelephone } from './telephone.js';
+import { ACTIONS_VERIFICATION, verifie, plafond } from './verification.js';
 import { ACTIONS_LIGNE, envoyerTexto, etatLigne, ligneRecue, textoAuto } from './lignes.js';
 import { ACTIONS_VENTES } from './ventes.js';
 import { ACTIONS_MARQUE } from './marque.js';
@@ -25,6 +26,7 @@ const pageMeta = async (x, b, p) => {
 };
 
 export const ACTIONS = {
+  ...ACTIONS_VERIFICATION,
   ...ACTIONS_QB,
   ...ACTIONS_LIGNE,
   ...ACTIONS_GMAIL,
@@ -39,7 +41,8 @@ export const ACTIONS = {
     return x.bien({
       stripe: { offert: Boolean(stripePour(x, c.id)), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
       meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')), gmail: await etatGmail(x, c), telephone: etatTelephone(x),
-      abonnement: await etatAbonnement(x, c)
+      abonnement: await etatAbonnement(x, c),
+      verification: { requise: !verifie(x, c), limite: plafond(x, c) < 200 }
     });
   },
 
@@ -177,7 +180,7 @@ export const ACTIONS = {
 const ouvertes = (x) => Boolean(x.deps.creerCompte && x.deps.config?.inscriptions && x.deps.config?.conditions);
 
 // ---------- Payer une facture : depuis la page du client ----------
-export const paiementOffert = async (x, c) => Boolean(stripePour(x, c.id) && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })));
+export const paiementOffert = async (x, c) => Boolean(verifie(x, c) && stripePour(x, c.id) && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })));
 export async function payer(x, { d, c, titre, client }) {
   const stripe = stripePour(x, c.id), b = stripe && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })), { solde } = etatFacture(d, await x.db.tous('paiements', { facture_id: d.id }), x.auj);
   x.exiger(b, 'Le paiement en ligne n’est pas offert par cette entreprise.');

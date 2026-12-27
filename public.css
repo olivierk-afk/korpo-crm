@@ -62,3 +62,6 @@ dialog.cl-conditions[open] { display: flex; flex-direction: column; } dialog.cl-
 dialog.cl-conditions header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 20px 14px 24px; } dialog.cl-conditions .cl-fermer { float: none; flex: none; margin: 0; background: var(--fonce); color: var(--sur-fonce); }
 dialog.cl-conditions .cl-cond-texte { flex: 1; min-height: 0; padding: 2px 16px 18px; overflow: auto; overscroll-behavior: contain; } dialog.cl-conditions .cl-cond-texte > p { padding: 0 8px; }
 dialog.cl-conditions footer { display: flex; gap: 10px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--hair); background: rgba(255, 255, 255, .75); } dialog.cl-conditions footer .cl-btn { flex: 1; }
+
+/* Entreprise pas encore vérifiée : la mention suit le document, à l’écran et sur papier */
+.cl-essai { position: fixed; top: 45%; left: 0; right: 0; z-index: 5; pointer-events: none; text-align: center; transform: rotate(-24deg); font-size: clamp(2rem, 9vw, 5rem); font-weight: 800; color: rgba(190, 30, 30, .18); }

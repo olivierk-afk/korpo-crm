@@ -1,5 +1,6 @@
 // Ce que le client d'une entreprise peut faire sans compte : lire, questionner, refuser, signer, demander.
 // Et ce que le bureau demande au serveur : envoyer un document. Aucune dépendance : essayé dans tests/essai.html.
+import { verifie, plafond, AVANT } from './verification.js';
 import { nombre, cent, argentCents, taxes, totauxSoumission, totauxFacture, etatFacture, venteLead, encre, avisChoisis } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { soumissionHtml, extraHtml, styleDocument, decidee, dateEcrite } from '../../../doc/documents.js';
@@ -127,19 +128,22 @@ export async function traiter(corps, deps) {
       exiger(c && c.actif !== false && moi.role !== 'equipe' && (moi.role !== 'vendeur' || corps.genre === 'soumission'), 'Document introuvable.', 404);
       exiger(d.statut !== 'annulee', 'Ce document est annulé.', 409);
       exiger(abonne(c, auj), 'Votre essai est terminé. Abonnez-vous pour envoyer des documents.', 402);
+      // Avant la vérification : seulement à soi-même, pour voir le résultat
+      const essai = !verifie(x, c);
+      exiger(!essai || (corps.lienSeul !== true && ligne(corps.courriel, 160).toLowerCase() === membre), `${AVANT} En attendant, envoyez le document à votre propre courriel (${membre}) pour voir le résultat.`, 403);
       const premier = g.premier(d), ouvert = g.ouverts.includes(d.statut), seul = corps.lienSeul === true, adresse = ligne(corps.courriel, 160).toLowerCase();
       const motif = premier || (ouvert && !seul && !corps.reponse) ? g.motif(d, auj) : '';
       exiger(!motif, motif);
       const objet = ligne(corps.objet, 150), message = texte(corps.message, 3000);
       exiger(seul || courrielValide(adresse), 'Courriel invalide.');
       exiger(seul || (objet && message), 'Écrivez un objet et un message.');
-      await limiter(`envoi:${d.compagnie_id}`, 200, 24, 'Limite de 200 envois par jour atteinte. Réessayez demain.');
+      await limiter(`envoi:${d.compagnie_id}`, plafond(x, c), 24, `Limite de ${plafond(x, c)} envois par jour atteinte. Réessayez demain.`);
       const fiche = seul || corps.reponse ? null : await g.fiche(d, db, auj);
       // Marqué avant l'envoi, puis remis comme avant si le courriel ne part pas
       const champs = g.envoi(le), avant = Object.fromEntries(Object.keys(champs).map((k) => [k, d[k] ?? null]));
       if (premier) exiger(await db.maj(g.table, d.id, champs, { statut: g.depart }), 'Ce document vient de changer. Rechargez la page.', 409);
       const lien = await nouveauLien(corps.genre, d, adresse, membre);
-      const parti = seul ? {} : await auClient(c, membre, adresse, objet, message, lien, g.bouton, fiche);
+      const parti = seul ? {} : await auClient(c, membre, adresse, essai ? `[Essai] ${objet}` : objet, message, lien, g.bouton, fiche);
       if (!parti) {
         if (premier) await db.maj(g.table, d.id, avant);
         throw new Refus('Le courriel n’a pas pu partir. Rien n’a été envoyé.', 502);
@@ -156,7 +160,7 @@ export async function traiter(corps, deps) {
       let parties = 0;
       if (heure >= 9 && heure < 17 && rang > 0 && rang < 6) for (const r of await db.tous('reglages', { relance_auto: true })) {
         const c = await db.un('compagnies', { id: r.compagnie_id });
-        if (!c || c.actif === false || !abonne(c, auj)) continue;
+        if (!c || c.actif === false || !abonne(c, auj) || !verifie(x, c)) continue;
         for (const s of await db.tous('soumissions', { compagnie_id: c.id, statut: DOCS.soumission.ouverts })) await essayer(async () => {
           // Une personne qui ne veut plus être contactée ne reçoit aucun rappel automatique
           if (s.lead_id && (await db.un('leads', { id: s.lead_id, compagnie_id: c.id }))?.ne_pas_appeler) return;
@@ -164,7 +168,7 @@ export async function traiter(corps, deps) {
           const envoi = (await db.tous('liens', { genre: 'soumission', cible: s.id })).filter((x) => x.courriel).sort((a, b) => (a.cree_le < b.cree_le ? 1 : -1))[0], attente = (maintenant - new Date(dernier?.le || s.envoyee_le)) / 864e5;
           // Trois jours, puis cinq jours de plus ; jamais plus de deux, jamais si le client attend notre réponse
           if (!envoi || relances > 1 || attente < (relances ? 5 : 3) || dernier?.type === 'question' || (s.valide_jusqua && s.valide_jusqua < auj)) return;
-          await limiter(`envoi:${c.id}`, 200, 24, 'limite');
+          await limiter(`envoi:${c.id}`, plafond(x, c), 24, 'limite');
           const moi = await db.un('membres', { compagnie_id: c.id, courriel: envoi.par });
           const lien = await nouveauLien('soumission', s, envoi.courriel, envoi.par);
           const m = courrielPropose('soumission', 'relance', s, { nom: s.client?.nom, moi: moi?.nom, compagnie: c.nom });
@@ -178,6 +182,7 @@ export async function traiter(corps, deps) {
     if (action === 'formulaire' || action === 'demande') {
       const c = await db.un('compagnies', { id: String(corps.compagnie || '') });
       exiger(c && c.actif !== false, 'Ce formulaire n’existe plus.', 404);
+      exiger(verifie(x, c), 'Ce formulaire n’est pas encore activé.', 403);
       const services = ((await db.un('reglages', { compagnie_id: c.id }))?.services || []).map(({ cle, nom }) => ({ cle, nom }));
       if (action === 'formulaire') return bien({ compagnie: vitrine(c), services, photos: deps.televerser ? PHOTOS_MAX : 0 });
       if (corps.site_web) return bien(); // champ caché : seul un robot le remplit
@@ -204,7 +209,7 @@ export async function traiter(corps, deps) {
     exiger(lien, PERIME, 404);
     const g = DOCS[lien.genre], [d, c, r] = await Promise.all([db.un(g.table, { id: lien.cible }), db.un('compagnies', { id: lien.compagnie_id }), db.un('reglages', { compagnie_id: lien.compagnie_id })]);
     exiger(d && d.compagnie_id === lien.compagnie_id && c && c.actif !== false, PERIME, 404);
-    const maison = { compagnie: vitrine(c) };
+    const maison = { compagnie: vitrine(c) }, essai = !verifie(x, c);
     exiger(d.statut !== 'annulee', 'Ce document a été annulé par l’entreprise.', 410, maison);
     exiger(d.statut !== 'brouillon', 'L’entreprise est en train de modifier ce document. Réessayez un peu plus tard.', 409, maison);
     const contenu = await g.contenu(d, db), version = await sha256(JSON.stringify([lien.genre, d.id, contenu])), ouvert = g.ouverts.includes(d.statut), echue = Boolean(ouvert && contenu.valide_jusqua && contenu.valide_jusqua < auj);
@@ -216,8 +221,8 @@ export async function traiter(corps, deps) {
         if (lien.genre === 'facture' && !d.vue_le && (await db.maj('factures', d.id, { vue_le: le }, { vue_le: null }))) await suivre('facture', d, 'ouverture', '', nomClient);
       }
       const s = d.signature, chantier = lien.genre === 'soumission' && decidee(d) ? await db.un('chantiers', { soumission_id: d.id }) : null, dates = chantier ? await db.tous('affectations', { chantier_id: chantier.id }) : [];
-      return bien({ genre: lien.genre, ...maison, version, echue, ouvert, document: { ...contenu, statut: d.statut, options_choisies: d.options_choisies || null, signature: s ? { nom: s.nom, image: s.image, date: s.date } : null },
-        reglages: { no_tps: r?.no_tps || '', no_tvq: r?.no_tvq || '', paiement_texte: r?.paiement_texte || '' },
+      return bien({ genre: lien.genre, ...maison, essai, version, echue, ouvert, document: { ...contenu, statut: d.statut, options_choisies: d.options_choisies || null, signature: s ? { nom: s.nom, image: s.image, date: s.date } : null },
+        reglages: { no_tps: r?.no_tps || '', no_tvq: r?.no_tvq || '', paiement_texte: essai ? '' : r?.paiement_texte || '' },
         ...(lien.genre === 'facture' ? { etat: { ...etatFacture(d, await db.tous('paiements', { facture_id: d.id }), auj), enLigne: await paiementOffert(x, c) } } : {}),
         ...(chantier && chantier.statut !== 'annule' ? { chantier: { statut: chantier.statut, debut: dates.map((a) => a.debut).sort()[0] || null, fin: dates.map((a) => a.fin).sort().at(-1) || null } } : {}),
         echanges: (await db.tous('suivis', { genre: lien.genre, cible: d.id })).filter((x) => ['question', 'reponse'].includes(x.type)).sort((a, b) => (a.le < b.le ? -1 : 1)).map((x) => ({ type: x.type, texte: x.texte, par: x.par, le: x.le })) });
@@ -227,6 +232,8 @@ export async function traiter(corps, deps) {
       return bien();
     }
 
+    // Un envoi d'essai se regarde, sans plus : ni signature, ni message, ni paiement
+    exiger(!essai, 'Ceci est un essai : l’entreprise n’est pas encore vérifiée.', 403);
     const bureau = courrielValide(lien.par || '') ? lien.par : c.courriel, dansCrm = `${site}/#/${g.page}/${lien.genre === 'extra' ? d.chantier_id : d.id}`, titre = g.nom(d);
     const prevenir = async (genre, subject, message, plus = {}) => { await surTelephones(c, genre, subject, message, dansCrm.slice(site.length)); return essayer(async () => (await parCourriel(c, genre)) && Promise.all([...new Set([bureau, plus.tous && c.courriel].filter((x) => courrielValide(x || '')))].map((to) => poster({ de: 'CRM', to, repondreA: courrielValide(client.courriel || '') ? client.courriel : undefined, subject, html: courrielHtml(c, message, dansCrm, 'Ouvrir dans le CRM'), attachments: plus.attachments })))); };
 

@@ -13,6 +13,7 @@
 //   GOOGLE_ESSAI_COMPAGNIES : avant l'accord de Google, les seules entreprises qui voient Gmail
 //   INTUIT_CLIENT_ID, INTUIT_CLIENT_SECRET, avec CRM_CHIFFRE · INTUIT_ESSAI=oui pour leur bac à sable
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY : alertes sur le téléphone, les mêmes clés que le portail
+//   CRM_VERIFICATION=oui : rien n'atteint un client tant que l'entreprise n'a pas prouvé sa licence RBQ (verification.js)
 // Les inscriptions sont ouvertes ; CRM_INSCRIPTIONS=non les ferme. CRM_CONDITIONS_URL remplace la page des conditions.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import webpush from "npm:web-push@3.6.7";
@@ -91,6 +92,16 @@ const lireCourriel = async (id: string) => {
   const res = await fetch(`https://api.resend.com/emails/receiving/${id}?html_format=cid`, { headers: { Authorization: `Bearer ${env("CRM_RESEND_LECTURE") || env("RESEND_API_KEY")}` }, signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error(`Resend, lecture ${res.status}`);
   return res.json();
+};
+// Le registre public des licences de la RBQ (Données Québec, mis à jour chaque jour) : une licence à la fois
+const RBQ = "32f6ec46-85fd-45e9-945b-965d9235840a";
+const registre = async (licence: string) => {
+  const q = new URLSearchParams({ resource_id: RBQ, limit: "20", filters: JSON.stringify({ "Numero de licence": licence }) });
+  const res = await fetch(`https://www.donneesquebec.ca/recherche/api/3/action/datastore_search?${q}`, { signal: AbortSignal.timeout(20000) });
+  const r = await res.json();
+  if (!res.ok || !r?.success) throw new Error(`Registre RBQ ${res.status}`);
+  const l = r.result.records;
+  return l.length ? { statut: l[0]["Statut de la licence"], courriel: l[0]["Courriel"], nom: l[0]["Nom de l'intervenant"], autres: l.map((x: any) => x["Autre nom"]).filter(Boolean) } : null;
 };
 const META = "v27.0";
 const meta = env("META_APP_ID") && env("META_APP_SECRET") && ((methode: string, chemin: string, p: any) => {
@@ -200,11 +211,11 @@ Deno.serve(async (req: Request) => {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
-    stripe, telephonie, meta, intuit, gmail, pousser, lireWeb, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
+    stripe, telephonie, meta, intuit, gmail, pousser, registre, lireWeb, lireCourriel, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },
-    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase(), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), vapid: env("VAPID_PUBLIC_KEY"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
+    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", verification: env("CRM_VERIFICATION") === "oui", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase(), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), vapid: env("VAPID_PUBLIC_KEY"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
     secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN"), resend: env("CRM_RESEND_SECRET") },
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim(), agent: req.headers.get("user-agent") || "",
   });

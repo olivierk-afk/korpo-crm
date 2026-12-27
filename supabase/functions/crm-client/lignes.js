@@ -5,6 +5,7 @@
 // Twilio : https://www.twilio.com/docs/phone-numbers/api/incomingphonenumber-resource
 // JustCall : https://developer.justcall.io/reference/webhook_create_v21 · /docs/dynamic-webhook-signatures
 // On/Off : https://docs.onoffbusiness.com/webhook/reference/send-call-log · /send-sms-log
+import { verifie, AVANT } from './verification.js';
 import { nombre } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { TEXTOS } from '../../../doc/messages.js';
@@ -29,6 +30,7 @@ async function expedier(x, c, b, tel, texte) {
 }
 export async function envoyerTexto(x, c, tel, texte) {
   const { db, exiger, limiter, enTelephone, auj } = x, numero = enTelephone(tel), b = lignesOffertes(x) && (await db.un('branchements', { compagnie_id: c.id, genre: 'textos', actif: true }));
+  exiger(verifie(x, c), AVANT, 403);
   exiger(b && envoie(b) && abonne(c, auj), 'Votre ligne n’est pas branchée pour envoyer des textos. Utilisez votre téléphone.');
   exiger(numero, 'Ce numéro de téléphone n’est pas valide.');
   exiger(!(await db.un('textos_refus', { compagnie_id: c.id, telephone: numero })), 'Cette personne ne veut plus recevoir de textos.');
