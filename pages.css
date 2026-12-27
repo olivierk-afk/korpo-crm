@@ -277,3 +277,12 @@ html body .marque-site .adopter { min-height: 3rem; border-radius: 999px; backgr
 .soum-photos span { position: relative; }
 .soum-photos img { width: 110px; height: 82px; object-fit: cover; border-radius: 10px; }
 .soum-photos button { position: absolute; top: 4px; right: 4px; }
+
+.alertes details summary { cursor: pointer; }
+.alertes details p { margin: .35rem 0 0; }
+
+#abonnement-crm h3 { margin: 1.25rem 0 .4rem; font-size: 1rem; font-weight: 700; }
+#abonnement-crm .inclus { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .6rem; }
+#abonnement-crm .inclus li { display: grid; gap: .2rem; padding: .8rem .9rem .8rem 2.4rem; position: relative; border-radius: .9rem; background: var(--bg-muted); }
+#abonnement-crm .inclus li::before { content: "✓"; position: absolute; left: .9rem; top: .75rem; font-weight: 800; color: #2f8f5b; }
+#abonnement-crm .inclus span { font-size: .82rem; opacity: .75; line-height: 1.4; }

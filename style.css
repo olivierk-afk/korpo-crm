@@ -7,7 +7,7 @@
   --text-primary: #242426; --text-secondary: #52504a; --text-muted: #64615a;
   --strong: color-mix(in srgb, var(--fonce) 95.4%, #fff); --on-strong: var(--sur-fonce); --accent: #b8900f;
   --glass: rgba(255,255,255,.62); --ink-card: #2e2e30; --hair: rgba(36,36,38,.09);
-  --entete: rgba(242,241,234,.78); --verre: rgba(255,255,255,.58); --verre-bord: rgba(255,255,255,.85);
+  --entete: rgba(242,241,234,.96); --verre: rgba(255,255,255,.58); --verre-bord: rgba(255,255,255,.85);
   --bon: #157545; --grave: #b5342a; --attention: #965400;
   --bon-fond: rgba(47,158,107,.14); --grave-fond: rgba(217,83,79,.13); --attention-fond: rgba(255,179,71,.22);
   --kx-nuit: radial-gradient(circle at 100% 0, color-mix(in srgb, var(--or) 26%, transparent), transparent 45%), linear-gradient(145deg, color-mix(in srgb, var(--fonce) 95%, #fff), color-mix(in srgb, var(--fonce) 78%, #000));
@@ -19,7 +19,7 @@ html.dark {
   --text-primary: #f7f5ee; --text-secondary: #dcd9d0; --text-muted: #b0ada3;
   --strong: var(--or); --on-strong: var(--sur-or); --accent: var(--or);
   --glass: rgba(255,255,255,.055); --ink-card: #2a2a2d; --hair: rgba(255,255,255,.09);
-  --entete: rgba(25,25,26,.8); --verre: rgba(52,52,56,.62); --verre-bord: rgba(255,255,255,.12);
+  --entete: rgba(25,25,26,.96); --verre: rgba(52,52,56,.62); --verre-bord: rgba(255,255,255,.12);
   --bon: #5ed3a0; --grave: #ff9d94; --attention: #ffc46b;
   --bon-fond: rgba(62,194,131,.16); --grave-fond: rgba(255,107,97,.16); --attention-fond: rgba(255,179,71,.16);
   color-scheme: dark;

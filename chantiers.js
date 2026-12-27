@@ -77,10 +77,25 @@ export async function ouvrir(id) {
   if (c && !estEquipe()) await completer(c);
 }
 
+// Les postes sans rien d'inscrit tiennent en une ligne, avec le détail au besoin
+function alertesHtml(l) {
+  const vide = l.filter(([, t]) => /aucune (heure|dépense) inscrite/.test(t)), autres = vide.length > 1 ? l.filter((a) => !vide.includes(a)) : l;
+  const ligne = ([n, t]) => `<li class="${n}">${ico(n === 'info' ? 'bulle' : 'alerte')}${e(t)}</li>`;
+  const groupe = vide.length > 1 ? `<li class="attention">${ico('alerte')}<details><summary>Coûts estimés : rien d’inscrit pour ${vide.length} postes. Voir le détail</summary>${vide.map(([, t]) => `<p>${e(t)}</p>`).join('')}</details></li>` : '';
+  return autres.length || groupe ? `<ul class="alertes">${autres.map(ligne).join('')}${groupe}</ul>` : '';
+}
 // ---------- Changer d'étape ----------
+// Pas d'équipe, pas d'avancement : des heures déjà pointées prouvent qu'il y en avait une
+const sansEquipe = (c) => !affectationsDe(c).length && !dans('heures', 'chantier_id', c.id).length;
+function exigerEquipe(c) {
+  dessiner();
+  if (estEquipe()) return dire('Le bureau doit d’abord planifier une équipe sur ce chantier.', 'error');
+  dire('Choisissez d’abord une équipe et une date.');
+  return planifier(c.id);
+}
 async function changerStatut(c, statut) {
   if (!c || c.statut === statut) return;
-  if (statut === 'planifie' && !affectationsDe(c).length) return planifier(c.id);
+  if (['planifie', 'en_cours', 'termine'].includes(statut) && sansEquipe(c)) return exigerEquipe(c);
   if (statut === 'termine') { dessiner(); return finirChantier(c.id); }
   const auj = ymd(), prevu = periode(c)?.debut;
   // Commencé d'avance : le calendrier suit. L'horaire appartient au bureau : un employé ne le change pas
@@ -103,6 +118,7 @@ export async function finirChantier(id) {
   if (!estEquipe()) await essayer(async () => { await completer(chantierDe(id)); await relire('factures', 'paiements', 'extras', 'budgets'); });
   const c = chantierDe(id), deja = c?.statut === 'termine', auj = ymd();
   if (!c) return;
+  if (!deja && sansEquipe(c)) return exigerEquipe(c);
   const clore = (fin) => modifierChantier(c.id, (x) => ({ statut: 'termine', avancement: 100, fin_reelle: fin, debut_reel: x.debut_reel && x.debut_reel <= fin ? x.debut_reel : [periode(c)?.debut, fin].filter(Boolean).sort()[0], notes: trace(x, `Étape : Terminé`, { type: 'etape' }) }));
   if (estEquipe()) {
     if (!(await confirmer('Les travaux sont finis ?', `« ${nomChantier(c)} » passe à « Terminé ». Le bureau verra qu’il est prêt à facturer. ${encorePointes(ouvertsSur(c))}`, 'Oui, c’est fini'))) return dessiner();
@@ -206,7 +222,7 @@ function ongletCoutant(c, b) {
   const ligne = (nom, prevu, reel, projete) => { const ecart = cent(prevu - projete); return `<tr><td>${nom}<div class="prevu-reel" role="img" aria-label="Réel ${argent(reel)} sur ${argent(prevu)} prévu"><i class="${reel > prevu * 1.02 && prevu ? 'trop' : ''}" style="width:${(reel / max) * 100}%"></i>${prevu ? `<u style="left:${Math.min(100, (prevu / max) * 100)}%"></u>` : ''}</div></td><td>${argent(prevu)}</td><td>${argent(reel)}</td><td>${argent(projete)}</td><td class="${ecart < 0 ? 'mal' : 'bien'}">${Math.abs(ecart) < 0.5 ? '—' : `${ecart > 0 ? '+ ' : '− '}${argent(Math.abs(ecart))}`}</td></tr>`; };
   const depenses = [...dans('depenses', 'chantier_id', c.id)].sort((x, y) => y.le.localeCompare(x.le));
   return `<div class="kx-kpis">${kpi('Contrat et extras', argent(b.revenu), b.ajouts ? `dont ${argent(b.ajouts)} d’extras` : 'avant taxes', 'nuit')}${kpi('Coûts à ce jour', argent(b.couts.reel), `${argent(b.couts.prevu)} prévus au total`)}${kpi(c.statut === 'termine' ? 'Marge finale' : 'Marge projetée', `<span class="${b.marge.projetee < 0 ? 'mal' : ''}">${argent(b.marge.projetee)}</span>`, `${pourcent(b.pct)} · prévu ${pourcent(b.pctPrevu)}`)}${kpi('Profit après frais généraux', `<span class="${b.profit < 0 ? 'mal' : ''}">${argent(b.profit)}</span>`, b.fraisGeneraux ? `${argent(b.fraisGeneraux)} de frais généraux` : nombre(S.reglages.frais_generaux) ? 'Frais généraux non retirés : inscrivez votre objectif de ventes dans Réglages' : 'Frais généraux à inscrire dans Réglages')}</div>
-    ${b.alertes.length ? `<ul class="alertes">${b.alertes.map(([n, t]) => `<li class="${n}">${ico(n === 'info' ? 'bulle' : 'alerte')}${e(t)}</li>`).join('')}</ul>` : ''}
+    ${alertesHtml(b.alertes)}
     <section class="kx-pipe-bloc"><h3>Prévu et réel<button type="button" data-action="budget">${dans('budgets', 'chantier_id', c.id).length ? 'Modifier le budget' : 'Faire le budget'}</button></h3>
       <div class="table-tour"><table class="ui-table coutant"><thead><tr><th>Poste</th><th>Prévu</th><th>À ce jour</th><th>À la fin</th><th>Écart</th></tr></thead><tbody>${CATEGORIES.filter(([k]) => b.prevu[k] || b.reel[k] || b.projete[k]).map(([k, n]) => ligne(n, b.prevu[k], b.reel[k], b.projete[k])).join('')}${b.commission ? ligne('Commission de vente', b.commission, b.commission, b.commission) : ''}</tbody><tfoot><tr><td>Total</td><td>${argent(b.couts.prevu)}</td><td>${argent(b.couts.reel)}</td><td>${argent(b.couts.projete)}</td><td class="${b.couts.projete > b.couts.prevu ? 'mal' : 'bien'}">${b.couts.projete > b.couts.prevu ? '− ' : '+ '}${argent(Math.abs(b.couts.prevu - b.couts.projete))}</td></tr></tfoot></table></div>
       <p class="aide">Barre : coût à ce jour. Trait : budget. « À la fin » suit l’avancement (${b.avance} %) pour la main-d’œuvre.</p>
@@ -380,9 +396,11 @@ function budget(c) {
   const libre = !affectationsDe(c).length && equipesMaison().length, sm = soumissionDe(c.soumission_id) || {};
   const equipe = libre ? [[{ type: 'liste', nom: 'equipe_id', titre: 'Équipe', options: equipesMaison().map((q) => [q.id, q.nom]), vide: 'À choisir', valeur: b.equipe_id || sm.equipe_id || '' }, { type: 'nombre', nom: 'jours', titre: 'Jours de travail', valeur: nombre(b.jours) || nombre(sm.jours) || 1 }]] : [];
   formulaire({ titre: 'Budget du chantier', aide: 'Laissez les heures vides pour les calculer selon l’horaire, et la main-d’œuvre vide pour suivre le salaire de l’équipe choisie.',
-    champs: [{ type: 'nombre', nom: 'contrat', titre: 'Contrat avant taxes ($)', valeur: b.contrat }, ...equipe, [{ type: 'nombre', nom: 'heures', titre: 'Heures prévues', valeur: b.heures_auto === false ? b.heures || '' : '' }, { type: 'nombre', nom: 'main_oeuvre', titre: 'Main-d’œuvre ($)', valeur: b.main_oeuvre_auto === false ? b.main_oeuvre : '' }], BOITE, [{ type: 'nombre', nom: 'materiaux', titre: 'Matériaux ($)', valeur: b.materiaux || '' }, { type: 'nombre', nom: 'sous_traitance', titre: 'Sous-traitance ($)', valeur: b.sous_traitance || '' }], [{ type: 'nombre', nom: 'equipement', titre: 'Équipement ($)', valeur: b.equipement || '' }, { type: 'nombre', nom: 'permis', titre: 'Permis et disposition ($)', valeur: b.permis || '' }], [{ type: 'nombre', nom: 'autre', titre: 'Autres ($)', valeur: b.autre || '' }, { type: 'nombre', nom: 'commission', titre: 'Commission de vente (%)', max: 100, valeur: b.commission || '' }], { type: 'nombre', nom: 'retenue', titre: 'Retenue sur les factures (%)', max: 100, valeur: b.retenue || '', aide: 'Seulement si le contrat en prévoit une.' }],
+    champs: [{ type: 'nombre', nom: 'contrat', titre: 'Contrat avant taxes ($)', valeur: b.contrat }, ...equipe, [{ type: 'nombre', nom: 'heures', titre: 'Heures prévues', valeur: b.heures_auto === false ? b.heures || '' : '' }, { type: 'nombre', nom: 'main_oeuvre', titre: 'Main-d’œuvre ($)', valeur: b.main_oeuvre_auto === false ? b.main_oeuvre : '' }], BOITE, [{ type: 'nombre', nom: 'st_taux', titre: 'Sous-traitant à l’heure ($/h)', valeur: nombre(b.st_taux) || '' }, { type: 'nombre', nom: 'st_heures', titre: 'Ses heures', valeur: nombre(b.st_heures) || '' }], { html: '<p class="aide">Payé au projet ? Laissez ces deux cases vides et écrivez le montant dans « Sous-traitance ».</p>' }, [{ type: 'nombre', nom: 'materiaux', titre: 'Matériaux ($)', valeur: b.materiaux || '' }, { type: 'nombre', nom: 'sous_traitance', titre: 'Sous-traitance ($)', valeur: b.sous_traitance || '' }], [{ type: 'nombre', nom: 'equipement', titre: 'Équipement ($)', valeur: b.equipement || '' }, { type: 'nombre', nom: 'permis', titre: 'Permis et disposition ($)', valeur: b.permis || '' }], [{ type: 'nombre', nom: 'autre', titre: 'Autres ($)', valeur: b.autre || '' }, { type: 'nombre', nom: 'commission', titre: 'Commission de vente (%)', max: 100, valeur: b.commission || '' }], { type: 'nombre', nom: 'retenue', titre: 'Retenue sur les factures (%)', max: 100, valeur: b.retenue || '', aide: 'Seulement si le contrat en prévoit une.' }],
     envoyer: async (v) => {
       const champs = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, nombre(x)]));
+      champs.st_taux = nombre(v.st_taux); champs.st_heures = nombre(v.st_heures);
+      if (champs.st_taux && champs.st_heures) champs.sous_traitance = cent(champs.st_taux * champs.st_heures);
       if (libre) Object.assign(champs, { equipe_id: v.equipe_id || null, jours: nombre(v.jours) });
       if (v.main_oeuvre === null) champs.main_oeuvre = 0;
       if (v.heures === null) champs.heures = nombre(b.heures_auto === false ? 0 : b.heures);
@@ -392,6 +410,7 @@ function budget(c) {
       await suivreEquipes(c);
       dessiner(); dire('Budget enregistré.');
     }, pret: (f) => { // Choisir une équipe remplace les montants inscrits à la main
+      f.addEventListener('input', (ev) => { if (!['st_taux', 'st_heures'].includes(ev.target.name)) return; const h = nombre(f.elements.st_taux.value) * nombre(f.elements.st_heures.value); if (h) f.elements.sous_traitance.value = cent(h); });
       f.addEventListener('change', (ev) => { if (ev.target.name === 'equipe_id' && ev.target.value) f.elements.heures.value = f.elements.main_oeuvre.value = ''; });
       suivreMarge(f, () => { const v = Object.fromEntries(new FormData(f)); return { chantier: c, budget: { ...v, heures: v.heures || (b.heures_auto === false ? 0 : b.heures), heures_auto: v.heures === '', main_oeuvre_auto: v.main_oeuvre === '' }, affectations: affectationsDe(c) }; }); } });
 }

@@ -18,7 +18,17 @@ const ABONNEMENTS = { offert: 'Inclus', essai: 'Essai gratuit', actif: 'Actif', 
 
 const attendre = '<p class="aide">Lecture…</p>';
 export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Options</h2><p class="aide">Rien n’est obligatoire ici : le CRM fonctionne déjà. Touchez une option quand vous en avez besoin.</p><div>${etat ? contenu() : attendre}</div></section>`;
-export const abonnementCarte = () => `<section class="ui-card champs" id="abonnement-crm"><div>${etat ? abonnementHtml(etat.abonnement) : attendre}</div></section>`;
+export const abonnementCarte = () => `<section class="ui-card champs" id="abonnement-crm"><div>${etat ? abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement) : attendre}</div></section>`;
+// Ce qu'on paie et ce qu'on reçoit : seulement ce qui est vrai pour ce compte
+const INCLUS = [['Clients', 'Vos demandes et vos suivis au même endroit.'], ['Soumissions', 'Le client lit et signe en ligne.'], ['Chantiers', 'Calendrier, carte et heures des équipes.'], ['Argent', 'Factures, paiements reçus et rentabilité.'], ['Toute l’équipe', 'Bureau, vendeurs et terrain, sans frais par personne.']];
+function detailsHtml(a) {
+  const f = forfaitDe(a.forfait);
+  return `<h3>Ce qui est inclus</h3><ul class="inclus">${INCLUS.map(([n, x]) => `<li><b>${n}</b><span>${x}</span></li>`).join('')}</ul>
+    <h3>Les forfaits</h3><p class="aide">Toutes les fonctions sont dans chaque forfait ; seule la taille de l’équipe change. Votre équipe compte ${equipe(a.taille)}.</p>
+    <div class="table-tour"><table class="ui-table"><thead><tr><th>Forfait</th><th>Par mois</th><th>Par année</th></tr></thead><tbody>${FORFAITS.map((y) => `<tr><td><b>${y.nom}</b>${y === f && ['actif', 'retard'].includes(a.etat) ? ' <small class="sous">Le vôtre</small>' : ''}</td><td>${argentRond(prixDe(y, 'mois'))}</td><td>${argentRond(prixDe(y, 'an'))}</td></tr>`).join('')}</tbody></table></div>
+    <p class="aide">Prix avant taxes. Par année, vous payez 11 mois sur 12. Si les prix changent, vous gardez celui que vous avez accepté.</p>
+    ${a.gerable ? '<p class="aide">Pour voir vos reçus, changer de carte ou annuler, ouvrez la gestion de l’abonnement avec le bouton ci-dessus. Vos données restent à vous.</p>' : ''}`;
+}
 function contenu() {
   const { stripe, textos, meta, lead, quickbooks, virements, gmail } = etat, t = S.reglages.textos || {}, prod = avecProduction(), bientot = [];
   const message = (cle, titre) => `<label class="case"><input type="checkbox" name="${cle}"${t[cle] ? ' checked' : ''}> ${titre}</label><label>Texte envoyé<textarea name="${cle}_texte" rows="3" maxlength="480">${e(t[`${cle}_texte`] || TEXTOS[cle])}</textarea></label>`;
@@ -28,7 +38,8 @@ function contenu() {
     prod && (demandeDepot() || virements?.offert) && interacHtml(virements),
     prod && siOffert(stripe.offert, 'le paiement des factures par carte', () => option('carte', 'Être payé par carte', 'Un bouton « Payer par carte » apparaît sur vos factures.', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', stripe.etat === 'actif' ? '<p class="aide">L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">Le paiement passe par Stripe, une entreprise spécialisée. L’argent va dans votre propre compte. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`, stripe.etat === 'incomplet')),
     ligneHtml(textos, message),
-    prod && siOffert(quickbooks.offert, 'QuickBooks', () => option('quickbooks', 'Envoyer mes factures à QuickBooks', 'Pour ne pas les taper deux fois.', quickbooks.probleme ? 'À vérifier' : e(quickbooks.entreprise || ''), blocReglages(b), Boolean(quickbooks.probleme))),
+    prod && !quickbooks.offert && '<div class="ui-card champs"><h3>QuickBooks</h3><p class="aide">La connexion n’est pas encore ouverte. En attendant, téléchargez vos factures et vos paiements pour votre comptable.</p></div>',
+    prod && quickbooks.offert && (() => option('quickbooks', 'Envoyer mes factures à QuickBooks', 'Pour ne pas les taper deux fois.', quickbooks.probleme ? 'À vérifier' : e(quickbooks.entreprise || ''), blocReglages(b), Boolean(quickbooks.probleme)))(),
     siOffert(meta.offert, 'les demandes de vos publicités Facebook et Instagram', () => option('facebook', 'Recevoir mes clients de Facebook et Instagram', 'Pour ceux qui font de la publicité avec un formulaire.', e(meta.page || ''), meta.page ? `<p class="aide">Chaque formulaire rempli arrive dans vos clients.</p><div class="kx-pipe-avenir">${b('meta', 'Changer de page')}${b('meta-retirer', 'Débrancher')}</div>` : `<p class="aide">Choisissez votre page Facebook : les formulaires remplis arrivent dans vos clients en quelques secondes.</p><div class="kx-pipe-avenir">${b('meta', 'Choisir ma page Facebook', true)}</div>`)),
     option('autre', 'Recevoir des clients d’un autre outil', 'Pour la personne qui s’occupe de votre site web ou de votre publicité.', lead.existe ? 'Activé' : '', `<p class="aide">Donnez-lui cette adresse secrète : elle ajoute un client dans le CRM à partir de Zapier, de Make ou de votre site. ${lead.existe ? 'Une nouvelle adresse remplace l’ancienne, qui cesse de fonctionner.' : 'Si ces noms ne vous disent rien, vous n’en avez pas besoin.'}</p><div class="kx-pipe-avenir">${b('lead', lead.existe ? 'Créer une nouvelle adresse' : 'Créer mon adresse')}</div>`)
   ].filter(Boolean).join('');
@@ -142,7 +153,7 @@ export async function lireServices(zone) {
   try { const r = await appeler({ action: 'branchements' }); if (!r.ok) throw new Error(r.erreur); etat = S.branchements = r; } catch (x) { console.warn(x); if (!etat) { for (const p of zone.querySelectorAll('#branchements > div > .aide, #abonnement-crm .aide')) p.textContent = 'Ces réglages ne peuvent pas être lus en ce moment. Réessayez dans un instant.'; } return; }
   redessiner(zone);
 }
-const redessiner = (zone) => { for (const [id, html] of [['#branchements', contenu], ['#abonnement-crm', () => abonnementHtml(etat.abonnement)]]) { const x = zone.querySelector(`${id} > div`); if (x && (!x.contains(document.activeElement) || document.activeElement.matches('summary'))) x.innerHTML = html(); } };
+const redessiner = (zone) => { for (const [id, html] of [['#branchements', contenu], ['#abonnement-crm', () => abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement)]]) { const x = zone.querySelector(`${id} > div`); if (x && (!x.contains(document.activeElement) || document.activeElement.matches('summary'))) x.innerHTML = html(); } };
 const partir = (u) => (window.ouvrirPaiement || ((x) => location.assign(x)))(u);
 
 export async function finirMeta(code, jeton) {

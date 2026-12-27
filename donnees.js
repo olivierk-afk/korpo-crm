@@ -137,6 +137,8 @@ export async function creerNumerote(table, ligne, depart) {
 }
 // Deux personnes sur le même chantier : on relit et on réapplique, aucune case cochée n'est perdue
 export async function modifierChantier(id, changer) {
+  // Sur le terrain, seuls les chantiers de son équipe, ou ceux où l'on a pointé
+  if (estEquipe() && !aMonEquipe(id)) { throw new Error('Ce chantier n’est pas à votre équipe'); }
   for (let essai = 0; essai < 4; essai += 1) {
     const actuel = chantierDe(id), champs = { ...changer(actuel), maj_le: new Date().toISOString() };
     if (await base.modifierSi('chantiers', id, champs, actuel.maj_le)) { S.chantiers = S.chantiers.map((x) => (x.id === id ? { ...x, ...champs } : x)); return chantierDe(id); }
@@ -181,6 +183,7 @@ export const nomChantier = (c) => (c ? c.nom || c.client?.nom || `Chantier ${c.n
 export const equipesMaison = () => S.equipes.filter((q) => q.actif !== false && !q.sous_traitant);
 export const sousTraitants = () => S.equipes.filter((q) => q.actif !== false && q.sous_traitant);
 export const membresDe = (equipe) => S.employes.filter((x) => x.equipe_id === equipe && x.actif !== false);
+const aMonEquipe = (id) => { const x = moi(); return Boolean(x) && (S.affectations.some((a) => a.chantier_id === id && a.equipe_id === x.equipe_id) || S.heures.some((h) => h.chantier_id === id && (h.employe_id === x.id || x.chef))); };
 export const moi = () => S.employes.find((x) => x.courriel && x.courriel === S.profil?.courriel);
 // Un employé pointe pour lui-même ; un chef d’équipe, pour toute son équipe ; le bureau, pour tout le monde
 export const mesEmployes = () => S.employes.filter((x) => x.actif !== false && (!estEquipe() || x.id === moi()?.id || (moi()?.chef && x.equipe_id && x.equipe_id === moi().equipe_id)));

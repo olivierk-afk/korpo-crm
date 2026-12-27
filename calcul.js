@@ -91,7 +91,8 @@ export function coutHeures(h, taux, maintenant) {
 }
 // Le personnel de bureau ne travaille pas sur les chantiers : son salaire est dans les frais généraux
 export const BUREAU = 'Bureau et ventes';
-export const surChantier = (x) => x.actif !== false && x.metier !== BUREAU;
+export const VENDEUR = 'Représentant aux ventes';
+export const surChantier = (x) => x.actif !== false && x.metier !== BUREAU && x.metier !== VENDEUR;
 export function tauxMoyen(employes, taux, jour = ymd()) {
   const terrain = employes.filter(surChantier), connus = (terrain.length ? terrain : employes.filter((x) => x.actif !== false)).map((x) => tauxDe(taux, x.id, jour)).filter(Boolean).map(tauxCharge);
   return connus.length ? fin8(somme(connus, (x) => x) / connus.length) : 0;
