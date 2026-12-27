@@ -106,7 +106,7 @@ function carte(l) {
 
 // ---------- La page d'un client : tout ce qui s'est passé depuis le début ----------
 const quand = (d) => new Date(d).toLocaleString('fr-CA', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const ONGLETS = [['note', 'Note'], ['appel', 'Appel'], ['rdv', 'Rendez-vous']];
+const ONGLETS = [['note', 'Note', 'crayon'], ['appel', 'Appel', 'telephone'], ['rdv', 'Rendez-vous', 'calendrier']];
 const FILTRES = [['tout', 'Tout'], ['document', 'Soumissions'], ['activite', 'Activités'], ['appel', 'Appels'], ['courriel', 'Courriels'], ['note', 'Notes'], ['changement', 'Changements']];
 const TITRES = { note: 'Note', courriel: 'Courriel', texto: 'Texto', recherche: 'Recherche en ligne sur l’entreprise' };
 const lier = (t) => e(t).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
@@ -515,7 +515,7 @@ function page(l) {
       </aside>
       <div>
         ${blocSuite(l, etat, texte)}
-        <section class="kx-pipe-bloc"><div class="kx-pipe-onglets" role="tablist">${ONGLETS.map(([c, n]) => `<button type="button" role="tab" data-onglet="${c}" aria-selected="${c === onglet}">${n}</button>`).join('')}<div class="kx-rapide"><small class="kx-groupe">Raccourcis</small>${tel ? `<button type="button" data-ecrire="texto">${ico('bulle')} Texto</button>` : ''}${l.ne_pas_appeler ? '' : `<button type="button" data-ecrire="courriel">${ico('courriel')} Courriel</button>`}${l.adresse ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${ico('epingle')} Itinéraire</a>` : ''}${['service', 'perdu'].includes(l.etape) && !ancienClient(l) ? '' : `<button type="button" class="ui-btn ui-btn-primary" data-soumission="nouvelle">${ico('fichier')} Soumission</button>`}</div></div>${saisie(l, tel)}</section>
+        <section class="kx-pipe-bloc"><div class="kx-pipe-onglets" role="tablist">${ONGLETS.map(([c, n, i]) => `<button type="button" role="tab" data-onglet="${c}" aria-selected="${c === onglet}">${ico(i)} ${n}</button>`).join('')}<div class="kx-rapide">${tel ? `<button type="button" data-ecrire="texto">${ico('bulle')} Texto</button>` : ''}${l.ne_pas_appeler ? '' : `<button type="button" data-ecrire="courriel">${ico('courriel')} Courriel</button>`}${l.adresse ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.adresse)}" target="_blank" rel="noopener">${ico('epingle')} Itinéraire</a>` : ''}${['service', 'perdu'].includes(l.etape) && !ancienClient(l) ? '' : `<button type="button" class="ui-btn ui-btn-primary" data-soumission="nouvelle">${ico('fichier')} Soumission</button>`}</div></div>${saisie(l, tel)}</section>
         <h3 class="kx-pipe-titre">Historique</h3>
         <div class="kx-pipe-filtres">${FILTRES.map(([c, n]) => `<button type="button" data-filtre="${c}" aria-pressed="${c === filtre}">${n} (${c === 'tout' ? tout.length : tout.filter((h) => famille(h) === c).length})</button>`).join('')}</div>
         <ol class="kx-pipe-fil">${entrees.map((h) => entree(h, l)).join('') || '<li><div>Rien pour le moment.</div></li>'}</ol>
