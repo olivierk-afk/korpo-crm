@@ -1,6 +1,6 @@
 // Réglages : l'entreprise, ses services, ses objectifs et ses conditions.
 import { AVIS, avisChoisis, nombre, encre, contraste, dateCourte, ymd, VACANCES_CCQ } from './calcul.js';
-import { ico, $, e, dire, essayer, confirmer, peindre, image, imageEnTexte, choix, onglets } from './outils.js';
+import { ico, $, e, dire, essayer, coordonneesBonnes, confirmer, peindre, image, imageEnTexte, choix, onglets } from './outils.js';
 import { S, garderConsignes, garderReglages, avecProduction, demandeDepot } from './donnees.js';
 import { servicesValides } from './pipeline.js';
 import { ouvrirMarque } from './marque.js';
@@ -119,6 +119,8 @@ const envois = {
     await garderReglages({ conditions: d.get('conditions').trim(), relance_auto: d.has('relance_auto'), avis_lien: lien });
   },
   compagnie: async (d) => {
+    const fc = document.querySelector('#p-reglages [data-form=compagnie]').elements;
+    if (!coordonneesBonnes(fc.courriel, fc.telephone)) return false;
     const v = Object.fromEntries([...d].filter(([, x]) => typeof x === 'string').map(([k, x]) => [k, x.trim()]));
     Object.assign(S.compagnie, await outils.base.garderCompagnie(S.compagnie.id, v));
     outils.habiller();
@@ -138,7 +140,7 @@ export function demarrer(fournis) {
     const boite = ev.target.type === 'file' && ev.target.closest('[data-image]'), fichier = ev.target.files?.[0];
     if (!boite || !fichier) return;
     try {
-      const texte = await imageEnTexte(fichier, ...(boite.dataset.image === 'logo' ? [480, 240] : [1200, 800]));
+      const texte = await imageEnTexte(fichier, ...(boite.dataset.image === 'logo' ? [480, 240, true] : [1200, 800]));
       boite.querySelector('input[type=hidden]').value = texte; boite.querySelector('.vue').innerHTML = `<img src="${e(texte)}" alt="">`;
       apercu();
     } catch { dire('Cette image ne peut pas être lue. Choisissez un PNG ou un JPG.', 'error'); }

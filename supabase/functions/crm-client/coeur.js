@@ -2,7 +2,8 @@
 // Et ce que le bureau demande au serveur : envoyer un document. Aucune dépendance : essayé dans tests/essai.html.
 import { nombre, cent, argentCents, taxes, totauxSoumission, totauxFacture, etatFacture, venteLead, encre, avisChoisis } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
-import { soumissionHtml, extraHtml, styleDocument, decidee } from '../../../doc/documents.js';
+import { soumissionHtml, extraHtml, styleDocument, decidee, dateEcrite } from '../../../doc/documents.js';
+import { courrielHtml as gabarit, courrielTexte } from './courriel.js';
 import { courrielPropose } from '../../../doc/messages.js';
 import { envoyerGmail } from './gmail.js';
 import { alerterTelephones } from './telephone.js';
@@ -28,17 +29,23 @@ const DOCS = {
     table: 'soumissions', nom: (d) => `Soumission n° ${d.numero}`, bouton: 'Voir ma soumission', depart: ['brouillon'], ouverts: ['envoyee', 'ouverte', 'lue'], refuse: 'refusee', page: 'soumissions',
     premier: (d) => d.statut === 'brouillon', envoi: (le) => ({ statut: 'envoyee', envoyee_le: le, ouverte_le: null, lue_le: null }),
     motif: (d, auj) => (!ligne(d.client?.nom) ? 'Inscrivez le nom du client.' : totauxSoumission(d, d.lignes || []).net <= 0 ? 'Le total doit être plus grand que zéro.' : d.valide_jusqua && d.valide_jusqua < auj ? 'Cette soumission est échue : changez sa date de validité.' : ''),
+    fiche: async (d) => { const t = totauxSoumission(d), options = (d.lignes || []).filter((l) => l.optionnel).length; return { titre: `Soumission n° ${d.numero}`, etiquette: options ? 'Total sans les options' : 'Total', montant: argentCents(t.total), sous: 'taxes comprises', lignes: [d.valide_jusqua && ['Valide jusqu’au', dateEcrite(d.valide_jusqua)], t.depot > 0 && ['Dépôt à la signature', argentCents(t.depot)], options > 0 && ['Options à choisir', String(options)]].filter(Boolean) }; },
     // Jamais le coûtant ni les heures : seulement ce que le document montre
     contenu: async (d) => ({ numero: d.numero, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ nom: l.nom, description: l.description || '', quantite: Number(l.quantite), prix: Number(l.prix), optionnel: Boolean(l.optionnel) })), rabais: nombre(d.rabais), depot_pct: nombre(d.depot_pct), valide_jusqua: d.valide_jusqua || null, debut_prevu: d.debut_prevu || null, note: d.note || '', conditions: d.conditions || '' })
   },
   extra: {
     table: 'extras', nom: (d) => `Extra : ${d.titre}`, bouton: 'Voir le changement', depart: ['propose'], ouverts: ['propose'], refuse: 'refuse', page: 'chantiers',
     premier: (d) => !d.envoye_le, envoi: (le) => ({ envoye_le: le }), motif: (d) => (nombre(d.montant) > 0 ? '' : 'Le prix doit être plus grand que zéro.'),
+    fiche: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { titre: d.titre, etiquette: 'Prix du changement', montant: argentCents(taxes(cent(Number(d.montant))).total), sous: 'taxes comprises', lignes: [c?.nom && ['Chantier', c.nom]].filter(Boolean) }; },
     contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { titre: d.titre, description: d.description || '', montant: cent(Number(d.montant)), chantier: { numero: c?.numero, nom: c?.nom || '' }, client: { nom: c?.client?.nom || '' } }; }
   },
   facture: {
     table: 'factures', nom: (d) => `Facture n° ${d.numero}`, bouton: 'Voir ma facture', depart: ['brouillon'], ouverts: ['envoyee'], page: 'factures',
     premier: (d) => d.statut === 'brouillon', envoi: (le) => ({ statut: 'envoyee', envoyee_le: le }), motif: (d) => (totauxFacture(d).total > 0 ? '' : 'Le total doit être plus grand que zéro.'),
+    fiche: async (d, db, auj) => {
+      const c = await db.un('chantiers', { id: d.chantier_id }), t = etatFacture(d, await db.tous('paiements', { facture_id: d.id }), auj), payee = t.solde <= 0 && t.paye > 0;
+      return { titre: `Facture n° ${d.numero}`, etiquette: payee ? 'Payée au complet' : t.paye > 0 ? 'Solde à payer' : 'Montant à payer', montant: argentCents(payee ? t.total : t.solde), sous: 'taxes comprises', lignes: [!payee && d.echeance && ['À payer d’ici le', dateEcrite(d.echeance)], c?.nom && ['Chantier', c.nom], !payee && t.paye > 0 && ['Total de la facture', argentCents(t.total)], !payee && t.paye > 0 && ['Déjà payé', argentCents(t.paye)]].filter(Boolean) };
+    },
     contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { numero: d.numero, type: d.type, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ nom: l.nom, montant: Number(l.montant), ...(l.description ? { description: l.description } : {}), ...(l.quantite ? { quantite: Number(l.quantite), prix: Number(l.prix) } : {}) })), retenue_pct: nombre(d.retenue_pct), le: d.le, echeance: d.echeance, note: d.note || '', chantier: c && { nom: c.nom || '', adresse: c.adresse || '' } }; }
   }
 };
@@ -46,14 +53,7 @@ const vitrine = (c) => Object.fromEntries(['nom', 'logo', 'photo', 'adresse', 't
 const coordonneesClient = async (genre, d, db) => (genre === 'extra' ? (await db.un('chantiers', { id: d.chantier_id }))?.client : d.client) || {};
 
 // ---------- Courriels ----------
-const enParagraphes = (t) => e(t).split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${p.replace(/\n/g, '<br>')}</p>`).join('');
-function courrielHtml(c, message, lien, bouton) {
-  const v = vitrine(c), logo = /^https:\/\//.test(v.logo) ? `<img src="${e(v.logo)}" alt="${e(v.nom)}" height="44" style="display:block;height:44px;width:auto">` : e(v.nom);
-  return `<div style="background:#f1f0ea;padding:24px 12px;font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;color:#242426"><div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:20px;overflow:hidden">
-    <div style="background:${v.couleur};color:${encre(v.couleur)};padding:20px 26px;font-weight:700;font-size:18px">${logo}</div><div style="padding:26px">${enParagraphes(message)}
-    ${lien ? `<p style="margin:22px 0"><a href="${e(lien)}" style="display:inline-block;background:${v.accent};color:${encre(v.accent)};text-decoration:none;font-weight:700;padding:13px 24px;border-radius:999px">${e(bouton)}</a></p><p style="margin:0;font-size:13px;color:#716e66">Ce lien vous est personnel : ne le transférez qu’à une personne autorisée à décider avec vous.</p>` : ''}</div>
-    <div style="padding:16px 26px;background:#faf9f5;font-size:13px;color:#716e66">${[v.nom, v.telephone, v.adresse, v.rbq && `RBQ ${v.rbq}`].filter(Boolean).map(e).join(' · ')}</div></div></div>`;
-}
+const courrielHtml = (c, message, lien, bouton, plus) => gabarit(vitrine(c), message, lien, bouton, plus);
 const pageSignee = (titre, c, corps) => { const v = vitrine(c); return `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${e(titre)}</title><style>body{max-width:820px;margin:24px auto;padding:0 16px;background:#f1f0ea}@media print{body{margin:0;background:#fff}}${styleDocument(v.couleur, v.accent, encre(v.couleur), encre(v.accent))}</style>${corps}</html>`; };
 
 
@@ -109,8 +109,8 @@ export async function traiter(corps, deps) {
   const x = { db, deps, membre, site, plusTard, maintenant, le, auj, bien, exiger, limiter, place, modifier, essayer, poster, prevenir: alerter, creerLead, ligne, texte, courrielValide, enTelephone, sha256, hasard, jourIci, courrielHtml };
 
   // Un document au client : du Gmail de la personne s'il est relié, sinon de l'adresse du CRM. Les réponses lui reviennent dans les deux cas.
-  const auClient = async (c, par, to, subject, message, lien, bouton) => {
-    const html = courrielHtml(c, message, lien, bouton), voie = await essayer(() => envoyerGmail(x, c, par, { de: c.nom, to, subject, html, texte: `${message}\n\n${bouton} : ${lien}` }));
+  const auClient = async (c, par, to, subject, message, lien, bouton, fiche = null) => {
+    const html = courrielHtml(c, message, lien, bouton, { fiche, repondre: true }), voie = await essayer(() => envoyerGmail(x, c, par, { de: c.nom, to, subject, html, texte: courrielTexte(message, lien, bouton, fiche) }));
     if (voie === 'gmail') return { voie };
     return (await essayer(() => poster({ de: c.nom, to, repondreA: par, subject, html }))) ? { voie: 'crm', perdu: voie === 'perdu' } : null;
   };
@@ -134,11 +134,12 @@ export async function traiter(corps, deps) {
       exiger(seul || courrielValide(adresse), 'Courriel invalide.');
       exiger(seul || (objet && message), 'Écrivez un objet et un message.');
       await limiter(`envoi:${d.compagnie_id}`, 200, 24, 'Limite de 200 envois par jour atteinte. Réessayez demain.');
+      const fiche = seul || corps.reponse ? null : await g.fiche(d, db, auj);
       // Marqué avant l'envoi, puis remis comme avant si le courriel ne part pas
       const champs = g.envoi(le), avant = Object.fromEntries(Object.keys(champs).map((k) => [k, d[k] ?? null]));
       if (premier) exiger(await db.maj(g.table, d.id, champs, { statut: g.depart }), 'Ce document vient de changer. Rechargez la page.', 409);
       const lien = await nouveauLien(corps.genre, d, adresse, membre);
-      const parti = seul ? {} : await auClient(c, membre, adresse, objet, message, lien, g.bouton);
+      const parti = seul ? {} : await auClient(c, membre, adresse, objet, message, lien, g.bouton, fiche);
       if (!parti) {
         if (premier) await db.maj(g.table, d.id, avant);
         throw new Refus('Le courriel n’a pas pu partir. Rien n’a été envoyé.', 502);
@@ -167,7 +168,7 @@ export async function traiter(corps, deps) {
           const moi = await db.un('membres', { compagnie_id: c.id, courriel: envoi.par });
           const lien = await nouveauLien('soumission', s, envoi.courriel, envoi.par);
           const m = courrielPropose('soumission', 'relance', s, { nom: s.client?.nom, moi: moi?.nom, compagnie: c.nom });
-          if (await auClient(c, envoi.par, envoi.courriel, m.objet, `${m.message}\n\nPour ne plus recevoir de rappels, répondez simplement STOP.`, lien, DOCS.soumission.bouton)) { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
+          if (await auClient(c, envoi.par, envoi.courriel, m.objet, `${m.message}\n\nPour ne plus recevoir de rappels, répondez simplement STOP.`, lien, DOCS.soumission.bouton, await DOCS.soumission.fiche(s, db, auj))) { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
         });
       }
       return bien({ parties, quickbooks: await essayer(() => suivreQuickBooks(x)) });

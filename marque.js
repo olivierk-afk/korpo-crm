@@ -1,6 +1,6 @@
 // L'image de marque de l'entreprise, lue sur son site : elle choisit, puis tout le CRM, ses soumissions et ses factures la portent.
 import { encre, contraste } from './calcul.js';
-import { e, dire, fenetre, enTete } from './outils.js';
+import { e, dire, fenetre, enTete, logoEnTexte } from './outils.js';
 
 const image = (src) => new Promise((ok, non) => { const i = new Image(); i.onload = () => ok(i); i.onerror = non; i.src = src; });
 // Le logo devient une petite image : un fichier SVG n'est jamais gardé tel quel
@@ -8,7 +8,7 @@ async function reduire(src) {
   const i = await image(src), l = i.naturalWidth || 480, h = i.naturalHeight || 240, k = Math.min(/^data:image\/svg/.test(src) ? Infinity : 1, 480 / l, 240 / h), c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(l * k)); c.height = Math.max(1, Math.round(h * k));
   c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
-  return c.toDataURL('image/webp', 0.9);
+  return logoEnTexte(c);
 }
 const fonce = (c) => contraste(c, '#ffffff');
 

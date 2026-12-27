@@ -1,7 +1,7 @@
 // Soumissions : liste, préparation avec le coûtant interne, envoi au client, suivi, vente.
-import { cent, nombre, argent, argentCents, STATUTS, EN_ATTENTE, totauxSoumission, coutantSoumission, coutantPrevu, parSt, HEURES_JOUR, prixPourMarge, margeDe, pourcent, heuresTexte, somme, ymd, plusJours, dateCourte } from './calcul.js';
+import { erreurCourriel, erreurTelephone, cent, nombre, argent, argentCents, STATUTS, EN_ATTENTE, totauxSoumission, coutantSoumission, coutantPrevu, parSt, HEURES_JOUR, prixPourMarge, margeDe, pourcent, heuresTexte, somme, ymd, plusJours, dateCourte } from './calcul.js';
 import { soumissionHtml, lignesVues, decidee } from './doc/documents.js';
-import { $, e, dire, essayer, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide, boutonRetour } from './outils.js';
+import { $, e, dire, essayer, coordonneesBonnes, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide, boutonRetour } from './outils.js';
 import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, avecProduction, estVendeur, estPatron, planifie, leadDe, soumissionDe, equipesMaison, sousTraitants } from './donnees.js';
 import { sousTraitant } from './equipe.js';
 import { aRelancer, blocSuivi, envoyer, lien, questionOuverte, resumeSuivi } from './envois.js';
@@ -232,6 +232,7 @@ const dessinerDocument = () => { $('document').innerHTML = soumissionHtml(s, S.c
 // Sans nombre de jours, la base attend « rien » et refuse 0
 async function enregistrer() {
   if (!String(s.client.nom || '').trim()) { vue = 'editeur'; dessinerFiche(); dire('Inscrivez le nom du client.', 'error'); $('soum-client').open = true; $('nom').focus(); return false; }
+  if (erreurCourriel(s.client.courriel) || erreurTelephone(s.client.telephone)) { vue = 'editeur'; dessinerFiche(); $('soum-client').open = true; coordonneesBonnes($('courriel'), $('telephone')); return false; }
   const b = $('enregistrer');
   if (b.disabled) return !modifie;
   b.disabled = true;

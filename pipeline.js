@@ -2,7 +2,7 @@
 // Valeur par colonne, prochaine activité sur chaque carte, barre d'étapes dans la
 // fiche, « Perdu » avec sa raison. Les données passent toutes par base.js.
 import { argent, argentCents, totauxSoumission, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead, annulerVente as sansVente, ancienClient } from './calcul.js';
-import { $, e, choix, champAdresse, dire as toast, essayer, fenetre, ico, tel as chiffres, boutonRetour } from './outils.js';
+import { $, e, choix, champAdresse, dire as toast, essayer, coordonneesBonnes, fenetre, ico, tel as chiffres, boutonRetour } from './outils.js';
 import { S, relire, fichiers, avecProduction, estVendeur, planifie } from './donnees.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, traces, zoneEnvoi } from './envois.js';
 
@@ -704,6 +704,7 @@ function fiche(id, etapeVoulue) {
     if (bouton.disabled) return; // un double envoi ne crée pas deux fiches
     const d = new FormData(ev.target), texte = (n) => String(d.get(n) || '').trim();
     if (!texte('entreprise')) return toast('Inscrivez le nom du client ou de l’entreprise.', 'error');
+    if (!coordonneesBonnes(ev.target.elements.courriel, ev.target.elements.telephone)) return;
     const champs = {
       entreprise: texte('entreprise'), contact: texte('contact'), telephone: texte('telephone'), courriel: texte('courriel'),
       source: texte('source'), valeur: Math.max(0, Number(texte('valeur')) || 0), mensuel: Math.max(0, Number(texte('mensuel')) || 0), consentement: d.has('consentement'), publicite: texte('publicite')

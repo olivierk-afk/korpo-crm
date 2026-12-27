@@ -203,8 +203,9 @@ export function baseEssai(genre) {
     if (google.panne) throw google.panne;
     if (google.retire || google.perimes.has(acces) || acces !== `ga${google.n}`) throw refusG(401, 'authError');
     const brut = un64(corps.raw), [tete, ...reste] = brut.split('\r\n\r\n'), plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').replace(/=\?UTF-8\?B\?([^?]*)\?=/g, (_, b) => un64(b)), champ = (n) => mot(new RegExp(`^${n}: (.*)$`, 'm').exec(plat)?.[1] || ''), corpsBrut = reste.join('\r\n\r\n'), coupe = /boundary="([^"]+)"/.exec(plat)?.[1];
-    const parts = coupe ? corpsBrut.split(`--${coupe}`).slice(1, -1).map((p) => un64(p.split('\r\n\r\n')[1])) : [un64(corpsBrut)];
-    google.envois.push({ brut, tete, de: champ('From'), a: champ('To'), objet: champ('Subject'), texte: parts[0], html: parts[1] || '' });
+    let images = [];
+    const parts = coupe ? corpsBrut.split(`--${coupe}`).slice(1, -1).map((p) => { const lot = /multipart\/related; boundary="([^"]+)"/.exec(p)?.[1], q = lot ? p.split(`--${lot}`).slice(1, -1) : [p]; images = q.slice(1); return un64(q[0].split('\r\n\r\n')[1]); }) : [un64(corpsBrut)];
+    google.envois.push({ brut, tete, de: champ('From'), a: champ('To'), objet: champ('Subject'), texte: parts[0], html: parts[1] || '', images });
     return { id: `m${google.envois.length}` };
   };
   // Faux Twilio, JustCall et Zapier : refusent les mauvaises clés, retiennent ce qu'on y change

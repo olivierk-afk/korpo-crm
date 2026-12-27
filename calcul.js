@@ -37,6 +37,15 @@ export function totauxSoumission(s, lignes = lignesRetenues(s)) {
   const rabais = Math.min(sous, nombre(s.rabais)), net = cent(sous - rabais), t = taxes(net);
   return { sous, rabais, net, ...t, depot: cent(t.total * Math.min(100, nombre(s.depot_pct)) / 100) };
 }
+// Une coordonnée vide est permise ; inventée ou incomplète, non. Rend le message à afficher, ou ''.
+export const erreurCourriel = (v) => { const t = String(v ?? '').trim(); return !t || (/^[^\s@<>,;"]+@[^\s@<>,;".]+(\.[^\s@<>,;".]+)*\.[a-z]{2,}$/i.test(t) && !t.includes('..')) ? '' : 'Ce courriel n’est pas valide. Exemple : nom@entreprise.ca. Laissez vide si vous ne l’avez pas.'; };
+export function erreurTelephone(v) {
+  const t = String(v ?? '').trim(), numero = t.replace(/\s*[,;]?\s*(?:poste|post|ext\.?|p\.|p|x|#)\s*\d{1,6}$/i, ''), n = numero.replace(/\D/g, '');
+  if (!t) return '';
+  // Au Canada et aux États-Unis : ni l'indicatif ni le numéro ne commencent par 0 ou 1. Ailleurs : un + et le pays.
+  const bon = /^[+\d\s().-]+$/.test(numero) && !/^(\d)\1+$/.test(n) && (/^1?[2-9]\d\d[2-9]\d{6}$/.test(n) || (/^\+[2-9]/.test(numero) && n.length >= 8 && n.length <= 15));
+  return bon ? '' : 'Ce numéro de téléphone n’est pas valide : il faut 10 chiffres. Exemple : 450 555-0100. Laissez vide si vous ne l’avez pas.';
+}
 // Le coûtant interne d'une soumission : jamais montré au client
 // Une ligne est faite par l'entreprise (matériaux et heures) ou par un sous-traitant (son prix)
 export const parSt = (l) => l.qui === 'st';

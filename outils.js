@@ -1,5 +1,5 @@
 // Outils communs à toutes les pages : icônes, messages, fenêtres, formulaires, dates.
-import { ymd, midi, plusJours, heureTexte, ferme, conge } from './calcul.js';
+import { ymd, midi, plusJours, heureTexte, ferme, conge, erreurCourriel, erreurTelephone } from './calcul.js';
 
 export const $ = (id) => document.getElementById(id);
 export const e = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -234,6 +234,12 @@ function champHtml(c) {
 const enRangees = (champs) => champs.filter(Boolean).map((c) => (Array.isArray(c) ? `<div>${c.filter(Boolean).map(champHtml).join('')}</div>` : champHtml(c))).join('');
 
 // envoyer(valeurs) renvoie false pour garder la fenêtre ouverte ; une erreur de la base la garde ouverte aussi
+const refusee = (type, v) => (type === 'email' ? erreurCourriel(v) : type === 'tel' ? erreurTelephone(v) : '');
+// Les autres pages : dit ce qui ne va pas et y ramène ; vrai si tout est bon
+export function coordonneesBonnes(courriel, telephone) {
+  for (const [champ, m] of [[telephone, erreurTelephone(telephone?.value)], [courriel, erreurCourriel(courriel?.value)]]) if (m) { dire(m, 'error'); const pli = champ.closest('details'); if (pli) pli.open = true; champ.focus(); return false; }
+  return true;
+}
 export function formulaire({ titre, aide, champs, bouton = 'Enregistrer', envoyer, retirer, retirerTexte = 'Supprimer', autre, classe = '', pret }) {
   const f = fenetre(`<form class="kx-pipe-fiche" autocomplete="off">${enTete(titre)}${aide ? `<p>${e(aide)}</p>` : ''}${enRangees(champs)}<button type="submit">${e(bouton)}</button>${autre ? `<button type="button" class="autre">${e(autre[0])}</button>` : ''}${retirer ? `<button type="button" class="retirer">${e(retirerTexte)}</button>` : ''}</form>`, classe);
   const form = f.querySelector('form'), submit = f.querySelector('[type=submit]'), plats = champs.flat().filter((c) => c && c.nom);
@@ -251,6 +257,8 @@ export function formulaire({ titre, aide, champs, bouton = 'Enregistrer', envoye
     }
     const manque = plats.find((c) => c.requis && (v[c.nom] === '' || v[c.nom] === null));
     if (manque) { dire(`À remplir : ${manque.titre.replace(/<[^>]*>/g, '')}`, 'error'); return form.elements[manque.nom]?.focus?.(); }
+    const faux = plats.find((c) => refusee(c.type, v[c.nom]));
+    if (faux) { dire(refusee(faux.type, v[faux.nom]), 'error'); return form.elements[faux.nom]?.focus?.(); }
     submit.disabled = true;
     let fermer = false;
     await essayer(async () => { fermer = (await envoyer(v)) !== false; });
@@ -268,12 +276,14 @@ export function formulaire({ titre, aide, champs, bouton = 'Enregistrer', envoye
 // ---------- Photos : ramenées à 1600 px et compressées avant l'envoi ----------
 export { reduirePhoto } from './photo.js';
 
-export async function imageEnTexte(fichier, large, haut) {
+// Un logo reste en PNG s'il est léger : certaines boîtes de courriel n'affichent pas le WebP
+export const logoEnTexte = (c) => { const png = c.toDataURL('image/png'); return png.length <= 200000 ? png : c.toDataURL('image/webp', 0.9); };
+export async function imageEnTexte(fichier, large, haut, logo = false) {
   const source = await createImageBitmap(fichier), k = Math.min(1, large / source.width, haut / source.height), c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(source.width * k)); c.height = Math.max(1, Math.round(source.height * k));
   c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
   source.close();
-  return c.toDataURL('image/webp', 0.78);
+  return logo ? logoEnTexte(c) : c.toDataURL('image/webp', 0.78);
 }
 
 // Les champs moins courants passent sous « Plus de détails » : la fenêtre s'ouvre sur l'essentiel

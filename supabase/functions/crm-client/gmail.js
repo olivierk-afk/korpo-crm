@@ -2,6 +2,7 @@
 // Chaque membre du bureau relie sa propre adresse (table crm_boites, fermée à tous sauf au serveur).
 // https://developers.google.com/workspace/gmail/api/guides/sending
 import { abonne, membreDe, pareil } from './commun.js';
+import { joindreImages } from './courriel.js';
 
 const DROIT = 'https://www.googleapis.com/auth/gmail.send';
 const offert = (x, compagnie_id) => { const essai = x.deps.config?.gmail_essai; return Boolean(x.deps.gmail && x.deps.coffre && (!essai || essai.includes(String(compagnie_id)))); };
@@ -22,7 +23,11 @@ const nomEcrit = (n) => { const propre = String(n || '').replace(/["\\<>]/g, '')
 export function ecrireMessage({ de, adresse, to, subject, texte, html }) {
   const partie = (type, t) => `Content-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${lignes(t)}`, coupe = `crm_${crypto.randomUUID()}`;
   const tete = [`From: ${nomEcrit(de)} <${adresse}>`, `To: ${to}`, `Subject: ${entete(subject)}`, 'MIME-Version: 1.0'].join('\r\n');
-  return html ? `${tete}\r\nContent-Type: multipart/alternative; boundary="${coupe}"\r\n\r\n--${coupe}\r\n${partie('text/plain', texte)}\r\n--${coupe}\r\n${partie('text/html', html)}\r\n--${coupe}--` : `${tete}\r\n${partie('text/plain', texte)}`;
+  if (!html) return `${tete}\r\n${partie('text/plain', texte)}`;
+  // Le logo voyage avec la page, dans la même enveloppe
+  const p = joindreImages(html), lot = `lot_${coupe}`, page = partie('text/html', p.html);
+  const riche = p.images.length ? `Content-Type: multipart/related; boundary="${lot}"\r\n\r\n--${lot}\r\n${page}${p.images.map((i) => `\r\n--${lot}\r\nContent-Type: ${i.type}; name="${i.nom}"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${i.cid}>\r\nContent-Disposition: inline; filename="${i.nom}"\r\n\r\n${i.base64.replace(/.{76}/g, '$&\r\n')}`).join('')}\r\n--${lot}--` : page;
+  return `${tete}\r\nContent-Type: multipart/alternative; boundary="${coupe}"\r\n\r\n--${coupe}\r\n${partie('text/plain', texte)}\r\n--${coupe}\r\n${riche}\r\n--${coupe}--`;
 }
 const pourUrl = (t) => en64(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 

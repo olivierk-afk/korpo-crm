@@ -1,7 +1,7 @@
 // Coque du CRM : connexion, navigation, recherche, alertes. Chaque page a son module.
 import { baseSupabase } from './base.js';
 import { encre, contraste, argent, totauxSoumission, STATUTS } from './calcul.js';
-import { $, e, ico, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
+import { $, e, ico, image, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
 import { S, ouvrirDonnees, relire, toutRelire, estEquipe, estVendeur, planifie, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
 import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, fermerLead, noterVente, annulerVente, noterEnvoi, noterLead, voirClients } from './pipeline.js';
 import * as importer from './importer.js';
@@ -243,8 +243,9 @@ function habiller() {
   document.head.insertAdjacentHTML('beforeend', `<style id="couleurs">${styleDocument(fonce, accent, encre(fonce), encre(accent))}
     :root{--or:${accent};--fonce:${fonce};--sur-or:${encre(accent)};--sur-fonce:${encre(fonce)};--or-nuit:${contraste(accent, fonce) >= 3 ? accent : encre(fonce)};--barre-actif:${contraste(accent, '#242426') >= 3 ? accent : '#fff'}${defaut ? '' : `;--fond-fin:color-mix(in srgb, ${accent} 26%, #f6f4ee)`}}
     ${defaut ? '' : `html:not(.dark){--accent:color-mix(in srgb, ${accent} 65%, #000)}`}</style>`);
-  $('b-nom').innerHTML = marque(c);
-  $('rail-marque').textContent = initiales(c.nom).slice(0, 1);
+  const logo = image(c.logo);
+  $('b-nom').innerHTML = logo ? `${marque(c)}<span>${e(c.nom)}</span>` : marque(c);
+  $('rail-marque').innerHTML = logo ? `<img src="${e(logo)}" alt="">` : e(initiales(c.nom).slice(0, 1));
   $('rail-nom').textContent = c.nom;
   document.title = `${c.nom} · CRM`;
 }

@@ -19,6 +19,7 @@ import webpush from "npm:web-push@3.6.7";
 import { traiter } from "./coeur.js";
 import { coffre } from "./quickbooks.js";
 import { entreprisesEssai } from "./commun.js";
+import { joindreImages } from "./courriel.js";
 import { adressePublique, ipPublique } from "./marque.js";
 
 function serverKey(): string {
@@ -35,10 +36,11 @@ const base64 = (t: string) => btoa(Array.from(new TextEncoder().encode(t), (b) =
 
 async function courriel(m: any): Promise<boolean> {
   const nom = String(m.de || "CRM").replace(/[^\p{L}\p{N} .&'’-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  const page = joindreImages(m.html);
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${Deno.env.get("RESEND_API_KEY")}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from: `"${nom} (via Korpo)" <${ADRESSE}>`, to: [m.to], ...(m.repondreA ? { reply_to: m.repondreA } : {}), subject: m.subject, html: m.html, attachments: (m.attachments || []).map((a: any) => ({ filename: a.filename, content: base64(a.contenu) })) }),
+    body: JSON.stringify({ from: `"${nom} (via Korpo)" <${ADRESSE}>`, to: [m.to], ...(m.repondreA ? { reply_to: m.repondreA } : {}), subject: m.subject, html: page.html, attachments: [...(m.attachments || []).map((a: any) => ({ filename: a.filename, content: base64(a.contenu) })), ...page.images.map((i: any) => ({ filename: i.nom, content: i.base64, content_type: i.type, content_id: i.cid }))] }),
   });
   if (!res.ok) console.error("Resend", res.status, await res.text());
   return res.ok;
