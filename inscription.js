@@ -1,6 +1,8 @@
 // Créer le compte d'une entreprise : une demande, un lien reçu par courriel, puis un mot de passe.
 import { echapper as e } from './doc/texte.js';
 import { $, appel, habiller } from './public.js';
+import { baseSupabase } from './base.js';
+import { noter } from './mesure.js';
 
 const jeton = location.hash.slice(1), arrivee = Date.now();
 const carte = (html) => { $('cl-page').innerHTML = `<section class="cl-carte" tabindex="-1">${html}</section>`; };
@@ -51,16 +53,22 @@ if (jeton) {
     carte(`<h1>${e(r.entreprise)}</h1><p class="cl-doux">${r.invitation ? 'Vous êtes invité à utiliser l’outil de votre entreprise.' : 'Dernière étape.'} Choisissez votre mot de passe. Votre courriel de connexion est ${e(r.courriel)}.</p><form id="cl-form" style="display:grid;gap:16px"><input type="hidden" autocomplete="username" value="${e(r.courriel)}">
       <label>Mot de passe (10 caractères ou plus)<input name="mdp" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label><label>Encore une fois<input name="deux" type="password" autocomplete="new-password" required></label><p class="cl-erreur" role="alert"></p><button class="cl-btn large">Ouvrir mon compte</button></form>`);
     surEnvoi((f, dire) => { if (f.elements.mdp.value !== f.elements.deux.value) { dire('Les deux mots de passe ne sont pas identiques.'); return null; } return { action: 'confirmer', jeton, mdp: f.elements.mdp.value }; },
-      (x) => { history.replaceState(null, '', location.pathname); try { localStorage.setItem('crm_nouvelle', r.entreprise); } catch { /* navigation privée : la première entreprise s'ouvrira */ } fin('Votre compte est prêt.', x.existant ? 'Ce courriel avait déjà un compte : connectez-vous avec votre mot de passe habituel. Celui que vous venez d’inscrire n’est pas utilisé.' : `Connectez-vous avec ${e(x.courriel)}.`, '<a class="cl-btn" href="./">Me connecter</a>'); });
+      async (x, envoye) => { history.replaceState(null, '', location.pathname); try { localStorage.setItem('crm_nouvelle', r.entreprise); } catch { /* navigation privée : la première entreprise s'ouvrira */ }
+        if (!x.existant) {
+          noter('crm-compte', '/crm/inscription');
+          try { await baseSupabase().connecter(x.courriel, envoye.mdp); location.replace('./'); return; } catch { /* la connexion se fait à la main */ }
+        }
+        fin('Votre compte est prêt.', x.existant ? 'Ce courriel avait déjà un compte : connectez-vous avec votre mot de passe habituel. Celui que vous venez d’inscrire n’est pas utilisé.' : `Connectez-vous avec ${e(x.courriel)}.`, '<a class="cl-btn" href="./">Me connecter</a>'); });
   }
 } else if (!etat.ok || !etat.ouvert) fin('Inscriptions fermées', etat.ok ? 'Les inscriptions en ligne ouvriront bientôt.' : e(etat.erreur));
 else {
-  carte(`<h1>Essayez le CRM ${etat.jours} jours, gratuitement</h1><p class="cl-doux">Aucune carte demandée. Votre compte s’ouvre dès que vous confirmez votre courriel.</p><form id="cl-form" style="display:grid;gap:16px">
+  carte(`<h1>Essayez le CRM ${etat.jours} jours, gratuitement</h1><p class="cl-doux">Aucune carte demandée. Votre compte s’ouvre dès que vous confirmez votre courriel.</p><p class="cl-doux">Après l’essai, à partir de 149 $ par mois si vous continuez. Sinon, vos données restent lisibles et exportables.</p><form id="cl-form" style="display:grid;gap:16px">
     <label>Nom de l’entreprise<input name="entreprise" autocomplete="organization" maxlength="120" minlength="2" required></label>
     <label>Votre nom<input name="nom" autocomplete="name" maxlength="120" minlength="2" required></label><div class="cl-deux"><label>Courriel<input name="courriel" type="email" autocomplete="email" maxlength="160" required></label><label>Téléphone (facultatif)<input name="telephone" type="tel" autocomplete="tel" maxlength="30"></label></div>
     <label class="cl-piege" aria-hidden="true">Ne pas remplir<input name="site_web" tabindex="-1" autocomplete="off"></label>
-    <label class="cl-coche"><input type="checkbox" name="consentement" required><span>J’accepte les <a href="${e(etat.conditions)}" target="_blank" rel="noopener" data-conditions>conditions d’utilisation</a>.</span></label><p class="cl-erreur" role="alert"></p><button class="cl-btn large">Recevoir mon lien</button></form>`);
+    <label class="cl-coche"><input type="checkbox" name="consentement" required><span>J’accepte les <a href="${e(etat.conditions)}" target="_blank" rel="noopener" data-conditions>conditions d’utilisation</a>.</span></label><p class="cl-erreur" role="alert"></p><button class="cl-btn large">Recevoir mon lien</button></form><p class="cl-rang"><a class="cl-btn creux" href="./">J’ai déjà un compte : me connecter</a></p>`);
+  noter('visite', '/crm/inscription');
   lireConditions(etat.conditions);
-  surEnvoi((f) => ({ action: 'inscrire', ...Object.fromEntries(new FormData(f)), consentement: f.elements.consentement.checked, duree: Date.now() - arrivee }), (_r, c) => fin('Regardez vos courriels.', `Un lien vient de partir vers ${e(c.courriel)}. Il fonctionne pendant 24 heures. Vérifiez aussi vos courriels indésirables.`));
+  surEnvoi((f) => ({ action: 'inscrire', ...Object.fromEntries(new FormData(f)), consentement: f.elements.consentement.checked, duree: Date.now() - arrivee }), (_r, c) => (noter('crm-demande', '/crm/inscription'), fin('Regardez vos courriels.', `Un lien vient de partir vers ${e(c.courriel)}. Il fonctionne pendant 24 heures. Vérifiez aussi vos courriels indésirables.`)));
 }
 addEventListener('hashchange', () => location.reload());
