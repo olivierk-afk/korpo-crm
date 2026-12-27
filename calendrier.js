@@ -23,7 +23,7 @@ const tousRdv = () => (estTerrain() ? [] : (S.leads || []).filter((l) => l.activ
 const rdvLe = (j) => (caches.has('rdv') ? [] : tousRdv().filter((l) => l.relance_le === j).sort((a, b) => String(a.relance_heure || '').localeCompare(String(b.relance_heure || ''))));
 const nomRdv = (l) => l.entreprise || l.contact || 'Client';
 const qui = (l) => S.membres.find((m) => m.courriel === l.responsable)?.nom || l.responsable || '';
-const detailRdv = (l) => [l.relance_heure ? heureTexte(l.relance_heure) : '', qui(l)].filter(Boolean).join(' · ');
+const detailRdv = (l) => [l.relance_heure ? `${heureTexte(l.relance_heure)}${l.relance_fin > l.relance_heure ? ` à ${heureTexte(l.relance_fin)}` : ''}` : '', qui(l)].filter(Boolean).join(' · ');
 const barreRdv = (l, i) => `<button type="button" class="cal-barre rdv" style="grid-column:${i + 1};--c:#3b6fd4" data-rdv="${e(l.id)}" title="${e(nomRdv(l))}"><b>${e(nomRdv(l))}</b><small>${e(detailRdv(l))}</small></button>`;
 const filtres = () => `<fieldset class="cal-filtres"><legend>Voir</legend>${CHOIX.filter(([k]) => (k !== 'rdv' || !estTerrain()) && (k !== 'autre' || S.affectations.some((a) => !a.chantier_id))).map(([k, nom]) => `<label><input type="checkbox" data-voir="${k}"${caches.has(k) ? '' : ' checked'}><span>${nom}</span></label>`).join('')}</fieldset>`;
 

@@ -154,7 +154,7 @@ async function gagne() {
   verifier(T.chantiers.length === n0 + 2 && c.statut === 'a_planifier', 'fermer la fenêtre garde le chantier dans « À planifier »');
   // Glisser sur la colonne
   await aller('pipeline'); const dt = new w.DataTransfer(); d.querySelector('#tab-pipeline [data-id="4"]').dispatchEvent(new w.DragEvent('dragstart', { bubbles: true, dataTransfer: dt })); await attendre(50); d.querySelector('#tab-pipeline [data-etape=service] .depot').dispatchEvent(new w.DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); await attendre(1000); verifier(T.chantiers.at(-1).lead_id === '4' && ouverte(), 'glisser la carte sur la colonne fait la même chose'); await fermer();
-  await aller('pipeline'); await clic('[data-gagnes]'); verifier(vus('#tab-pipeline .kx-pipe-carte').length > 5 && /Marc Modèle/.test($('pipe-kanban').textContent), 'les leads gagnés restent consultables'); await clic('#pipe-vue'); verifier(vus('#tab-pipeline .kx-pipe-col').length === 5, 'retour au pipeline');
+  await aller('pipeline'); await clic('[data-gagnes]'); verifier(vus('#tab-pipeline .kx-pipe-carte').length > 5 && !/Marc Modèle/.test($('pipe-kanban').textContent), 'les gagnés sans chantier restent consultables ; ceux qui ont un chantier sont sortis'); await clic('#pipe-vue'); verifier(vus('#tab-pipeline .kx-pipe-col').length === 5, 'retour au pipeline');
 }
 
 async function client() {
@@ -699,6 +699,32 @@ async function mainoeuvre() {
   await essai({ heures: '80' }); verifier(/^80 h \/ 3238\.4 \$ \(auto true/.test(lire()), 'changer les heures recalcule le coût', lire());
   await ouvrir(); remplir({ heures: '20' }); fen().querySelector('[name=heures]').dispatchEvent(new w.Event('input', { bubbles: true })); remplir({ main_oeuvre: '900' }); await envoyer(900); verifier(/^20 h \/ 900 /.test(lire()), 'un montant tapé après les heures compte', lire());
 }
+async function gagnes() {
+  partie = 'Gagnés : '; await charger('toiture'); const c = T.chantiers.find((x) => x.statut !== 'annule'), l = T.leads[0], autre = T.leads[1];
+  for (const x of [l, autre]) Object.assign(x, { etape: 'service', etape_depuis: new Date().toISOString() }); c.lead_id = l.id; for (const y of T.chantiers) if (y !== c && y.lead_id === autre.id) y.lead_id = null;
+  await charger2(); await aller('pipeline', 900); await clic('#pipe-kanban [data-gagnes]', d, 500); const z = $('pipe-kanban').textContent;
+  verifier(!z.includes(l.entreprise) && z.includes(autre.entreprise), 'avec un chantier il sort du pipeline ; sans chantier il reste', z.slice(0, 200));
+}
+async function fiche() {
+  partie = 'Fiche client : '; await charger('toiture'); const c = T.chantiers.find((x) => x.statut !== 'annule'), l = T.leads.find((x) => x.etape === 'nouveau'); c.lead_id = l.id; l.responsable = '';
+  T.factures.push({ id: 'ff1', compagnie_id: 'c1', numero: 4242, chantier_id: c.id, type: 'finale', client: {}, lignes: [{ nom: 'Travaux', montant: 100 }], statut: 'envoyee', retenue_pct: 0, date: ymd(), cree_le: new Date().toISOString() });
+  await charger2(); await aller(`pipeline/${l.id}`, 700); if (!d.querySelector('#pipe-page h2')) { await aller('pipeline', 500); await clic(`#pipe-kanban [data-id="${l.id}"] [data-ouvrir]`, d, 800); }
+  const z = $('pipe-page'), titres = [...z.querySelectorAll('aside h3')].map((h) => h.firstChild.textContent.trim()).join();
+  verifier(titres === 'Coordonnées,Soumissions,Factures,Résumé', 'colonne de gauche dans l’ordre', titres); verifier(/N° 4242/.test(z.querySelector('.kx-pipe-factures')?.textContent), 'la facture du client est là');
+  await clic('[data-onglet=appel]', z, 500); const s = z.querySelector('[name=representant]'); verifier(s && s.options.length >= 2, 'on peut choisir le représentant'); const autre = [...s.options].at(-1).value; s.value = autre; await clic('[data-resultat=rdv]', z, 900);
+  verifier(T.leads.find((x) => x.id === l.id).responsable === autre && T.leads.find((x) => x.id === l.id).activite === 'Rencontre', 'le rendez-vous est attribué au représentant choisi', T.leads.find((x) => x.id === l.id).responsable);
+}
+async function rdv() {
+  partie = 'Onglet rendez-vous : '; await charger('toiture'); const [a, b] = T.leads.filter((x) => x.etape === 'nouveau'), le = plusJours(ymd(), 3);
+  Object.assign(b, { activite: 'Rencontre', relance_le: le, relance_heure: '10:00', responsable: 'Camille Vente' }); await charger2(); await aller('pipeline', 600); await clic(`#pipe-kanban [data-id="${a.id}"] [data-ouvrir]`, d, 800);
+  const z = $('pipe-page'); await clic('[data-onglet=rdv]', z, 500); const f = z.querySelector('form[data-prise]'); verifier(f && /Lieu :/.test(f.textContent), 'l’onglet montre la date, l’heure, le représentant et le lieu');
+  const mettre = (n, v) => { f.elements[n].value = v; f.elements[n].dispatchEvent(new w.Event('change', { bubbles: true })); }; mettre('quand', le); mettre('heure', '10:30'); mettre('representant', 'Camille Vente');
+  mettre('quand', le);
+  verifier(/déjà un rendez-vous/.test(f.querySelector('[data-conflit]').textContent), 'on est averti si le représentant est déjà pris', f.querySelector('[data-conflit]').textContent);
+  mettre('heure', '12:00'); mettre('fin', '13:00'); verifier(!f.querySelector('[data-conflit]').textContent, 'l’avertissement disparaît à une autre heure'); f.requestSubmit(); await attendre(900);
+  const x = T.leads.find((y) => y.id === a.id); verifier(x.activite === 'Rencontre' && x.relance_le === le && x.relance_heure === '12:00' && x.relance_fin === '13:00' && x.responsable === 'Camille Vente' && x.etape === 'rendez_vous', 'le rendez-vous est gardé et le client avance', x);
+  verifier(/Prévu le/.test(z.textContent) && /jusqu’à 13 h 00/.test(z.textContent) && /Confirmer par/.test(z.textContent), 'on peut confirmer au client');
+}
 async function haut() {
   partie = 'Haut du CRM : '; await charger('toiture'); etat.compagnie.logo = ''; await charger2(); verifier($('rail-marque').textContent === 'T' && !$('rail-marque').querySelector('img'), 'sans logo : la première lettre'); etat.compagnie.logo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='; await charger2();
   verifier($('rail-marque').querySelector('img') && !$('rail-marque').textContent && $('rail-nom').textContent === 'Toitures Essai' && $('b-nom').querySelector('img') && /Toitures Essai/.test($('b-nom').textContent) && debords(), 'avec logo : le logo et le nom, menu et téléphone', [$('rail-marque').innerHTML.slice(0, 60), $('b-nom').textContent]);
@@ -887,6 +913,6 @@ async function importation() {
   await charger('vide'); etat.reglages.services = [{ cle: 's1', nom: 'Toit plat' }]; etat.reglages.conditions = 'Garantie'; T.equipes.push({ id: 'gq', compagnie_id: 'c1', nom: 'G', couleur: '#2f6fb5', actif: true }); T.taux.push({ id: 'gt', compagnie_id: 'c1', employe_id: 'ge', depuis: '2026-01-01', taux: 30, charges: 0 }); await window.CRM_ESSAI.garderPreferences({ compagnie_id: 'c1', courriel: etat.courriel || 'a@exemple.test', tableau: { faites: ['facturation'] } }); await ouvrirPage(); await clic('[data-vers=importer-clients]', $('p-tableau')); verifier(ouverte() && /Importer mes clients/.test(fen().textContent), 'le guide de départ offre l’import'); const dt = new w.DataTransfer(); dt.items.add(new w.File([classeur], 'c.xlsx')); const champ = fen().querySelector('[type=file]'); champ.files = dt.files; champ.dispatchEvent(new w.Event('change', { bubbles: true })); await attendre(500); verifier(/1 client à ajouter/.test(fen().textContent) && /450 555-0142/.test(fen().textContent), 'un fichier Excel choisi s’affiche', fen().innerText); await envoyer(600); verifier(T.leads.length === 1 && T.leads[0].entreprise === 'Éva Fictive', 'et s’ajoute');
 }
 
-for (const f of (new URLSearchParams(location.search).get('parties') || 'pipeline,production,finir,depot,virements,sansDepot,guide,fin,gagne,metier,client,chantier,comptable,services,abonnement,lignes,gmail,livres,importation,horsLigne,argent,retours,fiches,coordonnees,verification,budget,styles,regles,limite,agendaFiltres,haut,marque,avis,cloche,telephone,taux,vendeur').split(',').map((n) => ({ mainoeuvre, agendaFiltres, limite, regles, styles, budget, verification, pipeline, production, finir, depot, virements, sansDepot, guide, fin, gagne, metier, client, chantier, comptable, services, abonnement, lignes, gmail, livres, importation, horsLigne, argent, retours, fiches, coordonnees, haut, marque, avis, cloche, telephone, taux, vendeur })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
+for (const f of (new URLSearchParams(location.search).get('parties') || 'pipeline,production,finir,depot,virements,sansDepot,guide,fin,gagne,metier,client,chantier,comptable,services,abonnement,lignes,gmail,livres,importation,horsLigne,argent,retours,fiches,coordonnees,verification,budget,styles,regles,limite,agendaFiltres,haut,marque,avis,cloche,telephone,taux,vendeur').split(',').map((n) => ({ rdv, fiche, gagnes, mainoeuvre, agendaFiltres, limite, regles, styles, budget, verification, pipeline, production, finir, depot, virements, sansDepot, guide, fin, gagne, metier, client, chantier, comptable, services, abonnement, lignes, gmail, livres, importation, horsLigne, argent, retours, fiches, coordonnees, haut, marque, avis, cloche, telephone, taux, vendeur })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
 document.getElementById('resume').textContent = (resultats.every((r) => r[0] === '✓') ? `✓ Tout passe (${resultats.length})\n` : `✗ ${resultats.filter((r) => r[0] === '✗').length} échec(s) sur ${resultats.length}\n`) + resultats.join('\n'); window.fini = true;
 </script></body></html>

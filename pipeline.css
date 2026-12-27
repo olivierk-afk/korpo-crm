@@ -134,7 +134,7 @@ html body:not(:has(:is(#tab-overview, #tab-mes-ventes, #tab-admin-ventes):not(.h
 @media (max-width: 1023px) { html body.kx-clavier #chat-modal-backdrop > .chat-shell { height: 100% !important; padding-bottom: 0 !important; } html body.kx-clavier #mobile-bottom-nav { display: none !important; } }
 /* Page du client : la colonne de gauche garde le dossier, le centre sert à agir */
 @media (min-width: 1024px) { html body .kx-pipe-deux { grid-template-columns: 19rem minmax(0, 1fr); } }
-@media (max-width: 1023px) { html body .kx-pipe-deux { display: flex; flex-direction: column; align-items: stretch; } html body .kx-pipe-deux > :is(aside, div) { display: contents; } html body .kx-pipe-deux > * > * { order: 7; } html body .kx-pipe-deux .kx-pipe-conseil { order: 1; } html body .kx-pipe-deux aside > :nth-child(2) { order: 2; } html body .kx-pipe-deux div > section:not(.kx-pipe-conseil) { order: 3; } html body .kx-pipe-deux .kx-pipe-entente { order: 4; } html body .kx-pipe-deux aside > :first-child { order: 5; } html body .kx-pipe-deux .kx-pipe-recherche { order: 6; } }
+@media (max-width: 1023px) { html body .kx-pipe-deux { display: flex; flex-direction: column; align-items: stretch; } html body .kx-pipe-deux > :is(aside, div) { display: contents; } html body .kx-pipe-deux > * > * { order: 7; } html body .kx-pipe-deux .kx-pipe-conseil { order: 1; }  html body .kx-pipe-deux div > section:not(.kx-pipe-conseil) { order: 3; } html body .kx-pipe-deux div > .kx-rapide { order: 3; margin: 0; } html body .kx-pipe-deux .kx-pipe-entente { order: 4; } html body .kx-pipe-deux aside > * { order: 5; } html body .kx-pipe-deux .kx-pipe-recherche { order: 6; } }
 html body .kx-pipe-conseil { border-color: var(--border); gap: .5rem; }
 html body .kx-pipe-conseil .idee { display: grid; gap: .5rem; padding-top: .6rem; border-top: 1px solid var(--border); }
 html body .kx-pipe-conseil summary { font-size: .78rem; font-weight: 700; cursor: pointer; }
@@ -193,7 +193,7 @@ html body .kx-pipe-services h4 { font-size: .72rem; color: var(--text-secondary)
 html body .kx-pipe-services ul { display: grid; gap: .35rem; }
 html body .kx-pipe-services li { display: grid; padding: .45rem .7rem; border-radius: .7rem; background: color-mix(in srgb, var(--or) calc(.25 * 100%), transparent); font-size: .8rem; }
 html body .kx-pipe-services li small, html body .kx-pipe-services p { font-size: .72rem; color: var(--text-secondary); margin: 0; }
-html body .kx-pipe-services .choix { display: flex; flex-wrap: wrap; gap: .3rem; }
+html body .kx-pipe-services .choix { display: grid; grid-template-columns: minmax(0, 1fr); gap: .15rem; }
 html body .kx-pipe-services .choix button { min-height: 2.1rem; padding: .3rem .8rem; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-card); color: inherit; font-size: .75rem; font-weight: 700; cursor: pointer; }
 html body .kx-pipe-services .choix button[aria-pressed="true"] { background: var(--or); border-color: var(--or); color: var(--sur-or); }
 html body .kx-pipe-carte .offre { display: flex; flex-wrap: wrap; gap: .25rem; }
@@ -202,7 +202,7 @@ html body .kx-pipe-montants { display: grid; grid-template-columns: 1fr 1fr; gap
 html body .kx-pipe-montants > div { display: grid; min-width: 0; }
 html body .kx-pipe-montants small { font-size: .7rem; font-weight: 700; color: var(--text-secondary); }
 html body .kx-pipe-montants .kx-pipe-montant { font-size: 1.3rem; }
-html body .kx-pipe-services .ligne { display: flex; align-items: center; gap: .3rem; }
+html body .kx-pipe-services .ligne { display: flex; align-items: center; gap: .35rem; min-height: 2.6rem; max-width: 26rem; }
 html body .kx-pipe-services .ligne span { flex: 1; min-width: 0; font-size: .78rem; font-weight: 700; }
 html body .kx-pipe-services .ligne button { min-height: 1.9rem; padding: .2rem .6rem; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-card); color: inherit; font-size: .68rem; font-weight: 700; cursor: pointer; }
 html body .kx-pipe-services .ligne button[data-etat="interesse"][aria-pressed="true"] { border-color: var(--or); background: color-mix(in srgb, var(--or) calc(.3 * 100%), transparent); }
@@ -227,3 +227,8 @@ html body .kx-pipe-carte .offre i.vendu { background: #2f9e6b; border-color: #2f
 html body .kx-pipe-col.gagnes .depot { margin: .4rem 0; padding: 1rem .8rem; border: 2px dashed var(--border); border-radius: .8rem; font-size: .78rem; color: var(--text-secondary); text-align: center; }
 html body .glisse .kx-pipe-col.gagnes .depot, html body .kx-pipe-col.gagnes .depot:hover { border-color: var(--or); }
 html body .kx-pipe-col.gagnes > button { min-height: 2.6rem; font-size: .8rem; }
+
+html body .kx-pipe-deux .kx-rapide { margin: 0; }
+
+html body .kx-pipe-rdv { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .7rem .9rem; border-radius: .8rem; background: var(--bg-muted); font-size: .85rem; }
+html body .kx-pipe-rdv svg { width: 1.1rem; height: 1.1rem; }
