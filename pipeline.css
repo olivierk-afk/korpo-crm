@@ -249,14 +249,22 @@ html body .kx-boite-corps { display: grid; gap: .8rem; min-width: 0; }
 html body .kx-boite-corps .filtres { margin: 0; }
 html body .kx-mail-liste { padding: .4rem; }
 html body .kx-mail-liste > p { padding: 1rem; color: var(--text-muted); }
-html body .kx-mail-liste button { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; gap: .8rem; width: 100%; text-align: left; padding: .75rem .9rem; border-radius: 1rem; font-size: .84rem; align-items: baseline; }
-html body .kx-mail-liste button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-html body .kx-mail-liste button b, html body .kx-mail-liste button strong { font-weight: 500; }
-html body .kx-mail-liste button em { font-style: normal; color: var(--text-muted); }
-html body .kx-mail-liste button small { color: var(--text-muted); }
-html body .kx-mail-liste button.neuve b, html body .kx-mail-liste button.neuve strong { font-weight: 800; }
-html body .kx-mail-liste button.neuve { box-shadow: inset 3px 0 0 var(--or); }
-html body .kx-mail-liste button:hover { background: var(--bg-muted); }
+html body .kx-mail-cherche { width: 100%; }
+html body .kx-rang { display: flex; align-items: center; gap: .2rem; border-radius: 1rem; }
+html body .kx-rang:hover { background: var(--bg-muted); }
+html body .kx-rang > button { flex: 1; min-width: 0; display: grid; grid-template-columns: 2.2rem 10rem minmax(0, 1fr) auto; gap: .7rem; align-items: center; text-align: left; padding: .65rem .7rem; font-size: .84rem; }
+html body .kx-rang > button > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body .kx-rang i { display: grid; place-items: center; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--bg-muted); font-style: normal; font-size: .75rem; font-weight: 600; }
+html body .kx-rang b, html body .kx-rang strong { font-weight: 400; }
+html body .kx-rang em { font-style: normal; color: var(--text-muted); }
+html body .kx-rang span, html body .kx-rang small { color: var(--text-muted); }
+html body .kx-rang small { text-align: right; }
+html body .kx-rang.neuve b, html body .kx-rang.neuve strong, html body .kx-rang.neuve small { font-weight: 800; color: inherit; }
+html body .kx-rang.neuve { box-shadow: inset 3px 0 0 var(--or); }
+html body .kx-vite { display: flex; padding-right: .4rem; }
+html body .kx-vite button { width: 2.2rem; height: 2.2rem; border-radius: 50%; opacity: .55; }
+html body .kx-vite button:hover, html body .kx-vite button:focus-visible { opacity: 1; background: var(--bg-muted); }
+html body form.kx-composeur.kx-reponse-courte > label { display: none; }
 html body .kx-outils-mail { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 html body .kx-outils-mail span { margin-left: auto; font-size: .8rem; color: var(--text-muted); }
 html body .kx-outils-mail button:disabled { opacity: .35; }
@@ -302,8 +310,11 @@ html body .kx-mail-fil .kx-pieces { padding: 0 .9rem .8rem; }
 html body .kx-composeur footer { display: flex; justify-content: flex-end; }
 @media (max-width: 1100px) { html body .kx-fil-deux { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) {
-  html body .kx-mail-liste button { grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .6rem; }
-  html body .kx-mail-liste button span { grid-column: 1 / -1; grid-row: 2; }
+  html body .kx-rang > button { grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .15rem .6rem; }
+  html body .kx-rang i { grid-row: span 2; }
+  html body .kx-rang > button span { grid-column: 2 / -1; grid-row: 2; }
+  html body .kx-vite { flex-direction: column; padding-right: .1rem; }
+  html body .kx-vite button { height: 1.6rem; width: 1.8rem; }
 }
 /* Noter à gauche, raccourcis à droite d’un trait */
 /* Rentabilité : trois chiffres, puis le détail sur demande */
@@ -311,3 +322,4 @@ html body .kx-kpis.trois { grid-template-columns: repeat(auto-fit, minmax(13rem,
 html body .kx-detail > summary { display: inline-flex; margin-bottom: 1rem; cursor: pointer; list-style: none; }
 html body .kx-detail > summary::-webkit-details-marker { display: none; }
 html body .kx-detail[open] > :not(summary) { margin-bottom: 1rem; }
+html body .kx-vite svg { width: 1.05rem; height: 1.05rem; margin: auto; }

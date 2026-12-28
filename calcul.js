@@ -137,11 +137,11 @@ export function rentabilite({ chantier, budget, extras = [], depenses = [], heur
   const prevu = zero(), reel = zero(), projete = zero();
   for (const [c] of CATEGORIES) prevu[c] = cent(nombre(b[c]) + somme(acceptes, c));
   const heuresPrevues = nombre(b.heures) + somme(acceptes, 'heures');
-  let heuresReelles = 0, sansTaux = 0;
+  let heuresReelles = 0, sansTaux = 0, prime = 0; // prime : ce que le temps et demi et le temps double ajoutent au taux régulier
   for (const h of heures) {
     const n = heuresDe(h, maintenant), c = coutHeures(h, taux, maintenant);
     heuresReelles += n;
-    if (c === null) sansTaux += n; else reel.main_oeuvre += c;
+    if (c === null) sansTaux += n; else { reel.main_oeuvre += c; prime += c - c / (Number(h.majoration) || 1); }
   }
   // Des heures sans taux ne sont jamais gratuites : on les estime au taux du chantier, du budget, puis du personnel
   const connues = heuresReelles - sansTaux, repli = connues > 0 ? reel.main_oeuvre / connues : nombre(b.heures) && nombre(b.main_oeuvre) ? b.main_oeuvre / b.heures : tauxPersonnel(taux);
@@ -155,7 +155,7 @@ export function rentabilite({ chantier, budget, extras = [], depenses = [], heur
   for (const [c] of CATEGORIES) {
     reel[c] = cent(reel[c]);
     // Terminé, mais rien d'inscrit alors qu'un coût était prévu : on garde le prévu, sinon le profit serait gonflé d'autant
-    projete[c] = fini ? reel[c] || prevu[c] : c === 'main_oeuvre' && suit ? cent(reel[c] / (avance / 100)) : Math.max(prevu[c], reel[c]);
+    projete[c] = fini ? reel[c] || prevu[c] : c === 'main_oeuvre' && suit ? cent(reel[c] / (avance / 100)) : Math.max(c === 'main_oeuvre' ? cent(prevu[c] + prime) : prevu[c], reel[c]);
   }
   const commission = cent(revenu * nombre(b.commission) / 100);
   const total = (x) => cent(somme(CATEGORIES, ([c]) => x[c]) + commission);

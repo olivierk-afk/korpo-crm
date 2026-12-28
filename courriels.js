@@ -5,7 +5,7 @@ import { $, e, ico, initiales, essayer, confirmer, dire, onglets, fenetre } from
 import { S, relire, garderReglages, estVendeur } from './donnees.js';
 
 export const tables = ['courriels', 'leads'];
-const DOSSIERS = [['recus', 'Réception'], ['envoyes', 'Envoyés'], ['archives', 'Archivés']];
+const DOSSIERS = [['recus', 'Réception'], ['tous', 'Tous'], ['envoyes', 'Envoyés'], ['archives', 'Archivés']];
 let outils = null, dossier = 'recus', ouverte = null, cherche = '', redige = null;
 const deplies = new Set();
 export const demarrer = (o) => { outils = o; };
@@ -31,11 +31,12 @@ function conversations() {
   }
   return [...c].sort((a, b) => String(b[1].at(-1).cree_le).localeCompare(String(a[1].at(-1).cree_le)));
 }
-const rangee = ([, ms], d) => (d === 'archives' ? ms.every((m) => m.archive) : !ms.every((m) => m.archive) && ms.some((m) => !m.archive && m.sens === (d === 'recus' ? 'recu' : 'envoye')));
+const rangee = ([, ms], d) => (d === 'archives' ? ms.every((m) => m.archive) : !ms.every((m) => m.archive) && (d === 'tous' || ms.some((m) => !m.archive && m.sens === (d === 'recus' ? 'recu' : 'envoye'))));
 const quiDe = ([cle, ms]) => nomDe(client(ms.at(-1).lead_id)) || cle;
 const visibles = () => {
   const q = cherche.trim().toLowerCase();
-  return conversations().filter((c) => rangee(c, dossier) && (!q || `${quiDe(c)} ${c[1].map((m) => `${m.de} ${m.a} ${m.objet} ${m.texte}`).join(' ')}`.toLowerCase().includes(q)));
+  // Une recherche fouille tous les dossiers, comme dans Gmail
+  return conversations().filter((c) => (q || rangee(c, dossier)) && (!q || `${quiDe(c)} ${c[1].map((m) => `${m.de} ${m.a} ${m.objet} ${m.texte}`).join(' ')}`.toLowerCase().includes(q)));
 };
 
 export function rendre() { return essayer(async () => { await relire(...tables); dessiner(); }, 'Vos courriels ne s’affichent pas. Vérifiez votre connexion et réessayez.'); }
@@ -85,12 +86,15 @@ function mesModeles() {
 
 function liste() {
   const l = visibles();
-  return `<div class="filtres">${onglets(DOSSIERS.map(([c, n]) => [c, c === 'recus' && nonLus() ? `${n} (${nonLus()})` : n]), dossier, 'data-dossier')}<input type="search" class="ui-input" data-cherche placeholder="Chercher un courriel" aria-label="Chercher un courriel" value="${e(cherche)}"></div>
+  return `<input type="search" class="ui-input kx-mail-cherche" data-cherche placeholder="Chercher dans tous les courriels" aria-label="Chercher un courriel" value="${e(cherche)}">
+    <div class="filtres">${onglets(DOSSIERS.map(([c, n]) => [c, c === 'recus' && nonLus() ? `${n} (${nonLus()})` : n]), dossier, 'data-dossier')}</div>
     <div class="ui-card kx-mail-liste">${rangees(l)}</div>`;
 }
+const vite = (quoi, k, nom, signe) => `<button type="button" data-vite="${quoi}" data-cle="${e(k)}" title="${nom}" aria-label="${nom}">${signe}</button>`;
 const rangees = (l) => l.map((c) => {
-  const [k, ms] = c, d = ms.at(-1), neufs = ms.filter((m) => m.sens === 'recu' && !m.lu).length;
-  return `<button type="button" data-conv="${e(k)}" class="${neufs ? 'neuve' : ''}"><b>${e(quiDe(c))}${ms.length > 1 ? ` <em>${ms.length}</em>` : ''}</b><span><strong>${e(d.objet)}</strong> — ${e(d.texte.slice(0, 120))}</span><small>${moment(d)}</small></button>`;
+  const [k, ms] = c, d = ms.at(-1), neufs = ms.filter((m) => m.sens === 'recu' && !m.lu).length, range = ms.every((m) => m.archive);
+  return `<div class="kx-rang ${neufs ? 'neuve' : ''}"><button type="button" data-conv="${e(k)}"><i>${e(initiales(quiDe(c)))}</i><b>${e(quiDe(c))}${ms.length > 1 ? ` <em>${ms.length}</em>` : ''}</b><span><strong>${e(d.objet)}</strong> — ${e(d.texte.slice(0, 120))}</span><small>${moment(d)}</small></button>
+    <div class="kx-vite">${vite(range ? 'sortir' : 'archiver', k, range ? 'Sortir des archives' : 'Archiver', ico(range ? 'boite' : 'archive'))}${vite('supprimer', k, 'Supprimer', ico('poubelle'))}${ms.some((m) => m.sens === 'recu' && !neufs) ? vite('non_lu', k, 'Marquer non lu', ico('courriel')) : ''}</div></div>`;
 }).join('') || `<p class="aide">${cherche ? 'Aucun courriel ne correspond.' : dossier === 'recus' ? 'Aucune réponse de client pour l’instant.' : 'Rien ici pour l’instant.'}</p>`;
 
 function conversation([cle, ms]) {
@@ -116,7 +120,7 @@ function message(m, l, ouvert) {
 
 function composeur() {
   const r = redige, p = r.prep;
-  return `<form class="ui-card kx-composeur" novalidate><header><h2 class="ui-title">${r.titre}</h2><button type="button" data-annuler aria-label="Fermer">✕</button></header>
+  return `<form class="ui-card kx-composeur${r.rapide ? ' kx-reponse-courte' : ''}" novalidate><header><h2 class="ui-title">${r.rapide ? `Répondre à ${e(r.a)}` : r.titre}</h2><button type="button" data-annuler aria-label="Fermer">✕</button></header>
     <label><span>De</span><output>${e(p.de || 'Gmail non relié')}</output></label>
     <label><span>À</span><input class="ui-input" name="a" list="kx-clients" autocomplete="off" placeholder="Nom ou adresse courriel" value="${e(r.a)}"></label>
     <label><span>Cc</span><input class="ui-input" name="cc" autocomplete="off" value="${e(r.cc)}"></label>
@@ -170,8 +174,20 @@ async function ouvrir(cle) {
   const neufs = (conversations().find(([k]) => k === cle)?.[1] || []).filter((m) => m.sens === 'recu' && !m.lu);
   for (const m of neufs) m.lu = true;
   dessiner(); outils.menus();
-  if (neufs.length) await outils.base.appelClient({ action: 'courriels_lus', compagnie: S.compagnie.id, ids: neufs.map((m) => m.id) });
+  const lus = neufs.length && outils.base.appelClient({ action: 'courriels_lus', compagnie: S.compagnie.id, ids: neufs.map((m) => m.id) });
+  await repondreRapide(cle);
+  await lus;
 }
+// La réponse est déjà ouverte au bas de la conversation, sans prendre le curseur
+async function repondreRapide(cle) {
+  const dernier = conversations().find(([k]) => k === cle)?.[1].at(-1);
+  if (dernier?.sens !== 'recu') return;
+  const prep = await outils.preparerCourriel(dernier.lead_id || null);
+  if (!prep.direct || ouverte !== cle || redige) return;
+  redige = { titre: 'Répondre', lead: dernier.lead_id, a: dernier.de, cc: '', objet: sujet(dernier, 'Re :'), texte: '', html: '', fichiers: [], lien: false, modele: '', prep, rapide: true };
+  dessiner();
+}
+const sujet = (m, prefixe) => (m.objet.startsWith(prefixe) ? m.objet : `${prefixe} ${m.objet}`).slice(0, 200);
 
 async function clic(ev) {
   const b = ev.target.closest('button');
@@ -181,6 +197,7 @@ async function clic(ev) {
   if ('nouveau' in d) { ouverte = null; return ecrire('Nouveau courriel', { neuf: true }); }
   if (d.dossier) { dossier = d.dossier; ouverte = null; redige = null; return dessiner(); }
   if (d.conv) return ouvrir(d.conv);
+  if (d.vite) return ranger(d.vite, conversations().find(([k]) => k === d.cle)?.[1] || []);
   if ('retour' in d) { ouverte = null; redige = null; return dessiner(); }
   if ('annuler' in d) { redige = null; return dessiner(); }
   if (d.fiche) return outils.ouvrirClient(d.fiche);
@@ -201,7 +218,7 @@ async function clic(ev) {
     return;
   }
   if (d.ranger) return ranger(d.ranger, ms);
-  const objet = (prefixe) => (dernier.objet.startsWith(prefixe) ? dernier.objet : `${prefixe} ${dernier.objet}`).slice(0, 200);
+  const objet = (prefixe) => sujet(dernier, prefixe);
   if ('repondre' in d) return ecrire('Répondre', { lead: dernier.lead_id, a: dernier.sens === 'recu' ? dernier.de : dernier.a, objet: objet('Re :') });
   if ('transferer' in d) return ecrire('Transférer', { lead: dernier.lead_id, objet: objet('Tr :'), texte: `\n\n---------- Message transféré ----------\nDe : ${dernier.de}\nÀ : ${dernier.a}\nObjet : ${dernier.objet}\n\n${dernier.texte}`.slice(0, 3000) });
 }
