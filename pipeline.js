@@ -133,7 +133,7 @@ const tracesSoumission = (l) => soumissionsDe(l).flatMap((x) => [{ le: x.cree_le
 function blocSoumissions(l) {
   const toutes = soumissionsDe(l);
   return `<section class="kx-pipe-bloc kx-pipe-entente"><h3>Soumissions</h3>
-    ${toutes.map((x) => `<div ${zoneEnvoi('soumission', x.id)}><button type="button" class="doc-lien" data-soumission="${e(x.id)}"><b>N° ${e(x.numero)} · ${argentCents(totauxSoumission(x).total)}</b><small>${[STATUTS[x.statut] || e(x.statut), e(resumeSuivi('soumission', x))].filter(Boolean).join(' · ')}</small></button>${boiteQuestion(questionOuverte('soumission', x.id))}</div>`).join('') || '<p>Aucune soumission pour ce client.</p>'}
+    ${toutes.map((x) => `<div ${zoneEnvoi('soumission', x.id)}><button type="button" class="doc-lien" data-soumission="${e(x.id)}"><b>N° ${e(x.numero)} · ${argentCents(totauxSoumission(x).total)}</b><small>${[STATUTS[x.statut] || e(x.statut), e(resumeSuivi('soumission', x))].filter(Boolean).join(' · ')}</small></button>${boiteQuestion(questionOuverte('soumission', x.id))}${x.statut === 'brouillon' ? '' : '<button type="button" class="ui-btn ui-btn-ghost" data-envoi="lien">Voir le document du client</button>'}</div>`).join('') || '<p>Aucune soumission pour ce client.</p>'}
     <div class="kx-pipe-avenir"><button type="button" data-soumission="nouvelle">+ Préparer une soumission</button></div></section>`;
 }
 

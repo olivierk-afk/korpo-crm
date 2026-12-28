@@ -32,6 +32,7 @@ export function blocSuivi(genre, d) {
   const liste = evenements(genre, d), q = questionOuverte(genre, d.id);
   return liste.length ? `<section class="ui-card champs" ${zoneEnvoi(genre, d.id)}><h2 class="ui-title">Suivi</h2>
     ${boiteQuestion(q)}
+    ${d.statut === 'brouillon' ? '' : '<button type="button" class="ui-btn ui-btn-outline" data-envoi="lien">Voir le document du client</button>'}
     <ul class="suivi">${[...liste].reverse().map((x) => { const [icone, mot] = FAITS[x.type] || ['cloche', x.type]; return `<li>${ico(icone)}<div><b>${mot}</b>${x.texte ? `<p>${e(x.texte)}</p>` : ''}<small>${x.par ? `${e(x.par)} · ` : ''}${ilYA(x.le)}</small></div></li>`; }).join('')}</ul></section>` : '';
 }
 

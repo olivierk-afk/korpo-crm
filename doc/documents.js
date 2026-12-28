@@ -1,7 +1,7 @@
 // Les documents remis au client : soumission, extra, facture. Du texte pur, sans page ni base :
 // le CRM, la page du client et le serveur (copie signée) produisent exactement le même document.
 import { echapper as e, enHtml, STYLE_DOC } from './texte.js';
-import { cent, nombre, argentCents, taxes, totauxSoumission, midi, TYPES_FACTURE } from '../calcul.js';
+import { cent, nombre, argentCents, taxes, totauxSoumission, midi, TYPES_FACTURE, contraste } from '../calcul.js';
 
 export const image = (u) => (/^(https:\/\/|blob:|data:image\/(png|jpeg|webp);base64,)/.test(u || '') ? u : '');
 export const marque = (c) => (image(c.logo) ? `<img src="${e(c.logo)}" alt="${e(c.nom)}">` : `<b>${e(c.nom)}</b>`);
@@ -89,7 +89,16 @@ export function factureHtml(f, t, c, { reglages: r = {}, chantier = null } = {})
 
 // Le style de l'entente, aux couleurs de l'entreprise
 export function styleDocument(fonce, accent, surFonce, surAccent) {
-  const peindre = (t) => t.replace(/#ffd65a|#ffe07a|#f7c733/gi, accent).replace(/#242426|#343437/gi, fonce);
+  // Chaque règle garde un texte lisible sur son fond, et les teintes jaunes suivent la couleur d’accent
+  const defaut = accent.toLowerCase() === '#ffd65a', encreDoc = contraste(fonce, '#ffffff') >= 4.5 ? fonce : '#242427', teinte = (p) => `color-mix(in srgb, ${accent} ${p}%, #fff)`;
+  // « #242427 » : l'encre foncée ne doit pas être repeinte ensuite avec la couleur principale
+  const garde = (x) => x.replace(/#242426/i, '#242427');
+  const regle = (corps) => {
+    const fonds = corps.match(/background[^;}]*/g)?.join(' ') || '', sombre = /#242426|#343437/i.test(fonds), jaune = /#ffd65a|#ffe07a|#f7c733/i.test(fonds) && !sombre;
+    return corps.replace(/(^|;)(\s*color\s*:\s*)(#242426|#343437|#fff\b|#ffd65a)/gi, (m, a, b, c) => a + b + (jaune ? garde(surAccent) : sombre ? (/#ffd65a/i.test(c) && contraste(accent, fonce) >= 3 ? accent : garde(surFonce)) : /#242426|#343437/i.test(c) ? encreDoc : /#ffd65a/i.test(c) ? accent : c));
+  };
+  const teinter = (t) => (defaut ? t : t.replace(/(transparent 64%,)#ffd65a/g, `$1${contraste(accent, encreDoc) >= 3 ? accent : fonce}`).replace(/#fff1bd/gi, teinte(18)).replace(/#fffdf4/gi, teinte(4)).replace(/#fdf6de/gi, teinte(10)).replace(/#fdf1c6/gi, teinte(16)).replace(/rgba\(255,214,90,\.22\)/g, `color-mix(in srgb, ${accent} 22%, transparent)`));
+  const peindre = (t) => teinter(t.replace(/\{([^{}]*)\}/g, (m, corps) => `{${regle(corps)}}`)).replace(/#ffd65a|#ffe07a|#f7c733/gi, accent).replace(/#242426|#343437/gi, fonce);
   return `${peindre(STYLE_DOC)}.doc .d-prix{grid-template-columns:1fr}.doc .d-prix>div{text-align:left;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px}.doc .d-prix>div>*{grid-column:1}.doc .d-prix b{min-height:0}.doc .d-prix p{margin:0;font-size:.82rem;white-space:pre-line}.doc .d-prix span{grid-column:2;grid-row:1;justify-self:end;align-self:start;margin:0;color:${surFonce}}.doc .d-prix small{color:#66635a}.doc .d-option small{white-space:pre-line}.doc .d-option em{color:${surFonce}}
 .doc .d-soleil{background:${fonce};color:${surFonce}}.doc .d-soleil .d-grand em{background:none;color:${accent}}.doc .d-soleil .d-pastille{background:${accent};color:${surAccent}}.doc .d-soleil .d-trait{background:${accent}}.doc .d-marque img{width:auto;max-width:190px;height:auto;max-height:84px;object-fit:contain}.doc .d-marque b{font-size:1.2rem}
 .doc .d-regles{display:grid;gap:16px 28px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.doc .d-regles h3{font-size:.9rem;margin:0 0 .15em}.doc .d-regles p{margin:0;font-size:.88rem;white-space:pre-line}.doc .d-totaux span:last-child{white-space:nowrap}.doc .d-moins{color:#66635a}.doc .d-conditions{margin-top:22px;padding-top:16px;border-top:1px solid #e4dec9;font-size:.8rem}.doc .d-conditions>:first-child{margin-top:0}
