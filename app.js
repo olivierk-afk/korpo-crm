@@ -1,6 +1,6 @@
 // Coque du CRM : connexion, navigation, recherche, alertes. Chaque page a son module.
 import { baseSupabase } from './base.js';
-import { encre, contraste, argent, totauxSoumission, STATUTS } from './calcul.js';
+import { encre, contraste, argent, totauxSoumission, STATUTS, ymd, dateCourte } from './calcul.js';
 import { $, e, ico, image, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
 import { S, ouvrirDonnees, relire, toutRelire, estEquipe, estVendeur, planifie, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
 import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, ecrireAu, preparerCourriel, modelesPrets, fermerLead, noterVente, annulerVente, noterEnvoi, noterLead, voirClients } from './pipeline.js';
@@ -210,7 +210,7 @@ function dessinerAlertes(annoncer = false) {
   if ($('menu-alertes').matches(':popover-open')) noterVues(liste);
   const vues = new Set(lireVues()), nombre = liste.filter((a) => !vues.has(empreinteAlerte(a))).length;
   $('b-alertes').innerHTML = `${ico('cloche')}${nombre ? `<span class="pastille">${nombre > 99 ? '99+' : nombre}</span>` : ''}`;
-  $('menu-alertes').innerHTML = `<header><b>À faire et alertes</b><small>${liste.length ? `${liste.length} à regarder` : 'Rien ne presse.'}</small></header><hr><ul>${liste.map((a, k) => `<li><button type="button" data-k="${k}">${ico(a.icone, `kx-ico ${a.niveau === 'grave' ? 'mal' : ''}`)}<span>${e(a.titre)}<small>${e(a.detail)}</small></span></button></li>`).join('')}</ul>`;
+  $('menu-alertes').innerHTML = `<header><b>À faire et alertes</b><small>${liste.length ? `${liste.length} à regarder` : 'Rien ne presse.'}</small></header><hr><ul>${liste.map((a, k) => `<li><button type="button" data-k="${k}">${ico(a.icone, `kx-ico ${a.niveau === 'grave' ? 'mal' : ''}`)}<span>${e(a.titre)}<small>${e(a.detail)}${a.depuis ? ` · depuis le ${dateCourte(String(a.depuis).length > 10 ? ymd(new Date(a.depuis)) : a.depuis)}` : ''}</small></span></button></li>`).join('')}</ul>`;
   $('menu-alertes').onclick = (ev) => { const b = ev.target.closest('[data-k]'); if (b) { $('menu-alertes').hidePopover(); ouvrir(...liste[b.dataset.k].vers); } };
 }
 export const ouvrir = (genre, id) => (genre === 'nouveau-client' ? nouveauLead() : genre === 'importer-clients' ? importer.importerClients() : genre === 'nouvelle-soumission' ? soumissions.preparerSoumission() : genre === 'nouvelle-facture' ? factures.nouvelleFacture() : genre === 'lead' ? aller('tab-pipeline', id) : genre === 'soumission' ? aller('p-soumissions', id) : genre === 'chantier' ? aller('p-chantiers', id) : genre === 'facture' ? aller('p-factures', id) : genre === 'vente' ? essayer(() => chantiers.chantierDepuisSoumission(S.soumissions.find((x) => x.id === id))) : genre === 'gagne' ? essayer(() => chantiers.planifierLead(id)) : aller(genre, id));
