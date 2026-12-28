@@ -198,7 +198,7 @@ Deno.serve(async (req: Request) => {
     maj: async (t: string, id: string, champs: any, si: any = {}) => ok(await filtrer(table(t).update(champs).eq(t === "reglages" ? "compagnie_id" : "id", id), si).select().maybeSingle()),
     inserer: async (t: string, ligne: any) => { if (t === "essais") { ok(await table(t).insert(ligne)); return ligne; } return ok(await table(t).insert(ligne).select().single()); },
     retirer: async (t: string, f: any) => { ok(await filtrer(table(t).delete(), f)); },
-    compter: async (cle: string, depuis: string) => { const { count, error } = await table("essais").select("cle", { count: "exact", head: true }).eq("cle", cle).gte("le", depuis); if (error) throw error; return count || 0; },
+    prendre: async (cle: string, max: number, depuis: string) => ok(await sb.rpc("crm_essai_prendre", { p_cle: cle, p_max: max, p_depuis: depuis })) === true
   };
 
   let membre: string | null = null;

@@ -822,7 +822,7 @@ async function resumeRdv() {
   verifier(Boolean(b()), 'un rendez-vous est au calendrier'); await clic(b(), d, 500);
   const f = d.querySelector('dialog.resume-rdv[open]');
   verifier(Boolean(f) && /Représentant/.test(f.textContent) && !$('p-calendrier').hidden, 'le résumé s’ouvre, sans quitter le calendrier', f?.textContent);
-  await clic('[data-fiche]', f, 900); verifier($('p-calendrier').hidden, 'et la fiche s’ouvre sur demande');
+  await clic('[data-ouvrir]', f, 900); verifier($('p-calendrier').hidden, 'et la fiche s’ouvre sur demande');
 }
 // Une liste prête arrive avec sa ligne principale, les descriptions et les étapes « incluses »
 async function listesPretes() {

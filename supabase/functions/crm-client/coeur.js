@@ -77,11 +77,11 @@ function photoRecue(t) {
 // deps : { db, courriel(message), membre (courriel connecté ou null), cron, ip, agent, site, maintenant() }
 //   facultatifs, selon les clés du serveur : televerser(chemin, octets), stripe, texto, meta, intuit, coffre, creerCompte, config, secrets, adresse,
 //   plusTard(travail) : finir après avoir répondu
-// db : un(table, filtre), tous(table, filtre), maj(table, id, champs, conditions), inserer(table, ligne), retirer(table, filtre), compter(cle, depuis)
+// db : un(table, filtre), tous(table, filtre), maj(table, id, champs, conditions), inserer(table, ligne), retirer(table, filtre), prendre(cle, max, depuis, le)
 export async function traiter(corps, deps) {
   const { db, courriel: poster, membre = null, site } = deps, maintenant = deps.maintenant ? deps.maintenant() : new Date(), le = maintenant.toISOString(), auj = jourIci(maintenant), action = corps?.action;
   const bien = (plus = {}) => ({ statut: 200, corps: { ok: true, ...plus } });
-  const limiter = async (cle, max, heures, m) => { exiger((await db.compter(cle, new Date(maintenant - heures * 36e5).toISOString())) < max, m, 429); await db.inserer('essais', { cle, le }); };
+  const limiter = async (cle, max, heures, m) => { exiger(await place(cle, max, heures), m, 429); };
   const suivre = (genre, d, type, t, par) => db.inserer('suivis', { compagnie_id: d.compagnie_id, genre, cible: d.id, type, texte: t, par, le });
   const nouveauLien = async (genre, d, courriel, par) => { const jeton = hasard(32); await db.inserer('liens', { compagnie_id: d.compagnie_id, genre, cible: d.id, jeton_hache: await sha256(jeton), courriel, par, cree_le: le }); return `${site}/client.html#${jeton}`; };
   // Deux écritures au même moment : on relit et on recommence, rien n'est écrasé
@@ -89,7 +89,8 @@ export async function traiter(corps, deps) {
   // Une alerte ou un courriel qui échoue n'annule jamais une signature déjà enregistrée
   const essayer = async (quoi) => { try { return await quoi(); } catch (x) { console.error(x); return false; } };
 
-  const place = async (cle, max, heures) => { if ((await db.compter(cle, new Date(maintenant - heures * 36e5).toISOString())) >= max) return false; await db.inserer('essais', { cle, le }); return true; };
+  // Compter et noter en un seul geste : deux demandes au même instant ne passent pas toutes les deux
+  const place = (cle, max, heures) => db.prendre(cle, max, new Date(maintenant - heures * 36e5).toISOString(), le);
   const boites = async (c) => (c.courriel ? [c.courriel] : (await db.tous('membres', { compagnie_id: c.id, role: 'proprietaire' })).map((m) => m.courriel)).slice(0, 3);
   // Tout s'affiche dans la cloche du CRM ; l'entreprise choisit ce qui part aussi par courriel. Sans genre : toujours envoyé
   const parCourriel = async (c, genre) => !genre || avisChoisis(await db.un('reglages', { compagnie_id: c.id })).includes(genre);

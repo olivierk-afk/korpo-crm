@@ -130,7 +130,7 @@ export const ACTIONS = {
     x.exiger(corps.consentement === true, 'Acceptez les conditions d’utilisation pour continuer.');
     await x.limiter(`inscription:${(await x.sha256(x.deps.ip || '')).slice(0, 32)}`, 5, 1, 'Trop d’essais. Réessayez dans une heure.');
     await x.limiter(`inscription:${(await x.sha256(courriel)).slice(0, 32)}`, 3, 24, 'Un code vous a déjà été envoyé. Regardez dans vos courriels indésirables.');
-    await x.limiter('inscriptions', 60, 1, 'Trop de demandes en ce moment. Réessayez dans une heure.');
+    await x.limiter('inscriptions', 300, 1, 'Trop de demandes en ce moment. Réessayez dans une heure.');
     // Un code à 6 chiffres part par courriel. Le navigateur garde la « demande » : il faut les deux pour ouvrir le compte
     const demande = x.hasard(32), code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0'), jeton = await x.sha256(`${demande}:${code}`);
     await x.db.inserer('inscriptions', { jeton_hache: await x.sha256(jeton), donnees: { entreprise, nom, courriel, telephone, metier, conditions: x.deps.config.conditions, accepte_le: x.le }, cree_le: x.le });

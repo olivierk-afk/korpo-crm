@@ -185,8 +185,9 @@ function resume(titre, contenu, lieu) {
   if (!situable) return f;
   const boite = f.querySelector('.resume-carte');
   let vue = null, ferme = false;
-  f.addEventListener('close', () => { ferme = true; vue?.remove(); });
-  miniCarte(boite, lieu).then((v) => { vue = v; if (ferme) v.remove(); else boite.querySelector('p')?.remove(); }, () => { boite.classList.add('sans'); boite.innerHTML = '<p>Carte non disponible pour cette adresse.</p>'; });
+  const retirer = (v) => { try { v?.remove(); } catch (x) { console.warn(x); } }; // fermée avant la fin du chargement, la carte peut refuser
+  f.addEventListener('close', () => { ferme = true; retirer(vue); });
+  miniCarte(boite, lieu).then((v) => { vue = v; if (ferme) retirer(v); else boite.querySelector('p')?.remove(); }, () => { boite.classList.add('sans'); boite.innerHTML = '<p>Carte non disponible pour cette adresse.</p>'; });
   return f;
 }
 

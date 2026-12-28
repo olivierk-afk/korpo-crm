@@ -121,7 +121,7 @@ export function baseEssai(genre) {
     un: async (t, f) => copie(lignesDe(t).find((x) => colle(x, f)) || null), tous: async (t, f) => copie(lignesDe(t).filter((x) => colle(x, f))),
     maj: async (t, i, champs, f = {}) => { const l = lignesDe(t).find((x) => (t === 'reglages' ? x.compagnie_id : x.id) === i && colle(x, f)); return l ? copie(Object.assign(l, copie(champs))) : null; },
     retirer: async (t, f) => { T[t] = T[t].filter((x) => !colle(x, f)); },
-    inserer: async (t, x) => { if (t === 'paiements' && x.reference && T.paiements.some((y) => y.reference === x.reference)) throw refus('23505', 'déjà inscrit'); if (t === 'virements' && T.virements.some((y) => y.compagnie_id === x.compagnie_id && y.cle === x.cle)) throw refus('23505', 'déjà reçu'); return copie(mettre({ compagnies: 'autres', reglages: 'autres' }[t] || t, { ...DEFAUTS[t]?.(), ...copie(x) })); }, compter: async (cle, depuis) => T.essais.filter((x) => x.cle === cle && x.le >= depuis).length
+    inserer: async (t, x) => { if (t === 'paiements' && x.reference && T.paiements.some((y) => y.reference === x.reference)) throw refus('23505', 'déjà inscrit'); if (t === 'virements' && T.virements.some((y) => y.compagnie_id === x.compagnie_id && y.cle === x.cle)) throw refus('23505', 'déjà reçu'); return copie(mettre({ compagnies: 'autres', reglages: 'autres' }[t] || t, { ...DEFAUTS[t]?.(), ...copie(x) })); }, prendre: async (cle, max, depuis, le) => { if (T.essais.filter((x) => x.cle === cle && x.le >= depuis).length >= max) return false; T.essais.push({ cle, le }); return true; }
   };
   const poster = async (m) => { if (etat.courrielPanne) throw new Error('Panne du courriel simulée'); etat.courriels.push(m); return true; };
   // Sans les services, l'entreprise d'essai a sa boîte reliée : ses courriels aux clients sont gardés comme les autres
@@ -251,7 +251,7 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
   // Faux livreur d'alertes
   etat.pousses = []; etat.pushRefus = {};
   const pousser = async (a, m) => { if (etat.pushRefus[a.endpoint]) throw Object.assign(new Error('refus'), { statut: etat.pushRefus[a.endpoint] }); etat.pousses.push({ ...copie(m), a: a.endpoint }); };
-  const deps = () => ({ db, lireWeb, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: '0.0.0.0', agent: 'essai', cron: false, membre: null,
+  const deps = () => ({ db, lireWeb, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: etat.ip || '0.0.0.0', agent: 'essai', cron: false, membre: null,
     registre: async (n) => { if (etat.registrePanne) throw new Error('registre'); return copie(etat.registre?.[n] || null); },
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
     ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, pousser, lireCourriel, piecesRecues, coffre: coffreEssai, telephonie, creerCompte: async (c, m) => { if (m === 'motdepasse-fuite') throw Object.assign(new Error('faible'), { code: 'weak_password' }); etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },

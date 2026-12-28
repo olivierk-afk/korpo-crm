@@ -1,5 +1,7 @@
 // Les descriptions des listes prêtes, en mots simples pour le client. Sans promesse de garantie ni de produit : l'entrepreneur les ajuste.
 const PRINCIPALES = {
+  'Revêtement extérieur': 'Remplacement du revêtement des murs extérieurs, avec pare-intempéries, moulures et scellants.',
+  'Soffites, fascias et gouttières': 'Remplacement des soffites, des fascias et des gouttières au pourtour du toit.',
   'Cuisine': 'Rénovation de la cuisine, de la démolition à la finition : préparation des lieux, travaux de plomberie et d’électricité, murs, armoires, comptoirs, plancher, peinture et nettoyage.',
   'Salle de bain': 'Rénovation de la salle de bain : retrait de l’ancien, plomberie et électricité, protection contre l’eau, céramique, pose des appareils, peinture et nettoyage.',
   'Sous-sol': 'Aménagement du sous-sol : murs, isolation, électricité et plomberie, gypse, plancher, portes, moulures et peinture.',
@@ -18,6 +20,13 @@ const PRINCIPALES = {
   'Travaux de plomberie': 'Travaux de plomberie : protection des lieux, fermeture de l’eau, retrait des anciens appareils, tuyauterie, installation et essais.'
 };
 const ETAPES = {
+  'Pare-intempéries et fourrures': 'Pose de la membrane pare-air et des fourrures qui laissent respirer le mur.',
+  'Pose du revêtement': 'Installation du parement choisi selon les directives du fabricant.',
+  'Moulures, coins et scellant': 'Finition des coins, du pourtour des ouvertures et des joints.',
+  'Retrait des anciens': 'Enlèvement des anciennes composantes et vérification du bois en dessous.',
+  'Soffites ventilés': 'Pose de soffites perforés qui aèrent l’entretoit.',
+  'Fascias': 'Habillage des bordures du toit.',
+  'Gouttières et descentes': 'Pose des gouttières en pente et des descentes qui éloignent l’eau de la maison.',
   'Démolition et protection': 'Protection des pièces voisines et des planchers, retrait des éléments à remplacer et disposition des débris.',
   'Plomberie': 'Déplacement ou remplacement des conduites d’alimentation et d’évacuation, et raccordement des appareils.',
   'Électricité': 'Ajout ou déplacement du câblage, des prises, des interrupteurs et des luminaires.',
