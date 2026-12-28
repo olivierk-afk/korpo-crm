@@ -57,10 +57,12 @@ export function dessiner() {
   zone.onmousedown = (ev) => { if (ev.target.closest('[data-format]')) ev.preventDefault(); }; // le texte choisi le reste
   zone.onpaste = (ev) => { if (!ev.target.closest?.('.kx-editeur')) return; ev.preventDefault(); document.execCommand('insertText', false, ev.clipboardData.getData('text/plain')); };
   zone.onclick = clic; zone.oninput = saisie; zone.onchange = changement; zone.onsubmit = envoyerForm;
+  // Entrée envoie le message ; Maj + Entrée passe à la ligne
+  zone.onkeydown = (ev) => { if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || !ev.target.matches('.kx-msg-bas textarea')) return; ev.preventDefault(); ev.target.form.requestSubmit(); };
   const n = nonLus();
   const haut = zone.querySelector('.kx-msg-gauche')?.scrollTop || 0;
   zone.innerHTML = `<div class="tete"><div><h1>${aSocial() ? 'Messages' : 'Courriel'}</h1><p>${n ? `${n} non lu${n > 1 ? 's' : ''}` : 'Vos échanges avec vos clients'}</p></div>
-      <div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-primary" data-nouveau>+ Nouveau courriel</button></div></div>
+      </div>
     <div class="filtres kx-msg-canaux">${onglets(CANAUX.map(avecPastille), canal, 'data-canal')}</div>
     <div class="kx-boite-corps kx-msg${choisie || redige?.neuf ? ' ouverte' : ''}"><div class="kx-msg-gauche">${liste()}</div>
       <div class="kx-msg-droite">${redige?.neuf ? composeur() : choisie ? conversation(choisie) : '<p class="aide kx-msg-vide">Choisissez une conversation à gauche.</p>'}</div></div>`;
@@ -102,7 +104,7 @@ function mesModeles() {
 
 function liste() {
   const l = visibles();
-  return `<input type="search" class="ui-input kx-mail-cherche" data-cherche placeholder="Chercher dans tous les courriels" aria-label="Chercher un courriel" value="${e(cherche)}">
+  return `<div class="kx-msg-cherche"><input type="search" class="ui-input kx-mail-cherche" data-cherche placeholder="Chercher dans tous les courriels" aria-label="Chercher un courriel" value="${e(cherche)}"><button type="button" data-nouveau title="Écrire un courriel" aria-label="Écrire un courriel">${ico('crayon')}</button></div>
     <div class="filtres">${onglets(DOSSIERS.map(([c, n]) => [c, c === 'recus' && nonLus() ? `${n} (${nonLus()})` : n]), dossier, 'data-dossier')}</div>
     <div class="ui-card kx-mail-liste">${canal === 'whatsapp' ? '<p class="aide">WhatsApp n’est pas encore branché.</p>' : rangees(l)}</div>`;
 }
@@ -351,6 +353,7 @@ async function envoyerSocial(f, b) {
     brouillon = '';
     await relire(...tables); dessiner();
     dire('Message envoyé ✓');
+    $('p-courriels').querySelector('.kx-msg-bas textarea')?.focus();
   }, 'Le message n’a pas été confirmé. Regardez la conversation avant de réessayer.');
   b.disabled = false;
 }

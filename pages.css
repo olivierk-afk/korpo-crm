@@ -429,3 +429,7 @@ html body #p-courriels .kx-msg-bas textarea { scrollbar-width: none; }
 /* D’où vient la conversation */
 .kx-de { display: inline-block; padding: 0 .45rem; border-radius: 999px; font-size: .68rem; font-weight: 700; line-height: 1.15rem; color: #fff; background: #6b6b70; vertical-align: 1px; }
 .kx-de.messenger { background: #0a66e0; } .kx-de.instagram { background: #c13584; } .kx-de.whatsapp { background: #128c4a; } .kx-de.texto { background: #7a5200; }
+.kx-msg-cherche { display: flex; align-items: center; gap: .4rem; }
+html body #p-courriels .kx-msg-cherche input { flex: 1; min-width: 0; margin: 0; }
+.kx-msg-cherche button { flex: none; display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 0; background: var(--or); color: var(--sur-or, #242426); cursor: pointer; }
+.kx-msg-cherche button svg { width: 1.15rem; height: 1.15rem; }
