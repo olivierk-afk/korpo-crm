@@ -13,6 +13,7 @@ const CANAUX = [['tout', 'Tous'], ['courriel', 'Courriel'], ['messenger', 'Meta'
 // Le client a un problème et personne ne lui a encore répondu
 const attend = (ms) => { const i = ms.findLastIndex((m) => m.urgent); return i >= 0 && !ms.slice(i + 1).some((m) => m.sens === 'envoye'); };
 const canalDe = (m) => m.canal || 'courriel';
+const DE = { courriel: 'Courriel', messenger: 'Messenger', instagram: 'Instagram', whatsapp: 'WhatsApp', texto: 'Texto' };
 const social = (m) => canalDe(m) !== 'courriel';
 const aSocial = () => (S.courriels || []).some(social);
 const deplies = new Set();
@@ -108,7 +109,7 @@ function liste() {
 const vite = (quoi, k, nom, signe) => `<button type="button" data-vite="${quoi}" data-cle="${e(k)}" title="${nom}" aria-label="${nom}">${signe}</button>`;
 const rangees = (l) => l.map((c) => {
   const [k, ms] = c, d = ms.at(-1), neufs = ms.filter((m) => m.sens === 'recu' && !m.lu).length, range = ms.every((m) => m.archive);
-  return `<div class="kx-rang ${neufs ? 'neuve' : ''}"><button type="button" data-conv="${e(k)}"><i>${e(initiales(quiDe(c)))}</i><b>${e(quiDe(c))}${ms.length > 1 ? ` <em>${ms.length}</em>` : ''}</b><span>${attend(ms) ? '<b class="kx-urgent">Demande une personne</b> ' : ''}<strong>${e(d.objet)}</strong> — ${e(d.texte.slice(0, 120))}</span><small>${moment(d)}</small></button>
+  return `<div class="kx-rang ${neufs ? 'neuve' : ''}"><button type="button" data-conv="${e(k)}"><i>${e(initiales(quiDe(c)))}</i><b>${e(quiDe(c))}${ms.length > 1 ? ` <em>${ms.length}</em>` : ''}</b><span>${attend(ms) ? '<b class="kx-urgent">Demande une personne</b> ' : ''}${[...new Set(ms.map(canalDe))].map((c) => `<mark class="kx-de ${c}">${DE[c] || c}</mark> `).join('')}${social(d) ? '' : `<strong>${e(d.objet)}</strong> — `}${e(d.texte.slice(0, 120))}</span><small>${moment(d)}</small></button>
     <div class="kx-vite">${vite(range ? 'sortir' : 'archiver', k, range ? 'Sortir des archives' : 'Archiver', ico(range ? 'boite' : 'archive'))}${vite('supprimer', k, 'Supprimer', ico('poubelle'))}${ms.some((m) => m.sens === 'recu' && !neufs) ? vite('non_lu', k, 'Marquer non lu', ico('courriel')) : ''}</div></div>`;
 }).join('') || `<p class="aide">${cherche ? 'Aucun courriel ne correspond.' : dossier === 'recus' ? 'Aucune réponse de client pour l’instant.' : 'Rien ici pour l’instant.'}</p>`;
 

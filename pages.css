@@ -426,3 +426,6 @@ html body #p-courriels .kx-msg-bas textarea { scrollbar-width: none; }
 /* Non lus par plateforme */
 .kx-pastille { display: inline-block; min-width: 1.15rem; margin-left: .3rem; padding: 0 .3rem; border-radius: 999px; background: #d93a2b; color: #fff; font-size: .68rem; font-weight: 700; line-height: 1.15rem; text-align: center; }
 .kx-msg-client { flex: none; max-height: 60%; overflow-y: auto; margin: 0; padding: .7rem .8rem; border-bottom: 1px solid var(--border-strong); }
+/* D’où vient la conversation */
+.kx-de { display: inline-block; padding: 0 .45rem; border-radius: 999px; font-size: .68rem; font-weight: 700; line-height: 1.15rem; color: #fff; background: #6b6b70; vertical-align: 1px; }
+.kx-de.messenger { background: #0a66e0; } .kx-de.instagram { background: #c13584; } .kx-de.whatsapp { background: #128c4a; } .kx-de.texto { background: #7a5200; }
