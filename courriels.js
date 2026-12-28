@@ -43,7 +43,7 @@ function conversations() {
 }
 const rangee = ([, ms], d) => (d === 'archives' ? ms.every((m) => m.archive) : !ms.every((m) => m.archive) && (d === 'tous' || ms.some((m) => !m.archive && m.sens === (d === 'recus' ? 'recu' : 'envoye'))));
 const personne = (ms) => { const r = ms.findLast((m) => m.sens === 'recu'); return r ? r.de : ms.at(-1).a; };
-const quiDe = ([cle, ms]) => nomDe(client(ms.at(-1).lead_id)) || (social(ms.at(-1)) ? personne(ms) : cle);
+const quiDe = ([cle, ms]) => (social(ms.at(-1)) ? personne(ms) : nomDe(client(ms.at(-1).lead_id)) || cle);
 const visibles = () => {
   const q = cherche.trim().toLowerCase();
   // Une recherche fouille tous les dossiers, comme dans Gmail
@@ -115,7 +115,7 @@ const rangees = (l) => l.map((c) => {
 
 function conversation([cle, ms]) {
   const l = client(ms.at(-1).lead_id), dernier = ms.at(-1), adresse = social(dernier) ? l?.courriel || '' : l?.courriel || (dernier.sens === 'recu' ? dernier.de : dernier.a);
-  const nom = nomDe(l) || (social(dernier) ? personne(ms) : adresse), numero = l?.telephone || (dernier.canal === 'texto' ? dernier.contact : ''), range = ms.every((m) => m.archive);
+  const nom = social(dernier) ? personne(ms) : nomDe(l) || adresse, numero = l?.telephone || (dernier.canal === 'texto' ? dernier.contact : ''), range = ms.every((m) => m.archive);
   const action = (quoi, titre, signe) => `<button type="button" data-ranger="${quoi}" title="${titre}" aria-label="${titre}">${signe}</button>`;
   return `<header class="kx-msg-tete"><button type="button" data-retour aria-label="Retour">‹</button><i>${e(initiales(nom))}</i>
       <div><b>${e(nom)}</b><small>${social(dernier) ? e(dernier.objet) : e(adresse)}${l?.adresse ? ` · ${e(l.adresse)}` : ''}</small></div>
@@ -139,7 +139,7 @@ function reponseSociale(ms) {
 }
 // Une bulle par message : les siens à gauche, les nôtres à droite
 function message(m, l) {
-  const qui = m.sens === 'recu' ? nomDe(l) || m.de : m.par || 'Vous';
+  const qui = m.sens === 'recu' ? (social(m) ? m.de : nomDe(l) || m.de) : m.par || 'Vous';
   const pieces = (m.pieces || []).length ? `<div class="kx-pieces">${m.pieces.map((x) => (m.sens === 'recu' ? `<button type="button" data-piece="${e(x.id)}" data-de="${e(m.id)}">📎 ${e(x.nom)} <small>${poids(x.taille)}</small></button>` : `<span>📎 ${e(x.nom)} <small>${poids(x.taille)}</small></span>`)).join('')}</div>` : '';
   return `<article class="${m.sens}">${social(m) ? '' : `<b class="objet">${e(m.objet)}</b>${m.cc ? `<small>Cc : ${e(m.cc)}</small>` : ''}`}${m.sens === 'envoye' && m.html ? `<div class="kx-mail-corps">${m.html}</div>` : `<p>${e(m.texte)}</p>`}${pieces}<small>${e(qui)} · ${moment(m)}</small></article>`;
 }
@@ -299,12 +299,20 @@ async function changement(ev) {
   }
 }
 
+// Une fiche a déjà ces coordonnées : on le dit, la personne choisit
+function avertirDoublon(f, fiche) {
+  f.querySelector('.kx-doublon')?.remove();
+  f.querySelector('[type=submit]').insertAdjacentHTML('beforebegin', `<div class="kx-doublon kx-alerte" role="alert"><p><b>Une fiche a déjà ce téléphone ou ce courriel : ${e(fiche.nom)}.</b></p><input type="hidden" name="fiche" value="${e(fiche.id)}"><button type="submit" class="ui-btn ui-btn-primary" name="choix" value="fusionner">Fusionner avec cette fiche</button><button type="submit" class="ui-btn ui-btn-outline" name="choix" value="creer">Créer quand même</button></div>`);
+  f.querySelector(':scope > [type=submit]').hidden = true;
+  f.querySelector('.kx-doublon').scrollIntoView({ block: 'nearest' });
+}
 async function creerClient(f, b) {
   if (b.disabled) return;
   b.disabled = true;
   await essayer(async () => {
-    const r = await outils.base.appelClient({ action: 'message_client', compagnie: S.compagnie.id, canal: f.dataset.lead, contact: f.dataset.contact, ...Object.fromEntries(new FormData(f)) });
+    const r = await outils.base.appelClient({ action: 'message_client', compagnie: S.compagnie.id, canal: f.dataset.lead, contact: f.dataset.contact, ...Object.fromEntries(new FormData(f)), ...(b.name === 'choix' ? { choix: b.value } : {}) });
     if (!r.ok) return dire(r.erreur, 'error');
+    if (r.double) return avertirDoublon(f, r.double);
     nouveauClient = false; ouverte = r.lead;
     await relire('courriels', 'leads'); dessiner(); outils.menus();
     dire(r.existait ? 'Conversation reliée à la fiche de ce client.' : 'Client créé.');
@@ -315,7 +323,7 @@ async function envoyerForm(ev) {
   ev.preventDefault();
   const f = ev.target, b = f.querySelector('[type=submit]'), r = redige;
   if (f.dataset.social) return envoyerSocial(f, b);
-  if (f.dataset.lead) return creerClient(f, b);
+  if (f.dataset.lead) return creerClient(f, ev.submitter || b);
   if (!b || b.disabled) return;
   const z = f.querySelector('.kx-editeur'), v = { ...Object.fromEntries(['a', 'cc', 'objet'].map((n) => [n, f.elements[n].value.trim()])), texte: z.innerText.trim(), html: z.innerHTML };
   if (!v.a) return dire('Inscrivez l’adresse du destinataire.', 'error');

@@ -44,8 +44,11 @@ export const ACTIONS_MESSAGES = {
     const lignes = await x.db.tous('courriels', { compagnie_id: c.id, canal, contact });
     x.exiger(lignes.length, 'Cette conversation n’est pas disponible.', 404);
     const dix = (t) => String(t || '').replace(/\D/g, '').slice(-10), par = m.nom || m.courriel;
-    // Un client déjà vendu ou perdu qui écrit pour autre chose a une nouvelle fiche, qui paraît dans le pipeline
-    const deja = (await x.db.tous('leads', { compagnie_id: c.id })).find((l) => !['service', 'perdu'].includes(l.etape) && ((tel && dix(l.telephone) === dix(tel)) || (courriel && String(l.courriel || '').toLowerCase() === courriel)));
+    // Mêmes coordonnées qu'une fiche existante : rien ne se fait sans le choix de la personne (fusionner ou créer)
+    const pareils = (await x.db.tous('leads', { compagnie_id: c.id })).filter((l) => (tel && dix(l.telephone) === dix(tel)) || (courriel && String(l.courriel || '').toLowerCase() === courriel))
+      .sort((a, b) => ['service', 'perdu'].includes(a.etape) - ['service', 'perdu'].includes(b.etape) || String(b.maj_le || '').localeCompare(String(a.maj_le || '')));
+    if (pareils.length && !['creer', 'fusionner'].includes(corps.choix)) return x.bien({ double: { id: pareils[0].id, nom: pareils[0].entreprise || pareils[0].contact || 'Client sans nom' } });
+    const deja = corps.choix === 'fusionner' ? pareils.find((l) => l.id === corps.fiche) || pareils[0] : null;
     // La fiche déjà ouverte reçoit ce qui lui manquait
     if (deja) await x.modifier('leads', deja.id, (l) => ({ telephone: l.telephone || tel, courriel: l.courriel || courriel, adresse: l.adresse || adresse, historique: [...(l.historique || []), { le: x.le, par, type: 'note', texte: `Conversation ${NOMS[canal]} reliée à la fiche.${note ? ` Quand rappeler : ${note}` : ''}` }] }));
     const lead = deja || (await x.db.inserer('leads', { id: crypto.randomUUID(), compagnie_id: c.id, entreprise: entreprise || nom, contact: nom, telephone: tel, courriel, adresse, source: NOMS[canal], etape: 'nouveau', etape_depuis: x.le, activite: 'Appel', relance_le: x.auj, relance_heure: heure, consentement: true, services: [], historique: [{ le: x.le, par, type: 'creation', texte: `Client créé à partir d’une conversation ${NOMS[canal]}`, etape: 'nouveau' }, ...(note ? [{ le: x.le, par, type: 'note', texte: `Quand rappeler : ${note}` }] : [])], cree_le: x.le, maj_le: x.le }));
