@@ -93,7 +93,7 @@ export const ACTIONS = {
     x.exiger(deps.meta, 'La connexion à Meta n’est pas encore offerte.');
     const etat = x.hasard(24), deja = await x.db.un('branchements', { compagnie_id: c.id, genre: 'meta' });
     await garderBranchement(x, c.id, 'meta', { ...(deja ? {} : { cle: `attente:${c.id}` }), donnees: { ...(deja?.donnees || {}), etat, etat_le: x.le } });
-    return x.bien({ url: `https://www.facebook.com/${deps.config.meta_version}/dialog/oauth?${new URLSearchParams({ client_id: deps.config.meta_app, redirect_uri: `${x.site}/`, state: etat, response_type: 'code', scope: 'leads_retrieval,pages_show_list,pages_read_engagement,pages_manage_metadata,pages_manage_ads' + (deps.config.meta_messages ? ',pages_messaging,instagram_basic,instagram_manage_messages' : '') })}` });
+    return x.bien({ url: `https://www.facebook.com/${deps.config.meta_version}/dialog/oauth?${new URLSearchParams({ client_id: deps.config.meta_app, redirect_uri: `${x.site}/`, state: etat, response_type: 'code', scope: 'business_management,leads_retrieval,pages_show_list,pages_read_engagement,pages_manage_metadata,pages_manage_ads' + (deps.config.meta_messages ? ',pages_messaging,instagram_basic,instagram_manage_messages' : '') })}` });
   },
   meta_finir: async (x, corps) => {
     const { c } = await patron(x, corps.compagnie), { deps } = x, b = await x.db.un('branchements', { compagnie_id: c.id, genre: 'meta' });
