@@ -1,6 +1,6 @@
 // Les données de l'entreprise connectée, gardées en mémoire et relues à chaque page.
 // Chaque tableau est remplacé (jamais modifié sur place) : les regroupements se recalculent seuls.
-import { HEURES_JOUR, rentabilite, facturation, partFrais, tauxEquipes, heuresJour, joursDe, cent, nombre, ymd, travaille, heuresDe, poserConges } from './calcul.js';
+import { HEURES_JOUR, rentabilite, facturation, partFrais, tauxEquipes, heuresJour, joursDe, cent, nombre, ymd, travaille, heuresDe, poserConges, rabaisAccordes } from './calcul.js';
 
 // L'équipe sur le chantier ne lit jamais ce qui parle d'argent ; la base le refuse aussi (règles « bureau »)
 const BUREAU = ['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'suivis', 'quickbooks', 'virements', 'courriels'];
@@ -192,7 +192,7 @@ export const presents = (chantier) => dans('heures', 'chantier_id', chantier).fi
 export const prevues = (jour) => S.affectations.filter((a) => travaille(a, jour) && !['annule', 'termine'].includes(chantierDe(a.chantier_id)?.statut));
 
 export const bilan = (c, budget = dans('budgets', 'chantier_id', c.id)[0]) => rentabilite({ chantier: c, budget, extras: dans('extras', 'chantier_id', c.id), depenses: dans('depenses', 'chantier_id', c.id),
-  heures: dans('heures', 'chantier_id', c.id), taux: S.taux, frais: partFrais(S.reglages), cible: nombre(S.reglages.marge_cible) });
+  heures: dans('heures', 'chantier_id', c.id), taux: S.taux, rabais: rabaisAccordes(dans('factures', 'chantier_id', c.id)), frais: partFrais(S.reglages), cible: nombre(S.reglages.marge_cible) });
 // La main-d'œuvre prévue suit les équipes choisies : heures × leur vrai salaire. Un montant inscrit à la main reste intact.
 export function mainPrevue(b, affectations) {
   const parts = affectations.filter((a) => a.equipe_id && !equipeDe(a.equipe_id)?.sous_traitant).map((a) => ({ equipe_id: a.equipe_id, jours: Math.max(1, joursDe(a).length), parJour: heuresJour(a), debut: a.debut }));

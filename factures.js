@@ -1,5 +1,5 @@
 // Factures : dépôt, avancement, solde, retenue ; paiements ; comptes à recevoir ; impression.
-import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, estDepot } from './calcul.js';
+import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, estDepot, estRabaisAccorde } from './calcul.js';
 import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi, barre, boutonRetour } from './outils.js';
 import { S, garder, retirer, relire, creerNumerote, chantierDe, soumissionDe, factureDe, nomChantier, bilan, argentDe, dans, provisoire } from './donnees.js';
 import { factureHtml, dateEcrite } from './doc/documents.js';
@@ -50,7 +50,7 @@ export function ouvrir(id) { ouverte = id; }
 
 function page(f) {
   const t = etatDe(f), paiements = [...dans('paiements', 'facture_id', f.id)].sort((a, b) => b.le.localeCompare(a.le)), active = ['envoyee', 'partielle', 'retard'].includes(t.etat), c = chantierDe(f.chantier_id), attente = provisoire(f), manque = !S.reglages.no_tps || !S.reglages.no_tvq;
-  return `<div class="kx-pipe-entete no-print">${boutonRetour('Factures')}<div><h2>Facture n° ${e(f.numero)}</h2><p>${e(f.client?.nom || '')} · ${TYPES_FACTURE[f.type]}</p></div>${pastille(t, f)}<button type="button" class="ui-btn ui-btn-outline" data-action="imprimer">Imprimer ou PDF</button>${attente ? '<button type="button" class="ui-btn ui-btn-primary" data-action="chantier">Ouvrir le chantier</button>' : t.etat === 'brouillon' ? '<button type="button" class="ui-btn ui-btn-outline" data-action="modifier">Modifier</button><button type="button" class="ui-btn ui-btn-primary" data-action="envoyer">Envoyer au client</button>' : active ? '<button type="button" class="ui-btn ui-btn-primary" data-action="payer">Inscrire un paiement</button>' : ''}${f.type === 'depot' && active && !t.paye ? '<button type="button" class="ui-btn ui-btn-outline" data-action="demander">Demander le dépôt</button>' : ''}</div>
+  return `<div class="kx-pipe-entete no-print">${boutonRetour('Factures')}<div><h2>Facture n° ${e(f.numero)}</h2><p>${e(f.client?.nom || '')} · ${TYPES_FACTURE[f.type]}</p></div>${pastille(t, f)}<button type="button" class="ui-btn ui-btn-outline" data-action="imprimer">Imprimer ou PDF</button>${attente ? '<button type="button" class="ui-btn ui-btn-primary" data-action="chantier">Ouvrir le chantier</button>' : t.etat === 'brouillon' ? '<button type="button" class="ui-btn ui-btn-outline" data-action="modifier">Modifier</button><button type="button" class="ui-btn ui-btn-primary" data-action="envoyer">Envoyer au client</button>' : active ? '<button type="button" class="ui-btn ui-btn-primary" data-action="payer">Inscrire un paiement</button>' : ''}${active && !['depot', 'retenue'].includes(f.type) && t.solde > 0 ? '<button type="button" class="ui-btn ui-btn-outline" data-action="rabais">Accorder un rabais</button>' : ''}${f.type === 'depot' && active && !t.paye ? '<button type="button" class="ui-btn ui-btn-outline" data-action="demander">Demander le dépôt</button>' : ''}</div>
     <div class="deux-colonnes"><div>${factureHtml(f, t, S.compagnie, { reglages: S.reglages, chantier: c && { nom: nomChantier(c), adresse: c.adresse } })}</div><aside class="pile no-print">
       <section class="ui-card nuit"><div class="rang gros"><span>Solde</span><b>${argentCents(t.etat === 'brouillon' ? t.total : t.solde)}</b></div><div class="rang"><span>Total avec taxes</span><b>${argentCents(t.total)}</b></div><div class="rang"><span>Déjà payé</span><b>${argentCents(t.paye)}</b></div>${t.retard ? `<p>En retard de ${t.retard} jour${t.retard > 1 ? 's' : ''}</p>` : ''}</section>
       ${attente ? '<section class="ui-card"><h2 class="ui-title">Provisoire</h2><p class="aide">Le dépôt est déjà déduit. Quand les travaux seront finis, cette facture se mettra à jour avec les extras, puis vous pourrez l’envoyer.</p></section>' : ''}
@@ -81,7 +81,7 @@ export const factureDuChantier = (c) => finaleEnPreparation(c) || dans('factures
 function completer(f, calculees) {
   const lignes = [...(f.lignes || [])];
   for (const l of calculees) if (l.nom.startsWith('Extra : ') && !lignes.some((x) => x.nom === l.nom && Math.abs(x.montant - l.montant) < 0.01)) lignes.push(l);
-  const manque = cent(somme(calculees, 'montant') - somme(lignes, 'montant'));
+  const manque = cent(somme(calculees, 'montant') - somme(lignes.filter((l) => !estRabaisAccorde(l)), 'montant'));
   if (manque >= 0.01) lignes.push({ nom: 'Autres travaux ajoutés', montant: manque });
   return lignes;
 }
@@ -220,8 +220,23 @@ async function rienOublie(f) {
   const l = f.type !== 'finale' ? [] : dans('factures', 'chantier_id', f.chantier_id).filter((x) => x.id !== f.id && x.statut === 'brouillon' && x.type !== 'retenue');
   return !l.length || confirmer('Une facture n’est pas partie', `${l.map((x) => `La facture n° ${x.numero}, de ${argentCents(totauxFacture(x).total)},`).join(' ')} n’a pas été envoyée, mais son montant est déjà déduit de celle-ci. Envoyez-la aussi, ou supprimez-la pour que son montant revienne ici.`, 'Envoyer celle-ci quand même');
 }
+// Le rabais s’ajoute en ligne sur la même facture : les travaux et les extras signés restent affichés tels quels
+function rabais(f) {
+  const t = etatDe(f), travaux = cent(somme((f.lignes || []).filter((l) => l.montant > 0), 'montant')), facteur = totauxFacture({ lignes: [{ montant: 1000 }] }).total / 1000;
+  formulaire({ titre: `Rabais sur la facture n° ${f.numero}`, bouton: 'Accorder le rabais', aide: `Solde à payer : ${argentCents(t.solde)}. La facture garde son numéro ; renvoyez-la ensuite au client.`,
+    champs: [[{ type: 'nombre', nom: 'valeur', titre: 'Rabais', requis: true }, { type: 'pastilles', nom: 'unite', titre: 'En', options: [['avant', '$ avant taxes'], ['avec', '$ taxes comprises'], ['pct', '% des travaux']], valeur: 'avant' }], { nom: 'raison', titre: 'Raison, visible par le client', exemple: 'Entente à la fin des travaux' }],
+    envoyer: async (v) => {
+      const n = nombre(v.valeur), montant = cent(v.unite === 'pct' ? (travaux * n) / 100 : v.unite === 'avec' ? n / facteur : n);
+      const raison = String(v.raison || '').trim(), lignes = [...(f.lignes || []), { nom: `Rabais accordé${raison ? ` : ${raison}` : ''}`.slice(0, 200), montant: -montant }];
+      const apres = totauxFacture({ ...f, lignes });
+      if (!(montant > 0) || apres.total <= 0 || apres.total < t.paye - 0.005) { dire(`Ce rabais ne passe pas : la facture ne peut pas descendre sous ${argentCents(t.paye)} déjà payé${t.paye ? '' : ', ni à zéro'}.`, 'error'); return false; }
+      if (!(await confirmer('Accorder ce rabais ?', `La facture n° ${f.numero} passe de ${argentCents(t.total)} à ${argentCents(apres.total)}. Un rabais accordé ne se retire plus.`, 'Accorder le rabais'))) return false;
+      await garder('factures', { id: f.id, lignes });
+      suivreQb(f.id); dessiner(); dire(`Rabais accordé. Renvoyez la facture n° ${f.numero} au client.`);
+    } });
+}
 const actions = {
-  imprimer: () => print(), modifier,
+  imprimer: () => print(), modifier, rabais,
   envoyer: async (f) => { if (await rienOublie(f)) envoyer('facture', f.id); }, relancer: (f) => envoyer('facture', f.id, 'relance'), lien: async (f) => { if (f.statut !== 'brouillon' || (await rienOublie(f))) await essayer(() => lien('facture', f.id)); },
   remise: async (f) => { if ((await rienOublie(f)) && await confirmer('Marquer comme envoyée ?', 'Pour une facture remise en main propre ou envoyée autrement. Aucun courriel ne part, et elle ne se modifie plus.', 'Marquer comme envoyée')) essayer(async () => { await garder('factures', { id: f.id, statut: 'envoyee', envoyee_le: new Date().toISOString() }); dessiner(); dire('Facture envoyée : elle compte dans vos comptes à recevoir.'); suivreQb(f.id); }); },
   demander: (f) => outils.demanderDepot({ chantier: chantierDe(f.chantier_id) }),

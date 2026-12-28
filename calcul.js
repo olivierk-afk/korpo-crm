@@ -129,10 +129,13 @@ function tauxPersonnel(taux) {
   return l.length ? somme(l, tauxCharge) / l.length : 0;
 }
 // frais : part des frais généraux sur chaque dollar vendu (0,18 = 18 %)
-export function rentabilite({ chantier, budget, extras = [], depenses = [], heures = [], taux = [], frais = 0, cible = 0 }, maintenant = Date.now()) {
+// Le rabais accordé après l’envoi d’une facture : une ligne à part, qui réduit aussi le revenu du chantier
+export const estRabaisAccorde = (l) => String(l.nom || '').startsWith('Rabais accordé');
+export const rabaisAccordes = (factures) => cent(-somme(factures.filter((f) => f.statut !== 'annulee').flatMap((f) => f.lignes || []).filter(estRabaisAccorde), 'montant'));
+export function rentabilite({ chantier, budget, extras = [], depenses = [], heures = [], taux = [], frais = 0, cible = 0, rabais = 0 }, maintenant = Date.now()) {
   const b = budget || {}, acceptes = extras.filter((x) => x.statut === 'accepte'), fini = chantier.statut === 'termine';
   const avance = fini ? 100 : Math.min(100, nombre(chantier.avancement));
-  const contrat = cent(nombre(b.contrat)), ajouts = cent(somme(acceptes, 'montant')), revenu = cent(contrat + ajouts);
+  const contrat = cent(nombre(b.contrat)), ajouts = cent(somme(acceptes, 'montant')), revenu = cent(contrat + ajouts - rabais);
 
   const prevu = zero(), reel = zero(), projete = zero();
   for (const [c] of CATEGORIES) prevu[c] = cent(nombre(b[c]) + somme(acceptes, c));
