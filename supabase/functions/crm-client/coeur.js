@@ -205,7 +205,8 @@ export async function traiter(corps, deps) {
       const photos = (deps.televerser && Array.isArray(corps.photos) ? corps.photos : []).slice(0, PHOTOS_MAX).map(photoRecue);
       await creerLead(c, { nom, tel, courriel, adresse: ligne(corps.adresse, 200), lat: Number(corps.lat) || null, lng: Number(corps.lng) || null, source: Object.hasOwn(SOURCES, corps.source) ? corps.source : 'Site web', service, par: 'Formulaire web', creation: 'Client ajouté par le formulaire web', photos,
         ajout: { type: 'note', texte: [service && `Service demandé : ${service.nom}`, details].filter(Boolean).join('\n') || 'Demande reçue sans détail.' }, objet: 'Nouvelle demande : {nom}', intro: '{nom} vient de remplir votre formulaire.' });
-      if (tel) await essayer(() => textoAuto(x, c, 'demande', tel, nom));
+      // N'importe qui peut remplir ce formulaire : deux textos par jour au même numéro, et un prénom fait de lettres seulement
+      if (tel) await essayer(async () => (await x.place(`texto-demande:${(await sha256(String(tel).replace(/\D/g, '').slice(-10))).slice(0, 32)}`, 2, 24)) && textoAuto(x, c, 'demande', tel, nom.split(' ')[0].replace(/[^\p{L}'’-]/gu, '').slice(0, 20)));
       return bien();
     }
 
@@ -241,7 +242,8 @@ export async function traiter(corps, deps) {
 
     // Un envoi d'essai se regarde, sans plus : ni signature, ni message, ni paiement
     exiger(!essai, 'Ceci est un essai : l’entreprise n’est pas encore vérifiée.', 403);
-    const bureau = courrielValide(lien.par || '') ? lien.par : c.courriel, dansCrm = `${site}/#/${g.page}/${lien.genre === 'extra' ? d.chantier_id : d.id}`, titre = g.nom(d);
+    // Un membre retiré ne reçoit plus rien : son envoi revient à l'entreprise
+    const bureau = courrielValide(lien.par || '') && (await db.un('membres', { compagnie_id: c.id, courriel: lien.par })) ? lien.par : c.courriel, dansCrm = `${site}/#/${g.page}/${lien.genre === 'extra' ? d.chantier_id : d.id}`, titre = g.nom(d);
     const prevenir = async (genre, subject, message, plus = {}) => { await surTelephones(c, genre, subject, message, dansCrm.slice(site.length)); return essayer(async () => (await parCourriel(c, genre)) && Promise.all([...new Set([bureau, plus.tous && c.courriel].filter((x) => courrielValide(x || '')))].map((to) => poster({ de: 'CRM', to, repondreA: courrielValide(client.courriel || '') ? client.courriel : undefined, subject, html: courrielHtml(c, message, dansCrm, 'Ouvrir dans le CRM'), attachments: plus.attachments })))); };
 
     if (action === 'question') {

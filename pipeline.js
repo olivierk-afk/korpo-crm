@@ -252,7 +252,7 @@ export function ecrire(l, genre) {
     <div class="corps">
       <div class="ligne"><span>À</span>${sms ? `<b>${e(l.contact || l.entreprise)}</b><small>${e(l.telephone)}</small>` : l.courriel ? `<b>${e(l.contact || l.entreprise)}</b><small>${e(l.courriel)}</small>` : '<input name="adresse" type="email" inputmode="email" maxlength="160" placeholder="Courriel du client" aria-label="Courriel du client">'}</div>
       ${direct ? `<div class="ligne"><span>De</span><small>${e(sms ? S.branchements.textos.numero || compagnie.nom : gmail.adresse)}</small></div>` : ''}
-      <label class="ligne"><span>Modèle</span><select name="modele"><option value="">Message libre</option>${liste.map((m) => `<option value="${m.cle}"${m.cle === depuis.modele ? ' selected' : ''}>${m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase())}</option>`).join('')}</select></label>
+      <label class="ligne"><span>Modèle</span><select name="modele"><option value="">Message libre</option>${liste.map((m) => `<option value="${e(m.cle)}"${m.cle === depuis.modele ? ' selected' : ''}>${e(m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase()))}</option>`).join('')}</select></label>
       ${sms ? '' : `<label class="ligne"><span>Objet</span><input name="objet" maxlength="200" placeholder="De quoi s’agit-il ?" value="${e(depuis.objet)}"></label>`}
       <textarea name="texte" maxlength="${sms ? 640 : 3000}" aria-label="Message" placeholder="Écrivez votre message">${e(depuis.texte)}</textarea>
     </div>

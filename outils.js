@@ -312,4 +312,4 @@ export function telecharger(nom, contenu, type = 'text/csv;charset=utf-8') {
   setTimeout(() => URL.revokeObjectURL(lien.href), 1000);
 }
 // Une cellule qui commence par = + - @ serait exécutée comme une formule par Excel
-export const csv = (lignes) => '\ufeff' + lignes.map((l) => l.map((x) => `"${String(typeof x === 'number' ? String(x).replace('.', ',') : x ?? '').replace(/^(?=[=+@\t\r]|-(?!\d))/, '\'').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+export const csv = (lignes) => '\ufeff' + lignes.map((l) => l.map((x) => `"${String(typeof x === 'number' ? String(x).replace('.', ',') : x ?? '').replace(/^(?=[\t\r\n]|\s*[=+@]|\s*-(?!\d+(?:[.,]\d+)?$))/, '\'').replace(/"/g, '""')}"`).join(';')).join('\r\n');

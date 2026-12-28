@@ -6,6 +6,8 @@ import { AwsClient } from "npm:aws4fetch@1.0.20";
 const env = (n: string) => (Deno.env.get(n) || "").trim();
 const dire = (corps: unknown, status = 200) => new Response(JSON.stringify(corps), { status, headers: { "Content-Type": "application/json" } });
 const chemin = (cle: string) => cle.split("/").map(encodeURIComponent).join("/");
+// Un nom avec « .. » écrirait dans le dossier d'une autre entreprise
+const sur = (cle: string) => cle.split("/").every((s) => s !== "" && s !== "." && s !== "..");
 const texte = (x: string) => x.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 
 Deno.serve(async (req: Request) => {
@@ -37,7 +39,7 @@ Deno.serve(async (req: Request) => {
     const deja = new Set(copies), encore = new Set(sources);
     const nouvelles = sources.filter((n) => !deja.has(n)), retirees = copies.filter((n) => !encore.has(n));
     let copiees = 0, echecs = 0, cachees = 0;
-    for (const n of nouvelles.slice(0, 200)) {
+    for (const n of nouvelles.filter(sur).slice(0, 200)) {
       const { data, error } = await sb.storage.from("crm-photos").download(n);
       if (error) { echecs++; continue; }
       const r = await b2.fetch(`${base}/${chemin(n)}`, { method: "PUT", body: await data.arrayBuffer(), headers: { "Content-Type": data.type || "application/octet-stream" } });
@@ -46,7 +48,7 @@ Deno.serve(async (req: Request) => {
     }
     // Si presque tout a disparu d'un coup, c'est un accident : on ne cache rien
     const suspect = retirees.length > 20 && retirees.length > copies.length / 2;
-    if (!suspect) for (const n of retirees) {
+    if (!suspect) for (const n of retirees.filter(sur)) {
       const r = await b2.fetch(`${base}/${chemin(n)}`, { method: "DELETE" });
       r.ok ? cachees++ : echecs++;
       await r.body?.cancel();

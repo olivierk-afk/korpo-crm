@@ -6,7 +6,7 @@ import { nombre, cent, somme, plusJours, argentCents, etatFacture, totauxSoumiss
 import { abonne, garderBranchement, membreDe, pareil, patron, signer } from './commun.js';
 import { INTERAC, lireAvis, lireCodeGmail, nombresDe } from './avis.js';
 import { synchroniser } from './quickbooks.js';
-import { recevoirReponses } from './courriels.js';
+import { recevoirReponses, expediteur } from './courriels.js';
 
 const domaine = (x) => x.deps.config?.depots_domaine || '';
 const offert = (x) => Boolean(domaine(x) && x.deps.lireCourriel && x.deps.secrets?.resend);
@@ -92,7 +92,7 @@ const RAISONS = {
 };
 const adresses = (t) => (String(t || '').toLowerCase().match(/[^\s<>,;"]+@[^\s<>,;"]+/g) || []);
 async function traiterAvis(x, c, b, m) {
-  const { db } = x, de = adresses(m.from)[0] || '', auth = m.authentication?.dmarc === 'pass', source = { de, objet: m.subject, texte: m.text, html: m.html }, entetes = Object.fromEntries(Object.entries(m.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+  const { db } = x, de = expediteur(m.from), auth = m.authentication?.dmarc === 'pass', source = { de, objet: m.subject, texte: m.text, html: m.html }, entetes = Object.fromEntries(Object.entries(m.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
   const g = auth && lireCodeGmail(source);
   if (g) return db.maj('branchements', b.id, { donnees: { ...b.donnees, code: g.code, code_pour: g.compte } });
   const avis = lireAvis(source);

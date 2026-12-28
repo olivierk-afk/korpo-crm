@@ -61,7 +61,7 @@ function mesModeles() {
     boite.innerHTML = `<header class="modele-tete"><h2>Mes modèles</h2><button type="button" class="ui-btn ui-btn-ghost" data-fermer aria-label="Fermer">✕</button></header>
       ${tous().map((x) => `<button type="button" class="doc-lien" data-modele="${e(x.cle)}" aria-pressed="${x.cle === cle}"><b>${e(x.nom)}</b><small>${x.texto ? 'Texto' : 'Courriel'}</small></button>`).join('')}
       <h3>Déjà prêts</h3>
-      ${outils.modelesPrets().map((x) => `<button type="button" class="doc-lien" data-modele="${x.cle}" aria-pressed="${x.cle === cle}"><b>${e(x.nom)}</b><small>${x.texto ? 'Texto' : 'Courriel'}</small></button>`).join('')}
+      ${outils.modelesPrets().map((x) => `<button type="button" class="doc-lien" data-modele="${e(x.cle)}" aria-pressed="${x.cle === cle}"><b>${e(x.nom)}</b><small>${x.texto ? 'Texto' : 'Courriel'}</small></button>`).join('')}
       <form class="champs" novalidate><h3>${pret ? 'Adapter ce modèle prêt' : cle ? 'Modifier le modèle' : 'Nouveau modèle'}</h3>
         <label>Nom du modèle<input class="ui-input" name="nom" maxlength="60" value="${e(m.nom)}"></label>
         <label>Pour<select class="ui-input" name="sorte"><option value="">Un courriel</option><option value="texto"${m.texto ? ' selected' : ''}>Un texto</option></select></label>
@@ -125,7 +125,7 @@ function composeur() {
     <label><span>À</span><input class="ui-input" name="a" list="kx-clients" autocomplete="off" placeholder="Nom ou adresse courriel" value="${e(r.a)}"></label>
     <label><span>Cc</span><input class="ui-input" name="cc" autocomplete="off" value="${e(r.cc)}"></label>
     <label><span>Objet</span><input class="ui-input" name="objet" maxlength="200" value="${e(r.objet)}"></label>
-    <div class="kx-composeur-outils">${p.modeles.length ? `<select class="ui-input" name="modele" aria-label="Modèle"><option value="">Choisir un modèle</option>${p.modeles.map((m) => `<option value="${m.cle}"${m.cle === r.modele ? ' selected' : ''}>${e(m.nom)}</option>`).join('')}</select>` : ''}
+    <div class="kx-composeur-outils">${p.modeles.length ? `<select class="ui-input" name="modele" aria-label="Modèle"><option value="">Choisir un modèle</option>${p.modeles.map((m) => `<option value="${e(m.cle)}"${m.cle === r.modele ? ' selected' : ''}>${e(m.nom)}</option>`).join('')}</select>` : ''}
       <select class="ui-input" name="champ" aria-label="Insérer un champ"><option value="">Insérer un champ</option>${p.champs.map(([n, v]) => `<option value="${e(v)}">${e(n)}</option>`).join('')}</select>${estVendeur() ? '' : '<button type="button" class="ui-btn ui-btn-outline" data-modeles>Mes modèles</button>'}</div>
     <div class="kx-zone"><div class="kx-format" role="toolbar" aria-label="Mise en forme">${FORMATS.map(([c, n, s]) => `<button type="button" data-format="${c}" title="${n}" aria-label="${n}">${s}</button>`).join('')}
       <label class="kx-joindre">📎 Joindre<input type="file" name="fichiers" multiple hidden></label></div>
