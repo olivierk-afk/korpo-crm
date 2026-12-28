@@ -220,7 +220,7 @@ Deno.serve(async (req: Request) => {
   // Cinq photos réduites au plus dans une demande ; un avis de service est toujours petit
   const max = canal ? 500000 : 7500000;
   let corps: any = null, brut = "";
-  if (Number(req.headers.get("content-length") || 0) <= max) { try { brut = await lireCorps(req, max); else if (!canal) corps = JSON.parse(brut); } catch (_e) { /* corps illisible */ } }
+  if (Number(req.headers.get("content-length") || 0) <= max) { try { brut = await lireCorps(req, max); if (brut && !canal) corps = JSON.parse(brut); } catch (_e) { /* corps illisible */ } }
   const r = await traiter(corps, {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
