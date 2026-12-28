@@ -44,7 +44,7 @@ export const ACTIONS = {
       stripe: { offert: Boolean(stripePour(x, c.id)), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
       meta: { offert: Boolean(deps.meta), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')), gmail: await etatGmail(x, c), telephone: etatTelephone(x),
       abonnement: await etatAbonnement(x, c),
-      verification: { requise: !verifie(x, c), limite: plafond(x, c) < 200 }
+      verification: { requise: !verifie(x, c), limite: Boolean(x.deps.config?.verification) && plafond(x, c) < 200 }
     });
   },
 

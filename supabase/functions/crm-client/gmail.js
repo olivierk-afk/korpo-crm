@@ -1,7 +1,7 @@
 // Envoyer avec le Gmail de la personne. Le CRM demande seulement le droit d'envoyer : il ne peut pas lire la boîte.
 // Chaque membre du bureau relie sa propre adresse (table crm_boites, fermée à tous sauf au serveur).
 // https://developers.google.com/workspace/gmail/api/guides/sending
-import { verifie, plafond } from './verification.js';
+import { verifie, compterEnvoi } from './verification.js';
 import { abonne, membreDe, pareil } from './commun.js';
 import { adresseReponses, htmlPropre, inscrireCourriel, piecesValides } from './courriels.js';
 import { joindreImages } from './courriel.js';
@@ -128,7 +128,7 @@ export const ACTIONS_GMAIL = {
     x.exiger(objet && message, 'Écrivez un objet et un message.');
     x.exiger(!/\[[^\]]+\]/.test(`${objet} ${message}`), 'Remplissez les champs entre [crochets] avant d’envoyer.');
     const html = corps.html ? htmlPropre(String(corps.html).slice(0, 30000)) : '', pieces = piecesValides(x, corps.pieces);
-    await x.limiter(`envoi:${c.id}`, plafond(x, c), 24, `Limite de ${plafond(x, c)} envois par jour atteinte. Réessayez demain.`);
+    await compterEnvoi(x, c);
     // La réponse du client revient dans le CRM quand la réception est offerte
     const retour = await adresseReponses(x, c);
     const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to: a.join(', '), ...(cc.length ? { cc: cc.join(', ') } : {}), subject: objet, texte: message, ...(html ? { html: `<div style="font-family:Arial,sans-serif;font-size:14px">${html}</div>` } : {}), pieces, ...(retour ? { repondreA: retour } : {}) });

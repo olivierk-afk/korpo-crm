@@ -1,6 +1,6 @@
 // Ce que le client d'une entreprise peut faire sans compte : lire, questionner, refuser, signer, demander.
 // Et ce que le bureau demande au serveur : envoyer un document. Aucune dépendance : essayé dans tests/essai.html.
-import { verifie, plafond, AVANT } from './verification.js';
+import { verifie, compterEnvoi, AVANT } from './verification.js';
 import { nombre, cent, argentCents, taxes, totauxSoumission, totauxFacture, etatFacture, venteLead, encre, avisChoisis } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { soumissionHtml, extraHtml, styleDocument, decidee, dateEcrite } from '../../../doc/documents.js';
@@ -142,7 +142,7 @@ export async function traiter(corps, deps) {
       const objet = ligne(corps.objet, 150), message = texte(corps.message, 3000);
       exiger(seul || courrielValide(adresse), 'Courriel invalide.');
       exiger(seul || (objet && message), 'Écrivez un objet et un message.');
-      await limiter(`envoi:${d.compagnie_id}`, plafond(x, c), 24, `Limite de ${plafond(x, c)} envois par jour atteinte. Réessayez demain.`);
+      await compterEnvoi(x, c);
       const fiche = seul || corps.reponse ? null : await g.fiche(d, db, auj);
       // Marqué avant l'envoi, puis remis comme avant si le courriel ne part pas
       const champs = g.envoi(le), avant = Object.fromEntries(Object.keys(champs).map((k) => [k, d[k] ?? null]));
@@ -175,7 +175,7 @@ export async function traiter(corps, deps) {
           const envoi = (await db.tous('liens', { genre: 'soumission', cible: s.id })).filter((x) => x.courriel).sort((a, b) => (a.cree_le < b.cree_le ? 1 : -1))[0], attente = (maintenant - new Date(dernier?.le || s.envoyee_le)) / 864e5;
           // Trois jours, puis cinq jours de plus ; jamais plus de deux, jamais si le client attend notre réponse
           if (!envoi || relances > 1 || attente < (relances ? 5 : 3) || dernier?.type === 'question' || (s.valide_jusqua && s.valide_jusqua < auj)) return;
-          await limiter(`envoi:${c.id}`, plafond(x, c), 24, 'limite');
+          await compterEnvoi(x, c);
           const moi = await db.un('membres', { compagnie_id: c.id, courriel: envoi.par });
           const lien = await nouveauLien('soumission', s, envoi.courriel, envoi.par);
           const m = courrielPropose('soumission', 'relance', s, { nom: s.client?.nom, moi: moi?.nom, compagnie: c.nom });

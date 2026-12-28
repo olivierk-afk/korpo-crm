@@ -628,7 +628,7 @@ async function verification() {
   r = await api({ action: 'accepter', jeton, nom: 'X', version: vu.version }); verifier(!r.ok && /essai/.test(r.erreur), 'un essai ne se signe pas', r);
   r = await api({ action: 'formulaire', compagnie: C.id }); verifier(!r.ok, 'avant : le formulaire public est fermé');
   Object.assign(C, { abonnement: 'actif', stripe_abonnement: 'sub_essai' }); r = await envoi('client@exemple.test'); verifier(r.ok, 'sans licence mais abonnement payé : envoi permis', r);
-  for (let i = 0; i < 25 && r.ok; i += 1) r = await envoi('client@exemple.test'); verifier(!r.ok && /Limite de 20 envois/.test(r.erreur), 'payé sans vérification : 20 envois par jour', r); T.essais = [];
+  for (let i = 0; i < 55 && r.ok; i += 1) r = await envoi('client@exemple.test'); verifier(!r.ok && /Limite de 50 envois/.test(r.erreur), 'payé sans vérification : 50 envois au total', r); T.essais = [];
   Object.assign(C, { abonnement: 'actif', stripe_abonnement: null }); r = await envoi('client@exemple.test'); verifier(!r.ok, 'sans paiement par carte : toujours bloqué', r); Object.assign(C, { abonnement: 'essai' });
   r = await act('verification_demander', { licence: '123' }); verifier(!r.ok && /10 chiffres/.test(r.erreur), 'numéro incomplet refusé');
   r = await act('verification_demander', { licence: '5555-5555-09' }); verifier(!r.ok && /Aucune licence/.test(r.erreur), 'licence inconnue refusée');

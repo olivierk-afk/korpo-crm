@@ -8,7 +8,12 @@ const MINUTES = 30;
 const prouve = (x, c) => !x.deps.config?.verification || c?.abonnement === 'offert' || Boolean(c?.verifie_le);
 // Sans licence RBQ : un abonnement payé par carte ouvre aussi les envois, avec une limite plus basse
 export const verifie = (x, c) => prouve(x, c) || (c?.abonnement === 'actif' && Boolean(c?.stripe_abonnement));
-export const plafond = (x, c) => (prouve(x, c) ? 200 : 20);
+// En essai et sans vérification : 50 envois au total, même quand la vérification est désactivée. Sinon : 200 par jour
+export const plafond = (x, c) => (!prouve(x, c) || (c?.abonnement === 'essai' && !c.verifie_le) ? 50 : 200);
+export const compterEnvoi = (x, c, refus = 'Limite de 200 envois par jour atteinte. Réessayez demain.') => (plafond(x, c) < 200
+  // « total: » : ce compte-là ne s'efface pas avec le ménage de la nuit
+  ? x.limiter(`total:envois:${c.id}`, 50, 24 * 3650, 'Limite de 50 envois atteinte avant la vérification de votre entreprise.')
+  : x.limiter(`envoi:${c.id}`, 200, 24, refus));
 export const AVANT = 'Vérifiez votre entreprise (Réglages → Entreprise) pour écrire à vos clients.';
 
 export const numeroRbq = (t) => { const n = String(t || '').replace(/\D/g, ''); return n.length === 10 ? `${n.slice(0, 4)}-${n.slice(4, 8)}-${n.slice(8)}` : ''; };
