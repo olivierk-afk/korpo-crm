@@ -75,11 +75,21 @@ export function depotDe(c) {
 export const lignesSolde = (c, sans = null) => lignesFinales({ contrat: nombre(dans('budgets', 'chantier_id', c.id)[0]?.contrat), soumission: soumissionDe(c.soumission_id), extras: dans('extras', 'chantier_id', c.id), factures: dans('factures', 'chantier_id', c.id).filter((f) => f.id !== sans), payee: (f) => etatDe(f).etat === 'payee' });
 // La facture finale pas encore envoyée : on la remet à jour au lieu d'en créer une deuxième
 export const finaleEnPreparation = (c) => dans('factures', 'chantier_id', c.id).find((f) => f.type === 'finale' && f.statut === 'brouillon') || null;
+// Un chantier garde un seul numéro : les dépôts et les extras vont sur la même facture, même déjà envoyée
+export const factureDuChantier = (c) => finaleEnPreparation(c) || dans('factures', 'chantier_id', c.id).filter((f) => f.type === 'finale' && f.statut !== 'annulee').sort((a, b) => b.numero - a.numero)[0] || null;
+// Déjà envoyée : ses lignes restent telles quelles, on ajoute seulement ce qui manque
+function completer(f, calculees) {
+  const lignes = [...(f.lignes || [])];
+  for (const l of calculees) if (l.nom.startsWith('Extra : ') && !lignes.some((x) => x.nom === l.nom && Math.abs(x.montant - l.montant) < 0.01)) lignes.push(l);
+  const manque = cent(somme(calculees, 'montant') - somme(lignes, 'montant'));
+  if (manque >= 0.01) lignes.push({ nom: 'Autres travaux ajoutés', montant: manque });
+  return lignes;
+}
 const sommeLignes = (lignes) => cent(somme(lignes, 'montant'));
 const retenueDe = (c) => nombre(dans('budgets', 'chantier_id', c.id)[0]?.retenue);
 // Ce que donnera la facture finale, selon que le dépôt a été payé ou non
 export function apercuSolde(c, depotPaye, recu) {
-  const d = depotDe(c), sans = finaleEnPreparation(c)?.id, lignes = lignesFinales({ contrat: nombre(dans('budgets', 'chantier_id', c.id)[0]?.contrat), soumission: soumissionDe(c.soumission_id), extras: dans('extras', 'chantier_id', c.id), factures: dans('factures', 'chantier_id', c.id).filter((f) => f.id !== sans && !(depotPaye === false && !d.paye && f.id === d.f?.id)), payee: (f) => etatDe(f).etat === 'payee' || (depotPaye && f.id === d.f?.id) });
+  const d = depotDe(c), sans = factureDuChantier(c)?.id, lignes = lignesFinales({ contrat: nombre(dans('budgets', 'chantier_id', c.id)[0]?.contrat), soumission: soumissionDe(c.soumission_id), extras: dans('extras', 'chantier_id', c.id), factures: dans('factures', 'chantier_id', c.id).filter((f) => f.id !== sans && !(depotPaye === false && !d.paye && f.id === d.f?.id)), payee: (f) => etatDe(f).etat === 'payee' || (depotPaye && f.id === d.f?.id) });
   // Le dépôt sans facture à lui est un paiement : on le soustrait après les taxes, au montant exact reçu
   return { lignes, verse: d.f ? 0 : d.paye || (depotPaye ? nombre(recu) : 0), ...totauxFacture({ lignes, retenue_pct: retenueDe(c) }) };
 }
@@ -106,7 +116,16 @@ export async function suivreFinale(id) { const c = chantierDe(id); if (c && c.st
 // suivre : les travaux sont finis et la facture a pu être corrigée à la main, seules les déductions changent
 export async function facturerSolde(c, suivre = false) {
   await relire('factures', 'paiements', 'extras', 'budgets');
-  const deja = finaleEnPreparation(c), calculees = lignesSolde(c, deja?.id), lignes = suivre && deja && !provisoire(deja, c) ? ajusterDeductions(deja.lignes || [], calculees) : calculees;
+  const deja = factureDuChantier(c), calculees = lignesSolde(c, deja?.id), lignes = suivre && deja && !provisoire(deja, c) ? ajusterDeductions(deja.lignes || [], calculees) : calculees;
+  if (deja && deja.statut !== 'brouillon') {
+    const plus = completer(deja, calculees);
+    if (sommeLignes(plus) - sommeLignes(deja.lignes || []) < 0.01) return deja;
+    // Elle était payée : le nouveau montant a droit à un nouveau délai
+    const delai = etatDe(deja).solde > 0 ? {} : { echeance: plusJours(ymd(), nombre(S.reglages.delai_paiement ?? 30)) };
+    const f = await garder('factures', { id: deja.id, lignes: plus, ...delai });
+    suivreQb(deja.id);
+    return f;
+  }
   if (deja) {
     if (sommeLignes(lignes) < 0.01) { if (etatDe(deja).paye) return deja; await retirer('factures', deja.id); return null; }
     const change = Math.abs(sommeLignes(lignes) - sommeLignes(deja.lignes)) >= 0.01, dates = c.statut === 'termine' && provisoire(deja, c) ? { le: ymd(), echeance: plusJours(ymd(), nombre(S.reglages.delai_paiement ?? 30)), retenue_pct: retenueDe(c) } : null;
@@ -168,6 +187,9 @@ export function nouvelleFacture(chantier = null) {
       const c = chantierDe(v.chantier_id), a = argentDe(c), disponible = v.type === 'retenue' ? a.retenue : a.reste;
       if (!nombre(v.montant)) { dire('Le montant doit être plus grand que zéro.', 'error'); return false; }
       if (v.montant > disponible + 0.01 && !(await confirmer('Plus que ce qui reste ?', `Il reste ${argentCents(disponible)} ${v.type === 'retenue' ? 'de retenue' : 'à facturer'} sur ce chantier. Pour des travaux ajoutés, inscrivez plutôt un extra accepté.`, 'Facturer quand même'))) return false;
+      // Le chantier a déjà sa facture envoyée : on la complète, sans nouveau numéro
+      const envoyee = v.type === 'finale' && factureDuChantier(c);
+      if (envoyee && envoyee.statut !== 'brouillon') { await facturerSolde(c); dire(`La facture n° ${envoyee.numero} est celle de ce chantier. Vérifiez-la, puis renvoyez-la.`); outils.ouvrir('facture', envoyee.id); return; }
       // La facture finale déjà en préparation est reprise : jamais deux
       const prete = v.type === 'finale' && finaleEnPreparation(c);
       // Un dépôt y est déjà inscrit : on la garde, on ne la remplace pas

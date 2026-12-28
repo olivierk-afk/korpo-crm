@@ -3,7 +3,7 @@ import { argent, argentCents, pourcent, heuresTexte, dateCourte, ymd, plusJours,
 import { $, e, ico, dire, essayer, confirmer, formulaire, poserChoix, fenetre, enTete, barre, vide, peindre, reduirePhoto, image, tel, kpi, onglets, boutonRetour, listesFiltre } from './outils.js';
 import { S, garder, retirer, creerNumerote, modifierChantier, completer, chantierDe, equipeDe, employeDe, leadDe, soumissionDe, dans, nomChantier, presents, bilan, argentDe, ETAPES_CHANTIER, nomStatut, estEquipe, fichiers, membresDe, relire, avecProduction, mainPrevue, budgetPour, suivreEquipes, equipesMaison, sousTraitants } from './donnees.js';
 import { extraHtml } from './doc/documents.js';
-import { depotDe, apercuSolde, inscrireDepot, depotNonPaye, facturerSolde, recevoirDepot, champsDepot, etapeArgent, finaleEnPreparation } from './factures.js';
+import { depotDe, apercuSolde, inscrireDepot, depotNonPaye, facturerSolde, recevoirDepot, champsDepot, etapeArgent, finaleEnPreparation, factureDuChantier } from './factures.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, zoneEnvoi } from './envois.js';
 
 export const tables = ['chantiers', 'affectations', 'equipes', 'employes', 'heures', 'depenses', 'photos', 'budgets', 'extras', 'taux', 'factures', 'paiements', 'soumissions', 'suivis'];
@@ -138,7 +138,8 @@ export async function finirChantier(id) {
     const t = apercuSolde(c, paye, recu), rang = (n, v, gras = '') => `<div class="rang ${gras}"><span>${n}</span><b>${argentCents(v)}</b></div>`, plus = cent(somme(t.lignes.filter((l) => l.montant > 0), 'montant'));
     return t.sous <= 0 ? '<p>Tout est déjà facturé : aucune nouvelle facture.</p>' : `${rang('Travaux et extras', plus)}${t.lignes.filter((l) => l.montant < 0).map((l) => rang(e(l.nom), l.montant)).join('')}${t.retenue ? rang('Retenue, facturée plus tard', -t.retenue) : ''}${rang('Taxes', cent(t.tps + t.tvq))}${t.verse ? `${rang('Facture finale', t.total)}${rang('Dépôt reçu', -t.verse)}${rang('Reste à payer', cent(t.total - t.verse), 'gros')}` : rang('Facture finale', t.total, 'gros')}`;
   };
-  formulaire({ titre: deja ? 'Facture finale' : 'Les travaux sont finis ?', bouton: b.revenu > 0 && (apercuSolde(c).sous >= 0.01 || demande) ? (deja ? 'Créer la facture finale' : 'Terminer et créer la facture') : 'Terminer le chantier', classe: 'fin-chantier',
+  const actuelle = factureDuChantier(c), partie = actuelle && actuelle.statut !== 'brouillon' ? actuelle : null;
+  formulaire({ titre: deja ? 'Facture finale' : 'Les travaux sont finis ?', bouton: b.revenu > 0 && (apercuSolde(c).sous >= 0.01 || demande) ? (deja ? (partie ? `Mettre à jour la facture n° ${partie.numero}` : 'Créer la facture finale') : 'Terminer et créer la facture') : 'Terminer le chantier', classe: 'fin-chantier',
     champs: [avis.length ? { html: `<div class="avis-fin">${avis.map((x) => `<p>${e(x)}</p>`).join('')}</div>` } : null, deja ? null : [{ type: 'date', nom: 'fin', titre: 'Terminé le', valeur: auj, requis: true }],
       ...(demande ? [{ type: 'pastilles', nom: 'depot', titre: `Le dépôt de ${argentCents(d.montant)} a-t-il été payé ?`, options: [['oui', 'Oui, payé'], ['non', 'Non']], requis: true }, [{ type: 'nombre', nom: 'depot_montant', titre: 'Montant reçu, taxes comprises ($)', valeur: d.montant }, champsDepot(recuLe ? ymd(new Date(recuLe)) : auj)[0]], champsDepot(auj)[1]] : []),
       b.revenu > 0 ? { html: '<div class="resume-fin" aria-live="polite"></div>' } : null].filter(Boolean),
@@ -159,7 +160,7 @@ export async function finirChantier(id) {
       if (!deja) await clore(v.fin);
       const f = b.revenu > 0 ? await facturerSolde(chantierDe(c.id)) : null;
       if (!f) { dessiner(); return dire(b.revenu > 0 ? 'Chantier terminé. Tout était déjà facturé.' : 'Chantier terminé.'); }
-      dire(`${deja ? '' : 'Chantier terminé. '}Vérifiez la facture finale, puis envoyez-la.`);
+      dire(`${deja ? '' : 'Chantier terminé. '}${f.statut === 'brouillon' ? 'Vérifiez la facture finale, puis envoyez-la.' : `Facture n° ${f.numero} mise à jour : renvoyez-la au client.`}`);
       setTimeout(() => outils.ouvrir('facture', f.id));
     } });
 }
