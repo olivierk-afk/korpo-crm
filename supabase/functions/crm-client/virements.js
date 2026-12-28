@@ -2,7 +2,7 @@
 // Le CRM ne touche ni au compte bancaire ni à l'argent. Il inscrit seul un paiement seulement si l'avis est authentique, déposé,
 // et que le numéro et le montant sont exacts. Dans tous les autres cas, il propose et une personne confirme.
 // Réception des courriels : https://resend.com/docs/dashboard/receiving/introduction
-import { nombre, cent, somme, plusJours, argentCents, etatFacture, totauxSoumission, lignesFinales, ajusterDeductions } from '../../../calcul.js';
+import { nombre, cent, somme, plusJours, argentCents, etatFacture, totauxSoumission, lignesFinales, ajusterDeductions, estDepot } from '../../../calcul.js';
 import { abonne, garderBranchement, membreDe, pareil, patron, signer } from './commun.js';
 import { INTERAC, lireAvis, lireCodeGmail, nombresDe } from './avis.js';
 import { synchroniser } from './quickbooks.js';
@@ -40,30 +40,42 @@ export async function preparerFinale(x, c, chantier_id) {
 // ---------- À qui est ce virement ? ----------
 const mots = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z]+/).filter((m) => m.length > 1);
 const memeNom = (a, b) => { const x = mots(a), y = new Set(mots(b)); return x.filter((m) => y.has(m)).length >= Math.min(2, x.length, y.size) && x.length > 0 && y.size > 0; };
+// « Sam » reconnaît « Samuel » : un prénom ou un nom en commun suffit
+const nomProche = (a, b) => mots(a).some((m) => mots(b).some((n) => m === n || (Math.min(m.length, n.length) >= 3 && (m.startsWith(n) || n.startsWith(m)))));
 const pareils = (a, b) => Math.abs(a - b) < 0.025; // un total taxes comprises peut manquer d'un cent
+// Ce qu’il reste à recevoir du dépôt d’un chantier sans facture de dépôt (les anciennes en ont une)
+async function depotRestant(x, chantier_id) {
+  const { db } = x, ch = chantier_id && (await db.un('chantiers', { id: chantier_id })), s = ch?.soumission_id && (await db.un('soumissions', { id: ch.soumission_id }));
+  if (!s) return 0;
+  const factures = (await db.tous('factures', { chantier_id })).filter((f) => f.statut !== 'annulee'), paiements = factures.length ? await db.tous('paiements', { facture_id: factures.map((f) => f.id) }) : [];
+  return factures.some((f) => f.type === 'depot') ? 0 : Math.max(0, cent(totauxSoumission(s).depot - somme(paiements.filter(estDepot), 'montant')));
+}
 async function chercher(x, c, avis) {
   const { db } = x, [factures, chantiers, soumissions] = await Promise.all(['factures', 'chantiers', 'soumissions'].map((t) => db.tous(t, { compagnie_id: c.id }))), paiements = await db.tous('paiements', { compagnie_id: c.id });
   const fiche = (f) => { const ch = chantiers.find((y) => y.id === f.chantier_id), s = soumissions.find((y) => y.id === ch?.soumission_id), { solde } = etatFacture(f, paiements, x.auj), prevu = s && f.type === 'depot' && !paiements.some((p) => p.facture_id === f.id) ? totauxSoumission(s).depot : 0; return { facture: f, attendu: solde > 0 && pareils(prevu, solde) ? prevu : solde, nom: f.client?.nom || '', numeros: [f.numero, ch?.numero, s?.numero].filter(Boolean).map(String) }; };
   const envoyees = factures.filter((f) => f.statut === 'envoyee').map(fiche), ouvertes = envoyees.filter((y) => y.attendu > 0);
   // Signée, mais le dépôt n'a pas encore sa facture : on la propose, le bureau confirme
-  const sansFacture = soumissions.filter((s) => ['acceptee', 'vendue'].includes(s.statut)).map((s) => ({ soumission: s, attendu: totauxSoumission(s).depot, nom: s.client?.nom || '', numeros: [String(s.numero)], ch: chantiers.find((y) => y.soumission_id === s.id && y.statut !== 'annule') })).filter((y) => y.attendu > 0 && y.ch?.statut !== 'termine' && !factures.some((f) => f.chantier_id === y.ch?.id && f.statut !== 'annulee' && y.ch));
+  const sansFacture = soumissions.filter((s) => ['acceptee', 'vendue'].includes(s.statut)).map((s) => ({ soumission: s, attendu: totauxSoumission(s).depot, nom: s.client?.nom || '', numeros: [String(s.numero)], ch: chantiers.find((y) => y.soumission_id === s.id && y.statut !== 'annule') })).filter((y) => y.attendu > 0 && y.ch?.statut !== 'termine' && !paiements.some((p) => estDepot(p) && factures.some((f) => f.id === p.facture_id && f.chantier_id === y.ch?.id)) && !factures.some((f) => f.chantier_id === y.ch?.id && f.statut !== 'annulee' && y.ch));
   const nombres = nombresDe(avis.message), parNumero = (l) => l.filter((y) => y.numeros.some((n) => nombres.includes(n))), tous = [...ouvertes, ...sansFacture], n = parNumero(tous), exact = n.filter((y) => pareils(y.attendu, avis.montant));
   const seul = (l) => (l.length === 1 ? l[0] : null), bonMontant = tous.filter((y) => pareils(y.attendu, avis.montant)), bonNom = tous.filter((y) => memeNom(avis.nom, y.nom));
   // Déjà inscrit à la main, avant que l'avis arrive
   const payees = parNumero(envoyees.filter((y) => !(y.attendu > 0))), classes = await db.tous('virements', { compagnie_id: c.id, raison: 'deja' });
   const deja = !exact.length && payees.find((y) => !classes.some((v) => v.facture_id === y.facture.id) && paiements.some((p) => p.facture_id === y.facture.id && !p.reference && p.moyen === 'Virement' && pareils(Number(p.montant), avis.montant) && p.le >= plusJours(x.auj, -15)));
-  return { sur: exact.length === 1 && exact[0].facture ? exact[0] : null, deja, propose: exact[0] || seul(bonNom.filter((y) => bonMontant.includes(y))) || n[0] || seul(bonNom) || seul(bonMontant), numero: n.length > 0, payee: !n.length && payees.length > 0 };
+  // Les clients écrivent rarement la bonne chose : un seul bon indice suffit (numéro, nom ou montant), s’il ne désigne qu’un dossier
+  const nomme = tous.filter((y) => nomProche(avis.nom, y.nom)), deux = nomme.filter((y) => bonMontant.includes(y)), couvre = (y) => y && avis.montant <= y.attendu + 0.025 ? y : null;
+  const trouve = n.length ? seul(exact) || couvre(seul(n)) : payees.length ? null : seul(deux) || (deux.length ? null : couvre(seul(nomme)) || (nomme.length ? null : seul(bonMontant)));
+  return { sur: trouve && (trouve.facture || trouve.ch) ? trouve : null, deja, propose: exact[0] || seul(deux) || n[0] || seul(nomme) || seul(bonMontant), numero: n.length > 0, payee: !n.length && payees.length > 0 };
 }
 
 async function inscrire(x, c, v, f, par) {
-  const { db } = x, { solde } = f.statut === 'envoyee' ? etatFacture(f, await db.tous('paiements', { facture_id: f.id }), x.auj) : { solde: 0 }, recu = cent(Number(v.montant)), reference = `interac:${v.reference || v.id}`;
+  const { db } = x, depot = f.type === 'finale' && (await depotRestant(x, f.chantier_id)) > 0, { solde } = f.statut === 'envoyee' || (f.statut === 'brouillon' && depot) ? etatFacture(f, await db.tous('paiements', { facture_id: f.id }), x.auj) : { solde: 0 }, recu = cent(Number(v.montant)), reference = `interac:${v.reference || v.id}`;
   if (!(solde > 0)) return null;
   // Le même virement ne s'inscrit jamais deux fois : la référence est unique
-  try { await db.inserer('paiements', { compagnie_id: c.id, facture_id: f.id, montant: Math.min(recu, solde), le: x.auj, moyen: 'Virement', note: recu > solde ? `Reçu par Interac : ${argentCents(recu)}` : 'Reçu par Interac', reference }); } catch (err) { if (err?.code !== '23505') throw err; await db.maj('virements', v.id, { statut: 'inscrit', facture_id: f.id }); return null; }
+  try { await db.inserer('paiements', { compagnie_id: c.id, facture_id: f.id, montant: Math.min(recu, solde), le: x.auj, moyen: 'Virement', note: `${depot ? 'Dépôt reçu' : 'Reçu'} par Interac${recu > solde ? ` : ${argentCents(recu)}` : ''}`, reference }); } catch (err) { if (err?.code !== '23505') throw err; await db.maj('virements', v.id, { statut: 'inscrit', facture_id: f.id }); return null; }
   await db.maj('virements', v.id, { statut: 'inscrit', facture_id: f.id, traite_par: par, traite_le: x.le });
   await suivre(x, f, argentCents(recu), v.nom || f.client?.nom || 'Client');
   if (f.type === 'depot') await x.essayer(() => preparerFinale(x, c, f.chantier_id));
-  await x.plusTard(() => synchroniser(x, c, f.id));
+  if (f.statut !== 'brouillon') await x.plusTard(() => synchroniser(x, c, f.id));
   return { recu, trop: cent(Math.max(0, recu - solde - 0.024)) };
 }
 
@@ -75,7 +87,7 @@ const RAISONS = {
   montant: 'Le montant n’est pas celui attendu.',
   numero: 'Le client n’a pas écrit de numéro reconnu dans son message.',
   payee: 'La facture de ce numéro est déjà payée. Votre client a peut-être payé deux fois.',
-  facture: 'La facture de ce dépôt n’est pas encore créée. Confirmez : le CRM la crée et inscrit le paiement.'
+  facture: 'Dépôt attendu pour cette soumission signée. Confirmez pour l’inscrire.'
 };
 const adresses = (t) => (String(t || '').toLowerCase().match(/[^\s<>,;"]+@[^\s<>,;"]+/g) || []);
 async function traiterAvis(x, c, b, m) {
@@ -96,10 +108,12 @@ async function traiterAvis(x, c, b, m) {
   if (bonne && avis.depose && avis.reference) { const vieux = await db.un('virements', { compagnie_id: c.id, cle: `ref:${avis.reference}:attente`, statut: 'a_verifier' }); if (vieux) await db.maj('virements', vieux.id, { statut: 'classe' }); }
   const qui = avis.nom || 'Un client', combien = argentCents(avis.montant);
   if (t.deja && bonne && avis.depose) return db.maj('virements', v.id, { statut: 'classe', raison: 'deja', facture_id: t.deja.facture.id });
-  if (seul) {
-    const f = seul.facture, fait = await inscrire(x, c, v, f, 'Interac');
+  // Un dépôt sans facture : la finale se prépare, puis le paiement s’y inscrit
+  const cible = seul && (seul.facture || (await preparerFinale(x, c, seul.ch.id)));
+  if (cible) {
+    const f = cible, fait = await inscrire(x, c, v, f, 'Interac');
     const fini = fait && (await chantierPaye(x, f));
-    if (fait) return x.prevenir(c, fini ? 'chantier' : 'facture', fini ? `Chantier payé au complet : ${f.client?.nom || fini.nom}` : `${f.type === 'depot' ? 'Dépôt' : 'Paiement'} reçu : ${combien}`, `${qui} a payé ${combien} par virement Interac. ${f.type === 'depot' ? 'Le dépôt est inscrit dans le dossier de' : `Le paiement de la facture n° ${f.numero} est inscrit pour`} ${f.client?.nom || 'votre client'}${f.type === 'depot' ? ' et déduit de la facture finale' : ''}.`, `/#/factures/${f.id}`);
+    if (fait) return x.prevenir(c, fini ? 'chantier' : 'facture', fini ? `Chantier payé au complet : ${f.client?.nom || fini.nom}` : `${f.type === 'depot' || f.statut === 'brouillon' ? 'Dépôt' : 'Paiement'} reçu : ${combien}`, `${qui} a payé ${combien} par virement Interac. ${f.type === 'depot' || f.statut === 'brouillon' ? 'Le dépôt est inscrit dans le dossier de' : `Le paiement de la facture n° ${f.numero} est inscrit pour`} ${f.client?.nom || 'votre client'}${f.type === 'depot' ? ' et déduit de la facture finale' : ''}.`, `/#/factures/${f.id}`);
   }
   if (!authentique && !(await x.place(`virement-douteux:${c.id}`, 5, 24))) return null;
   return x.prevenir(c, 'virement', `Virement à associer : ${combien}`, `${qui} : ${combien}${avis.message ? `, avec le message « ${avis.message} »` : ''}.\n\n${RAISONS[raison]}${p ? `\n\nClient probable : ${p.nom}.` : ''}\n\nRien n’est inscrit pour le moment. Ouvrez vos factures pour confirmer.`, '/#/factures');

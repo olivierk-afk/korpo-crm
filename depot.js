@@ -1,10 +1,10 @@
 // Le dépôt, dès que le client a signé : un message prêt à partir, avec le montant, l'adresse et le numéro à écrire.
-import { argentCents, cent, nombre, plusJours, totauxSoumission, ymd } from './calcul.js';
+import { argentCents, cent, nombre, totauxSoumission, ymd } from './calcul.js';
 import { e, dire, enTete, essayer, fenetre, tel } from './outils.js';
 import { S, avecProduction, estVendeur, chantierDe, garderConsignes, modifierChantier, soumissionDe } from './donnees.js';
 import { decidee } from './doc/documents.js';
 import { ilYA } from './envois.js';
-import { depotDe, factureDepot, recevoirDepot } from './factures.js';
+import { depotDe, recevoirDepot } from './factures.js';
 import { assurerChantier } from './chantiers.js';
 
 const REGLE = 'https://www.opc.gouv.qc.ca/commercant/permis-certificat/commercant-itinerant/droit-obligation/acompte';
@@ -27,11 +27,10 @@ export function etatDemande(c) {
   return n ? `${n.depot === 'instructions' ? 'Instructions de virement envoyées' : 'Demandé au client'} ${ilYA(n.le)}` : '';
 }
 
-// Le chantier et la facture de dépôt se créent en silence, une seule fois, quand le message part vraiment
+// Le chantier se crée en silence, une seule fois, quand le message part vraiment
 let preparation = null;
 const preparer = (s, c) => (preparation ||= (async () => {
-  const ch = c || (await assurerChantier(s)), attendu = depotDe(ch);
-  await factureDepot(ch, { montant: cent(attendu.montant - attendu.paye), le: ymd(), echeance: plusJours(ymd(), 3) });
+  const ch = c || (await assurerChantier(s));
   return chantierDe(ch.id);
 })().finally(() => { preparation = null; }));
 async function noter(c, texte, depot = true) {

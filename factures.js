@@ -1,5 +1,5 @@
 // Factures : dépôt, avancement, solde, retenue ; paiements ; comptes à recevoir ; impression.
-import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, netDe } from './calcul.js';
+import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, netDe, estDepot } from './calcul.js';
 import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi, barre, boutonRetour } from './outils.js';
 import { S, garder, retirer, relire, creerNumerote, chantierDe, soumissionDe, factureDe, nomChantier, bilan, argentDe, dans, provisoire } from './donnees.js';
 import { factureHtml, dateEcrite } from './doc/documents.js';
@@ -65,7 +65,10 @@ function page(f) {
 // Le dépôt prévu par la soumission, ou celui déjà facturé. Montants taxes comprises.
 export function depotDe(c) {
   const f = [...dans('factures', 'chantier_id', c.id)].filter((x) => x.type === 'depot' && x.statut !== 'annulee').sort((a, b) => a.numero - b.numero)[0] || null, s = soumissionDe(c.soumission_id);
-  if (!f) return { f, montant: s ? totauxSoumission(s).depot : 0, paye: 0, recu: false };
+  if (!f) {
+    const ids = dans('factures', 'chantier_id', c.id).filter((x) => x.statut !== 'annulee').map((x) => x.id), montant = s ? totauxSoumission(s).depot : 0, paye = cent(somme(S.paiements.filter((p) => ids.includes(p.facture_id) && estDepot(p)), 'montant'));
+    return { f, montant, paye, recu: montant > 0 && paye >= montant - 0.02 };
+  }
   const t = etatDe(f);
   return { f, montant: t.total, paye: t.paye, recu: t.solde <= 0 };
 }
@@ -77,25 +80,21 @@ const retenueDe = (c) => nombre(dans('budgets', 'chantier_id', c.id)[0]?.retenue
 // Ce que donnera la facture finale, selon que le dépôt a été payé ou non
 export function apercuSolde(c, depotPaye, recu) {
   const d = depotDe(c), sans = finaleEnPreparation(c)?.id, lignes = lignesFinales({ contrat: nombre(dans('budgets', 'chantier_id', c.id)[0]?.contrat), soumission: soumissionDe(c.soumission_id), extras: dans('extras', 'chantier_id', c.id), factures: dans('factures', 'chantier_id', c.id).filter((f) => f.id !== sans && !(depotPaye === false && !d.paye && f.id === d.f?.id)), payee: (f) => etatDe(f).etat === 'payee' || (depotPaye && f.id === d.f?.id) });
-  if (depotPaye && !d.f && nombre(recu)) lignes.push({ nom: 'Dépôt déjà payé', montant: -netDe(recu) });
+  const verse = d.f ? 0 : d.paye || (depotPaye ? nombre(recu) : 0);
+  if (verse) lignes.push({ nom: 'Dépôt déjà payé', montant: -netDe(verse) });
   return { lignes, ...totauxFacture({ lignes, retenue_pct: retenueDe(c) }) };
 }
-// Un dépôt demandé ou reçu a toujours sa facture : c'est elle que la facture finale déduit, taxes comprises
-export async function factureDepot(c, { montant, le, echeance }) {
+// Le dépôt ne crée pas de facture à lui : il s’inscrit comme paiement sur la facture finale, gardée en préparation
+export async function factureDuDepot(c) {
   await relire('factures', 'paiements');
-  let { f } = depotDe(c);
-  if (!f) f = await creerNumerote('factures', { chantier_id: c.id, type: 'depot', client: { ...c.client, adresse: c.adresse }, lignes: [{ nom: 'Dépôt à la signature', montant: netDe(montant) }], retenue_pct: 0, le, echeance, note: '', statut: 'brouillon' }, 3000);
-  if (f.statut === 'brouillon') { f = await garder('factures', { id: f.id, statut: 'envoyee', envoyee_le: new Date().toISOString() }); suivreQb(f.id); }
-  return f;
+  return finaleEnPreparation(c) || (await facturerSolde(c)) || dans('factures', 'chantier_id', c.id).find((f) => f.statut !== 'annulee' && etatDe(f).solde > 0) || null;
 }
 export async function inscrireDepot(c, { montant, le, moyen }) {
-  const f = await factureDepot(c, { montant, le, echeance: le });
-  // Certains totaux taxes comprises n'existent pas au cent près : la facture vaut alors un cent de moins que le montant reçu
+  const f = await factureDuDepot(c);
+  if (!f) throw Object.assign(new Error('Il n’y a plus rien à payer sur ce chantier.'), { code: 'P0001' });
   const solde = etatDe(f).solde, recu = cent(montant);
-  if (solde > 0) await garder('paiements', { facture_id: f.id, montant: Math.min(recu, solde), le, moyen, note: recu > solde ? `Reçu : ${argentCents(recu)} (arrondi des taxes)` : '' });
-  // La facture finale est prête tout de suite, le dépôt déjà déduit ; elle se met à jour à la fin des travaux
-  await facturerSolde(c);
-  suivreQb(f.id);
+  if (solde > 0) await garder('paiements', { facture_id: f.id, montant: Math.min(recu, solde), le, moyen, note: 'Dépôt' });
+  if (f.statut !== 'brouillon') suivreQb(f.id);
 }
 export async function depotNonPaye(c) {
   const { f, paye } = depotDe(c);
@@ -110,7 +109,7 @@ export async function facturerSolde(c, suivre = false) {
   await relire('factures', 'paiements', 'extras', 'budgets');
   const deja = finaleEnPreparation(c), calculees = lignesSolde(c, deja?.id), lignes = suivre && deja && !provisoire(deja, c) ? ajusterDeductions(deja.lignes || [], calculees) : calculees;
   if (deja) {
-    if (sommeLignes(lignes) < 0.01) { await retirer('factures', deja.id); return null; }
+    if (sommeLignes(lignes) < 0.01) { if (etatDe(deja).paye) return deja; await retirer('factures', deja.id); return null; }
     const change = Math.abs(sommeLignes(lignes) - sommeLignes(deja.lignes)) >= 0.01, dates = c.statut === 'termine' && provisoire(deja, c) ? { le: ymd(), echeance: plusJours(ymd(), nombre(S.reglages.delai_paiement ?? 30)), retenue_pct: retenueDe(c) } : null;
     return change || dates ? garder('factures', { id: deja.id, ...(change ? { lignes } : {}), ...dates }) : deja;
   }
@@ -121,7 +120,7 @@ export function recevoirDepot(c, apres) {
   const d = depotDe(c), reste = cent(d.montant - d.paye);
   formulaire({ titre: 'Dépôt reçu', bouton: 'Inscrire le dépôt', aide: 'Il sera déduit tout seul de la facture finale.', champs: [[{ type: 'nombre', nom: 'montant', titre: 'Montant reçu, taxes comprises ($)', valeur: reste || '', requis: true }, champsDepot(ymd())[0]], champsDepot(ymd())[1]],
     envoyer: async (v) => {
-      const max = d.f ? reste : cent(totauxFacture({ lignes: lignesSolde(c, finaleEnPreparation(c)?.id) }).total);
+      const fin = finaleEnPreparation(c), max = d.f ? reste : fin ? etatDe(fin).solde : cent(totauxFacture({ lignes: lignesSolde(c), retenue_pct: retenueDe(c) }).total);
       if (!nombre(v.montant) || v.montant > max + 0.005) { dire(`Le dépôt doit être entre 0,01 $ et ${argentCents(max)}.`, 'error'); return false; }
       await inscrireDepot(c, { montant: v.montant, le: v.depot_le, moyen: v.depot_moyen });
       dire('Dépôt inscrit. Il sera déduit de la facture finale.'); apres?.();
@@ -134,7 +133,7 @@ export function etapeArgent(c, b = bilan(c)) {
   const a = argentDe(c, b), liste = [...dans('factures', 'chantier_id', c.id)].sort((x, y) => y.numero - x.numero).map((f) => ({ f, ...etatDe(f) }));
   if (a.reste >= 0.01) return { etat: 'a_facturer', montant: a.reste };
   const brouillon = liste.find((x) => x.etat === 'brouillon'), dues = liste.filter((x) => ['envoyee', 'partielle', 'retard'].includes(x.etat));
-  if (brouillon) return { etat: 'a_envoyer', f: brouillon.f, montant: brouillon.total };
+  if (brouillon) return { etat: 'a_envoyer', f: brouillon.f, montant: brouillon.solde };
   if (dues.length) return { etat: 'a_recevoir', f: dues[0].f, montant: cent(somme(dues, 'solde')), retard: dues.some((x) => x.retard), nb: dues.length };
   return a.retenue >= 0.01 ? { etat: 'retenue', montant: a.retenue } : { etat: 'paye' };
 }
@@ -147,7 +146,7 @@ export function proposer(c, type) {
 }
 const pctDepot = (c) => nombre(soumissionDe(c.soumission_id)?.depot_pct ?? S.reglages.depot ?? 15);
 // Sans dépôt au contrat : ce qui est exécuté, sinon le solde
-const typeProbable = (c) => { const a = argentDe(c); return !a.facture && c.statut !== 'termine' ? (pctDepot(c) ? 'depot' : bilan(c).avance > 0 ? 'progressive' : 'finale') : c.statut === 'termine' ? (a.reste > 0 ? 'finale' : a.retenue > 0 ? 'retenue' : 'finale') : 'progressive'; };
+const typeProbable = (c) => { const a = argentDe(c); return !a.facture && c.statut !== 'termine' ? (bilan(c).avance > 0 ? 'progressive' : 'finale') : c.statut === 'termine' ? (a.reste > 0 ? 'finale' : a.retenue > 0 ? 'retenue' : 'finale') : 'progressive'; };
 export function nouvelleFacture(chantier = null) {
   const choix = S.chantiers.filter((c) => c.statut !== 'annule').sort((a, b) => b.numero - a.numero);
   if (!choix.length) return dire('Créez d’abord un chantier : la facture en part.', 'error');
@@ -159,12 +158,11 @@ export function nouvelleFacture(chantier = null) {
     const s = proposer(c, form.elements.type.value), a = argentDe(c);
     // La retenue ne se propose que s'il y en a une à libérer
     form.querySelector('[name=type][value=retenue]').closest('label').hidden = !(a.retenue > 0 || form.elements.type.value === 'retenue');
-    form.querySelector('[name=type][value=depot]').closest('label').hidden = !(pctDepot(c) || form.elements.type.value === 'depot');
     form.elements.nom.value = s.nom; form.elements.montant.value = s.montant; form.elements.retenue_pct.value = s.retenue || '';
     form.querySelector('.resume').textContent = `Contrat et extras : ${argent(bilan(c).revenu)} · déjà facturé : ${argent(a.facture)} · reste : ${argent(a.reste)}${a.retenue ? ` · retenue à libérer : ${argent(a.retenue)}` : ''}`;
   };
   formulaire({ titre: 'Nouvelle facture', bouton: 'Créer la facture',
-    champs: [{ type: 'liste', nom: 'chantier_id', titre: 'Chantier', options: choix.map((c) => [c.id, `${nomChantier(c)} · n° ${c.numero}`]), valeur: c0.id }, { html: '<p class="resume"></p>' }, { type: 'pastilles', nom: 'type', titre: 'Quoi facturer', options: Object.entries({ ...TYPES_FACTURE, progressive: 'Travaux en cours', finale: 'Solde final' }), valeur: type }, { nom: 'nom', titre: 'Description', valeur: p.nom, requis: true },
+    champs: [{ type: 'liste', nom: 'chantier_id', titre: 'Chantier', options: choix.map((c) => [c.id, `${nomChantier(c)} · n° ${c.numero}`]), valeur: c0.id }, { html: '<p class="resume"></p>' }, { type: 'pastilles', nom: 'type', titre: 'Quoi facturer', options: Object.entries({ ...TYPES_FACTURE, depot: undefined, progressive: 'Travaux en cours', finale: 'Solde final' }).filter(([, nom]) => nom), valeur: type }, { nom: 'nom', titre: 'Description', valeur: p.nom, requis: true },
       [{ type: 'nombre', nom: 'montant', titre: 'Montant avant taxes ($)', valeur: p.montant, requis: true }, { type: 'nombre', nom: 'retenue_pct', titre: 'Retenue (%)', max: 100, valeur: p.retenue || '' }], [{ type: 'date', nom: 'le', titre: 'Date', valeur: ymd() }, { type: 'date', nom: 'echeance', titre: 'Échéance', valeur: plusJours(ymd(), nombre(S.reglages.delai_paiement ?? 30)) }], { type: 'texte', nom: 'note', titre: 'Note', lignes: 2 }],
     pret: (f) => { form = f; remplir(false); replier(f, ['retenue_pct', 'le', 'note'], nombre(p.retenue) > 0); f.addEventListener('change', (ev) => { if (ev.target.name === 'chantier_id') remplir(true); if (ev.target.name === 'type') remplir(false); }); },
     envoyer: async (v) => {
@@ -172,7 +170,10 @@ export function nouvelleFacture(chantier = null) {
       if (!nombre(v.montant)) { dire('Le montant doit être plus grand que zéro.', 'error'); return false; }
       if (v.montant > disponible + 0.01 && !(await confirmer('Plus que ce qui reste ?', `Il reste ${argentCents(disponible)} ${v.type === 'retenue' ? 'de retenue' : 'à facturer'} sur ce chantier. Pour des travaux ajoutés, inscrivez plutôt un extra accepté.`, 'Facturer quand même'))) return false;
       // La facture finale déjà en préparation est reprise : jamais deux
-      if (v.type === 'finale' && finaleEnPreparation(c)) await retirer('factures', finaleEnPreparation(c).id);
+      const prete = v.type === 'finale' && finaleEnPreparation(c);
+      // Un dépôt y est déjà inscrit : on la garde, on ne la remplace pas
+      if (prete && etatDe(prete).paye) { dire('La facture finale est déjà prête, avec le dépôt inscrit.'); outils.ouvrir('facture', prete.id); return; }
+      if (prete) await retirer('factures', prete.id);
       const f = await creerNumerote('factures', { chantier_id: c.id, type: v.type, client: { ...c.client, adresse: c.adresse }, lignes: v.type === 'finale' && Math.abs(v.montant - a.reste) < 0.01 && v.nom === proposer(c, 'finale').nom ? lignesSolde(c) : [{ nom: v.nom, montant: cent(v.montant) }], retenue_pct: nombre(v.retenue_pct), le: v.le, echeance: v.echeance, note: v.note, statut: 'brouillon' }, 3000);
       if (v.type !== 'finale' && finaleEnPreparation(c)) await facturerSolde(c);
       dire('Facture créée. Vérifiez-la avant de l’envoyer.');
@@ -215,7 +216,7 @@ const actions = {
     },
     retirer: p && (async () => { await retirer('paiements', p.id); dessiner(); dire('Paiement retiré.'); suivreQb(f.id); }) }); },
   chantier: (f) => outils.ouvrirChantier(f.chantier_id),
-  supprimer: async (f) => { if (await confirmer('Supprimer ce brouillon ?', `La facture n° ${f.numero} n’a pas été envoyée. Elle sera supprimée pour de bon.`)) essayer(async () => { await retirer('factures', f.id); if (f.type !== 'finale') await suivreFinale(f.chantier_id); outils.aller('p-factures'); }, 'Rien n’a été supprimé.'); },
+  supprimer: async (f) => { if (etatDe(f).paye) return dire('Un paiement est inscrit sur cette facture : retirez-le d’abord.', 'error'); if (await confirmer('Supprimer ce brouillon ?', `La facture n° ${f.numero} n’a pas été envoyée. Elle sera supprimée pour de bon.`)) essayer(async () => { await retirer('factures', f.id); if (f.type !== 'finale') await suivreFinale(f.chantier_id); outils.aller('p-factures'); }, 'Rien n’a été supprimé.'); },
   annuler: async (f) => { if (await confirmer('Annuler cette facture ?', `La facture n° ${f.numero} reste dans la liste, mais ne compte plus. Prévenez votre client si elle a été envoyée.`, 'Annuler la facture')) essayer(async () => { if (!etatDe(factureDe(f.id)).paye) { await garder('factures', { id: f.id, statut: 'annulee' }); if (f.type !== 'finale') await suivreFinale(f.chantier_id); } dessiner(); suivreQb(f.id); }); }
 };
 export function demarrer(fournis) {

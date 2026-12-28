@@ -4,7 +4,7 @@ import { e, dire, essayer, confirmer, formulaire } from './outils.js';
 import { S, relire, chantierDe, factureDe, soumissionDe, avecProduction } from './donnees.js';
 import { decidee } from './doc/documents.js';
 import { assurerChantier } from './chantiers.js';
-import { depotDe, etatDe, factureDepot } from './factures.js';
+import { depotDe, etatDe, factureDuDepot } from './factures.js';
 
 const RAISONS = {
   non_verifie: 'L’origine de cet avis n’a pas pu être vérifiée. Regardez votre compte bancaire avant de confirmer.', adresse: 'Cet avis était adressé à un autre courriel que le vôtre. Regardez votre compte bancaire avant de confirmer.',
@@ -18,7 +18,7 @@ export const aVerifier = () => S.virements.filter((v) => v.statut === 'a_verifie
 const chantierSigne = (s) => S.chantiers.find((c) => c.soumission_id === s.id && c.statut !== 'annule');
 function ouverts() {
   const factures = S.factures.filter((f) => f.statut === 'envoyee' && etatDe(f).solde > 0).map((f) => ({ cle: `f:${f.id}`, nom: f.client?.nom || 'Sans nom', quoi: `${f.type === 'depot' ? 'dépôt, ' : ''}facture n° ${f.numero}`, attendu: etatDe(f).solde }));
-  const depots = !avecProduction() ? [] : S.soumissions.filter((s) => decidee(s) && totauxSoumission(s).depot > 0).filter((s) => { const c = chantierSigne(s); return !c || (c.statut !== 'termine' && !depotDe(c).f); }).map((s) => ({ cle: `s:${s.id}`, nom: s.client?.nom || 'Sans nom', quoi: `dépôt, soumission n° ${s.numero}`, attendu: totauxSoumission(s).depot }));
+  const depots = !avecProduction() ? [] : S.soumissions.filter((s) => decidee(s) && totauxSoumission(s).depot > 0).filter((s) => { const c = chantierSigne(s); return !c || (c.statut !== 'termine' && !depotDe(c).f && !depotDe(c).recu); }).map((s) => ({ cle: `s:${s.id}`, nom: s.client?.nom || 'Sans nom', quoi: `dépôt, soumission n° ${s.numero}`, attendu: totauxSoumission(s).depot }));
   return [...factures, ...depots];
 }
 const propose = (v) => ouverts().find((o) => o.cle === (v.facture_id ? `f:${v.facture_id}` : `s:${v.soumission_id}`));
@@ -36,8 +36,8 @@ export function carteVirements() {
 const appeler = async (outils, corps) => { const r = await outils.base.appelClient(corps); await relire('virements', 'factures', 'paiements', 'suivis'); if (!r.ok) { outils.rafraichir(); throw Object.assign(new Error(r.erreur), { code: 'P0001' }); } return r; };
 async function inscrire(outils, v, cle) {
   let id = cle.slice(2);
-  // Le dépôt n'a pas encore sa facture : le chantier et la facture se créent d'abord, une seule fois
-  if (cle.startsWith('s:')) { const c = await assurerChantier(soumissionDe(id)), d = depotDe(c); id = (await factureDepot(chantierDe(c.id), { montant: cent(d.montant - d.paye), le: ymd(), echeance: plusJours(ymd(), 3) })).id; }
+  // Un dépôt s’inscrit sur la facture finale : le chantier et la facture se préparent d’abord
+  if (cle.startsWith('s:')) { const c = await assurerChantier(soumissionDe(id)); id = (await factureDuDepot(chantierDe(c.id))).id; }
   const r = await appeler(outils, { action: 'virement_confirmer', virement: v.id, facture: id }), f = factureDe(id);
   outils.rafraichir();
   dire(r.trop > 0 ? `Inscrit. Le client a envoyé ${argentCents(r.trop)} de trop : convenez-en avec lui.` : `Paiement de ${argentCents(r.recu)} inscrit pour ${f?.client?.nom || 'votre client'}.`);

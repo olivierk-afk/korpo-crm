@@ -222,6 +222,8 @@ export function lignesNettes(f) {
   const t = totauxFacture(f), lignes = (f.lignes || []).filter((l) => Number(l.montant));
   return t.retenue || lignes.some((l) => Number(l.montant) < 0) ? [{ nom: `${lignes.map((l) => l.nom).join(', ')} (net${t.retenue ? ` de la retenue de ${argentCents(t.retenue)}` : ''})`, montant: t.net }] : lignes;
 }
+// Un dépôt n’a pas sa propre facture : c’est un paiement marqué « Dépôt » sur la facture finale
+export const estDepot = (p) => String(p.note || '').startsWith('Dépôt');
 export function etatFacture(f, paiements, aujourdhui = ymd()) {
   const t = totauxFacture(f), paye = cent(somme(paiements.filter((p) => p.facture_id === f.id), 'montant')), solde = cent(t.total - paye);
   const etat = ['brouillon', 'annulee'].includes(f.statut) ? f.statut : solde <= 0 ? 'payee' : f.echeance && f.echeance < aujourdhui ? 'retard' : paye > 0 ? 'partielle' : 'envoyee';
