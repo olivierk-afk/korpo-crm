@@ -359,3 +359,9 @@ html body .marque-site .adopter { min-height: 3rem; border-radius: 999px; backgr
   .cal-filtres { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .cal-filtres label { flex: none; white-space: nowrap; font-size: .74rem; }
 }
+/* Résumé d’un rendez-vous du calendrier */
+.resume-rdv section { display: grid; gap: .45rem; border-top: 1px solid var(--border); padding-top: .7rem; } .resume-rdv h4 { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; opacity: .65; }
+.resume-carte { position: relative; height: 10rem; border-radius: 1rem; overflow: hidden; border: 1px solid var(--border); } .resume-carte > p { position: absolute; inset: 0; display: grid; place-items: center; font-size: .85rem; opacity: .7; } .resume-carte.sans { height: 3.5rem; }
+.resume-ligne, .resume-personne { display: grid; min-width: 0; } .resume-ligne small, .resume-personne small { opacity: .7; } .resume-ligne a { font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
+.resume-bulles { position: sticky; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; padding: .7rem 0 .1rem; background: var(--bg-card); border-top: 1px solid var(--border); }
+.resume-bulles > * { text-decoration: none; display: grid; justify-items: center; gap: .3rem; font-size: .75rem; font-weight: 600; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; } .resume-bulles i { display: grid; place-items: center; width: 3.1rem; height: 3.1rem; border-radius: 50%; border: 1px solid var(--border); font-style: normal; } .resume-bulles svg { width: 1.35rem; height: 1.35rem; } .resume-bulles :disabled { opacity: .35; cursor: default; }

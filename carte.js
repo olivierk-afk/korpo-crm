@@ -2,6 +2,7 @@
 import { ymd, semaineDe, dateCourte, heuresDe, heuresTexte, travaille, nombre, somme } from './calcul.js';
 import { $, e, ico, dire, essayer, confirmer, onglets, tel, vide } from './outils.js';
 import { S, chantierDe, employeDe, equipeDe, dans, nomChantier, presents, estEquipe, moi, modifierChantier, nomStatut } from './donnees.js';
+import { chercherAdresse } from './base.js';
 import { affectationsDe, equipesDe, joursPrevus, rangJour, lienItineraire, pastilleEquipe } from './chantiers.js';
 import { chrono, heureCourte, arreter } from './heures.js';
 
@@ -65,12 +66,29 @@ export function dessiner() {
 
 // ---------- La carte ----------
 // Les noms de lieux en français quand ils existent ; les numéros de route ne changent pas
-const enFrancais = () => { for (const c of carte.getStyle().layers) if (JSON.stringify(c.layout?.['text-field'] || '').includes('name')) carte.setLayoutProperty(c.id, 'text-field', ['coalesce', ['get', 'name:fr'], ['get', 'name']]); };
+const enFrancais = (vue = carte) => { for (const c of vue.getStyle().layers) if (JSON.stringify(c.layout?.['text-field'] || '').includes('name')) vue.setLayoutProperty(c.id, 'text-field', ['coalesce', ['get', 'name:fr'], ['get', 'name']]); };
 const ajouter = (balise, champs) => new Promise((ok, non) => { const x = Object.assign(document.createElement(balise), champs, { crossOrigin: 'anonymous', onload: ok, onerror: () => non(new Error('Carte injoignable')) }); document.head.append(x); });
+// La bibliothèque de carte ne se télécharge qu’une fois
+let librairie = null;
+const bibliotheque = () => (librairie ||= Promise.all([ajouter('link', { rel: 'stylesheet', href: `${LIB}.css`, integrity: SIGNATURES.css }), ajouter('script', { src: `${LIB}.js`, integrity: SIGNATURES.js })]).catch((x) => { librairie = null; throw x; }));
+
+// Petite carte d’un seul endroit, pour le résumé du calendrier
+export async function miniCarte(boite, lieu) {
+  let { lat, lng } = lieu;
+  if (!lat || !lng) [{ lat, lng } = {}] = await chercherAdresse(lieu.adresse);
+  if (!lat || !lng) throw new Error('Adresse introuvable');
+  await bibliotheque();
+  const m = window.maplibregl, point = [Number(lng), Number(lat)], vue = new m.Map({ container: boite, style: style(), center: point, zoom: 14, interactive: false, attributionControl: { compact: true } });
+  new m.Marker().setLngLat(point).addTo(vue);
+  vue.on('style.load', () => enFrancais(vue));
+  vue.once('load', () => boite.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')); // la mention reste derrière le « i »
+  return vue;
+}
+
 function preparer() {
   chargement ||= (async () => {
     try {
-      await Promise.all([ajouter('link', { rel: 'stylesheet', href: `${LIB}.css`, integrity: SIGNATURES.css }), ajouter('script', { src: `${LIB}.js`, integrity: SIGNATURES.js })]);
+      await bibliotheque();
       const boite = $('carte');
       boite.innerHTML = '';
       const m = window.maplibregl;
@@ -78,7 +96,7 @@ function preparer() {
         locale: { 'NavigationControl.ZoomIn': 'Agrandir', 'NavigationControl.ZoomOut': 'Réduire', 'GeolocateControl.FindMyLocation': 'Me situer', 'CooperativeGesturesHandler.MobileHelpText': 'Utilisez deux doigts pour bouger la carte' } });
       carte.addControl(new m.NavigationControl({ showCompass: false }), 'top-right');
       carte.on('click', (ev) => poserIci(ev.lngLat));
-      carte.on('style.load', enFrancais); // aussi après un changement de mode clair ou sombre
+      carte.on('style.load', () => enFrancais()); // aussi après un changement de mode clair ou sombre
       new ResizeObserver(() => carte.resize()).observe(boite);
       await new Promise((ok) => carte.once('style.load', ok));
       return true;

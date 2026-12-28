@@ -1,10 +1,12 @@
 // Calendrier des équipes : la semaine, le mois, la pluie. Une barre se glisse d'un jour ou d'une équipe à l'autre.
-import { ymd, plusJours, ecartJours, semaineDe, debutSemaine, midi, dateCourte, dateLongue, heureTexte, travaille, joursDe, ouvrable, decaler, enConflit, resumerMeteo, ferme, conge, nombre } from './calcul.js';
+import { ymd, plusJours, ecartJours, semaineDe, debutSemaine, midi, dateCourte, dateLongue, heureTexte, heuresDe, heuresTexte, somme, travaille, joursDe, ouvrable, decaler, enConflit, resumerMeteo, ferme, conge, nombre } from './calcul.js';
 import { $, e, ico, dire, essayer, fenetre, enTete, peindre, onglets, vide } from './outils.js';
-import { S, garder, relire, chantierDe, equipeDe, dans, nomChantier, membresDe, presents, estEquipe as estTerrain, estVendeur, moi, modifierChantier, suivreEquipes } from './donnees.js';
+import { S, garder, relire, chantierDe, employeDe, equipeDe, dans, nomChantier, membresDe, presents, estEquipe as estTerrain, estVendeur, moi, modifierChantier, suivreEquipes } from './donnees.js';
 // L'équipe et le vendeur regardent l'horaire ; le bureau le change
 const estEquipe = () => estTerrain() || estVendeur();
 import { planifier, dureeSuggeree, lienItineraire } from './chantiers.js';
+import { chrono, heureCourte } from './heures.js';
+import { miniCarte } from './carte.js';
 
 export const tables = ['affectations', 'chantiers', 'equipes', 'employes', 'heures', 'budgets', 'leads'];
 let outils = {}, vue = innerWidth < 768 ? 'jour' : 'semaine', jour = ymd(), glisse = null, meteo = {}, ville = '', meteoLe = 0;
@@ -168,24 +170,60 @@ async function poser(ev, rang) {
   if (await essayer(async () => { await garder('affectations', neuf); await suivreEquipes(chantierDe(a.chantier_id)); })) { dessiner(); dire(enTrop({ ...a, ...neuf }) ? 'Déplacé, mais cette équipe a maintenant deux chantiers en même temps.' : 'Horaire déplacé.', enTrop({ ...a, ...neuf }) ? 'error' : 'success'); }
 }
 
-// Un rendez-vous s'ouvre d'abord en résumé : la fiche complète reste à un toucher
+// Un toucher sur le calendrier ouvre le résumé complet : carte, équipe, client et les quatre actions
+const quandRdv = (l) => `${dateLongue(l.relance_le)}${l.relance_heure ? ` · ${heureTexte(l.relance_heure)}${l.relance_fin > l.relance_heure ? ` à ${heureTexte(l.relance_fin)}` : ''}` : ''}`;
+const numeroDe = (t) => String(t || '').replace(/[^\d+]/g, '');
+const info = (titre, valeur, lien) => (valeur ? `<div class="resume-ligne"><small>${titre}</small>${lien ? `<a href="${e(lien)}">${e(valeur)}</a>` : `<b>${e(valeur)}</b>`}</div>` : '');
+const infosClient = (x) => `<section><h4>Client</h4>${info('Nom', x.nom)}${info('Téléphone', x.telephone, x.telephone && `tel:${numeroDe(x.telephone)}`)}${info('Courriel', x.courriel, x.courriel && `mailto:${x.courriel}`)}${info('Adresse', x.adresse)}</section>`;
+const personne = (nom, detail) => `<div class="resume-personne"><b>${e(nom)}</b><small>${detail}</small></div>`;
+const bulle = (nom, icone, href, neuf) => (href ? `<a href="${e(href)}"${neuf ? ' target="_blank" rel="noopener"' : ''}><i>${ico(icone)}</i>${nom}</a>` : `<button type="button"${href === false ? ' data-ouvrir' : ' disabled'}><i>${ico(icone)}</i>${nom}</button>`);
+const bulles = (x, lieu, derniere) => `<nav class="resume-bulles">${bulle('Appeler', 'telephone', x.telephone && `tel:${numeroDe(x.telephone)}`)}${bulle('Texto', 'bulle', x.telephone && `sms:${numeroDe(x.telephone)}`)}${bulle('Itinéraire', 'boussole', (lieu.adresse || lieu.lat) && lienItineraire(lieu), true)}${derniere}</nav>`;
+
+function resume(titre, contenu, lieu) {
+  const situable = lieu.adresse || lieu.lat;
+  const f = fenetre(`<div class="kx-pipe-fiche">${enTete(titre)}${situable ? '<div class="resume-carte"><p>Chargement de la carte…</p></div>' : ''}${contenu}</div>`, 'petite resume-rdv');
+  if (!situable) return f;
+  const boite = f.querySelector('.resume-carte');
+  let vue = null, ferme = false;
+  f.addEventListener('close', () => { ferme = true; vue?.remove(); });
+  miniCarte(boite, lieu).then((v) => { vue = v; if (ferme) v.remove(); else boite.querySelector('p')?.remove(); }, () => { boite.classList.add('sans'); boite.innerHTML = '<p>Carte non disponible pour cette adresse.</p>'; });
+  return f;
+}
+
 function voirRdv(id) {
   const l = (S.leads || []).find((x) => x.id === id);
   if (!l) return;
   const note = [...(l.historique || [])].reverse().find((h) => h.type === 'note' && h.texte)?.texte || '';
-  const ligne = (titre, valeur) => (valeur ? `<p><small>${titre}</small><br><b>${e(valeur)}</b></p>` : '');
-  const f = fenetre(`<div class="kx-pipe-fiche">${enTete(nomRdv(l))}<p><b>${dateLongue(l.relance_le)}${l.relance_heure ? ` · ${heureTexte(l.relance_heure)}${l.relance_fin > l.relance_heure ? ` à ${heureTexte(l.relance_fin)}` : ''}` : ''}</b></p>
-    ${ligne('Représentant', qui(l))}${ligne('Personne à rencontrer', l.contact !== l.entreprise ? l.contact : '')}${ligne('Téléphone', l.telephone)}${ligne('Courriel', l.courriel)}${ligne('Adresse', l.adresse)}${ligne('Dernière note', note.slice(0, 300))}
-    <div class="kx-pipe-avenir">${l.telephone ? `<a class="ui-btn ui-btn-outline" href="tel:${e(String(l.telephone).replace(/[^\d+]/g, ''))}">${ico('telephone')} Appeler</a>` : ''}${l.adresse ? `<a class="ui-btn ui-btn-outline" href="${lienItineraire(l)}" target="_blank" rel="noopener">${ico('boussole')} Itinéraire</a>` : ''}<button type="button" class="ui-btn ui-btn-primary" data-fiche>Ouvrir la fiche</button></div></div>`, 'petite resume-rdv');
-  f.querySelector('[data-fiche]').onclick = () => { f.close(); outils.aller('tab-pipeline', l.id); };
+  const f = resume(nomRdv(l), `<p><b>${quandRdv(l)}</b></p>
+    <section><h4>Représentant</h4>${qui(l) ? personne(qui(l), 'Responsable du rendez-vous') : '<p>Personne n’est encore choisi.</p>'}</section>
+    ${infosClient({ nom: [l.contact, l.entreprise].filter((v, i, t) => v && t.indexOf(v) === i).join(' · '), telephone: l.telephone, courriel: l.courriel, adresse: l.adresse })}
+    ${note ? `<section><h4>Dernière note</h4><p>${e(note.slice(0, 300))}</p></section>` : ''}
+    ${bulles(l, l, bulle('Fiche', 'personne', false))}`, l);
+  f.querySelector('[data-ouvrir]').onclick = () => { f.close(); outils.aller('tab-pipeline', l.id); };
+}
+
+// Depuis quand : le pointage ouvert d’abord, sinon les heures déjà faites sur ce chantier
+function equipeSurPlace(a, c) {
+  const q = equipeDe(a.equipe_id), sur = presents(c.id);
+  const ids = [...new Set([...membresDe(a.equipe_id).map((x) => x.id), ...sur.map((h) => h.employe_id)])];
+  const gens = ids.map((id) => {
+    const x = employeDe(id), h = sur.find((p) => p.employe_id === id), faites = somme(dans('heures', 'chantier_id', c.id).filter((p) => p.employe_id === id), heuresDe);
+    const depuis = h && (ymd(new Date(h.debut)) === ymd() ? heureCourte(h.debut) : `${dateCourte(ymd(new Date(h.debut)))} à ${heureCourte(h.debut)}`);
+    return personne(x?.nom || 'Employé', h ? `<span class="etat bon"><i class="vivant"></i>Sur place</span> depuis ${depuis} · ${chrono(h)}` : faites ? `${heuresTexte(faites)} sur ce chantier` : 'Pas encore pointé');
+  });
+  return `<section><h4>${e(q?.nom || 'Équipe à choisir')}</h4>${gens.join('') || `<p>${q?.sous_traitant ? 'Sous-traitant.' : 'Aucun employé dans cette équipe.'}</p>`}</section>`;
 }
 
 function voirAffectation(id) {
   const a = S.affectations.find((x) => x.id === id), c = chantierDe(a.chantier_id);
   if (!c) { if (!estEquipe()) planifier(null, a); return; }
-  const f = fenetre(`<div class="kx-pipe-fiche">${enTete(nomChantier(c))}<p>${e(c.adresse || 'Aucune adresse')}</p><p><b>${e(equipeDe(a.equipe_id)?.nom || 'Équipe à choisir')}</b> · ${dateLongue(a.debut)}${a.fin !== a.debut ? ` au ${dateLongue(a.fin)}` : ''}${a.heure_debut ? ` · ${heureTexte(a.heure_debut)}` : ''}</p>${a.note ? `<p>${e(a.note)}</p>` : ''}${enTrop(a) ? `<p class="bandeau">${e(motConflit(a))}</p>` : ''}
-    <div class="kx-pipe-avenir">${c.adresse ? `<a href="${lienItineraire(c)}" target="_blank" rel="noopener" class="ui-btn ui-btn-outline">${ico('boussole')} Itinéraire</a>` : ''}${estVendeur() ? '' : '<button type="button" class="ui-btn ui-btn-outline" data-chantier>Ouvrir le chantier</button>'}${estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-modifier>Changer l’horaire</button>'}</div></div>`);
-  if (f.querySelector('[data-chantier]')) f.querySelector('[data-chantier]').onclick = () => { f.close(); outils.ouvrirChantier(c.id); };
+  const client = c.client || {};
+  const f = resume(nomChantier(c), `<p><b>${dateLongue(a.debut)}${a.fin !== a.debut ? ` au ${dateLongue(a.fin)}` : ''}${a.heure_debut ? ` · ${heureTexte(a.heure_debut)}` : ''}</b></p>${a.note ? `<p>${e(a.note)}</p>` : ''}${enTrop(a) ? `<p class="bandeau">${e(motConflit(a))}</p>` : ''}
+    ${equipeSurPlace(a, c)}
+    ${infosClient({ nom: client.nom, telephone: client.telephone, courriel: client.courriel, adresse: c.adresse })}
+    ${estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-outline" data-modifier>Changer l’horaire</button>'}
+    ${bulles(client, c, estVendeur() ? bulle('Courriel', 'courriel', client.courriel && `mailto:${client.courriel}`) : bulle('Chantier', 'maison', false))}`, c);
+  if (f.querySelector('[data-ouvrir]')) f.querySelector('[data-ouvrir]').onclick = () => { f.close(); outils.ouvrirChantier(c.id); };
   if (f.querySelector('[data-modifier]')) f.querySelector('[data-modifier]').onclick = () => { f.close(); planifier(null, a); };
 }
 
