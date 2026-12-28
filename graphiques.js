@@ -39,9 +39,9 @@ export function barresCouchees(lignes, { attribut = '', max = Math.max(1, ...lig
 }
 // Où va chaque dollar : du revenu au profit, chaque coût retire sa part
 export function cascade(revenu, couts, resultat, nomResultat) {
-  let reste = revenu;
+  let fait = 0; // chaque coût part où le précédent finit : l'escalier descend de gauche à droite, le profit reste au bout
   const p = (v) => `${revenu > 0 ? Math.max(0, Math.min(100, (v / revenu) * 100)) : 0}%`, part = (v) => (revenu > 0 ? pourcent((v / revenu) * 100) : '—');
   const rang = (nom, v, gauche, large, classe) => `<div class="etage ${classe}" data-bulle="${e(`${nom}|${argent(v)}|${part(v)} du revenu`)}"><span>${nom}</span><i><u style="left:${p(gauche)};width:${p(large)}"></u></i><b>${argent(v)}</b><small>${part(v)}</small></div>`;
-  return `<div class="cascade">${rang('Revenu', revenu, 0, revenu, 'total')}${couts.filter(([, v]) => v > 0).map(([n, v]) => { reste -= v; return rang(n, v, Math.max(0, reste), Math.min(v, reste + v), 'cout'); }).join('')}${rang(nomResultat, resultat, 0, Math.max(0, resultat), resultat < 0 ? 'total perte' : 'total gain')}</div>`;
+  return `<div class="cascade">${rang('Revenu', revenu, 0, revenu, 'total')}${couts.filter(([, v]) => v > 0).map(([n, v]) => { const debut = fait; fait += v; return rang(n, v, debut, Math.min(v, Math.max(0, revenu - debut)), 'cout'); }).join('')}${rang(nomResultat, resultat, revenu - Math.max(0, resultat), Math.max(0, resultat), resultat < 0 ? 'total perte' : 'total gain')}</div>`;
 }
 export const legende = (series) => `<div class="legende">${series.map(([n, c]) => `<span><i class="point" style="--c:${c}"></i>${e(n)}</span>`).join('')}</div>`;
