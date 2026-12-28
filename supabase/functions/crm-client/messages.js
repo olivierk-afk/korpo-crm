@@ -44,7 +44,10 @@ export const ACTIONS_MESSAGES = {
     const lignes = await x.db.tous('courriels', { compagnie_id: c.id, canal, contact });
     x.exiger(lignes.length, 'Cette conversation n’est pas disponible.', 404);
     const dix = (t) => String(t || '').replace(/\D/g, '').slice(-10), par = m.nom || m.courriel;
-    const deja = (await x.db.tous('leads', { compagnie_id: c.id })).find((l) => (tel && dix(l.telephone) === dix(tel)) || (courriel && String(l.courriel || '').toLowerCase() === courriel));
+    // Un client déjà vendu ou perdu qui écrit pour autre chose a une nouvelle fiche, qui paraît dans le pipeline
+    const deja = (await x.db.tous('leads', { compagnie_id: c.id })).find((l) => !['service', 'perdu'].includes(l.etape) && ((tel && dix(l.telephone) === dix(tel)) || (courriel && String(l.courriel || '').toLowerCase() === courriel)));
+    // La fiche déjà ouverte reçoit ce qui lui manquait
+    if (deja) await x.modifier('leads', deja.id, (l) => ({ telephone: l.telephone || tel, courriel: l.courriel || courriel, adresse: l.adresse || adresse, historique: [...(l.historique || []), { le: x.le, par, type: 'note', texte: `Conversation ${NOMS[canal]} reliée à la fiche.${note ? ` Quand rappeler : ${note}` : ''}` }] }));
     const lead = deja || (await x.db.inserer('leads', { id: crypto.randomUUID(), compagnie_id: c.id, entreprise: entreprise || nom, contact: nom, telephone: tel, courriel, adresse, source: NOMS[canal], etape: 'nouveau', etape_depuis: x.le, activite: 'Appel', relance_le: x.auj, relance_heure: heure, consentement: true, services: [], historique: [{ le: x.le, par, type: 'creation', texte: `Client créé à partir d’une conversation ${NOMS[canal]}`, etape: 'nouveau' }, ...(note ? [{ le: x.le, par, type: 'note', texte: `Quand rappeler : ${note}` }] : [])], cree_le: x.le, maj_le: x.le }));
     for (const y of lignes) await x.db.maj('courriels', y.id, { lead_id: lead.id });
     return x.bien({ lead: lead.id, existait: Boolean(deja) });
