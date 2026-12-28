@@ -168,6 +168,13 @@ export const ACTIONS = {
     // Une invitation reste bonne même si les inscriptions publiques sont fermées ; un accès retiré l'annule
     if (d.invitation) x.exiger(await x.db.un('membres', { compagnie_id: d.compagnie_id, courriel: d.courriel }), 'Cette invitation a été retirée. Demandez-en une autre à votre patron.', 404);
     else x.exiger(ouvertes(x), 'Les inscriptions ne sont pas encore ouvertes.', 403);
+    // Une inscription publique passe toujours par le code, et ses essais limités : le navigateur peut calculer ce premier jeton.
+    // Code reconnu, il est remplacé par un jeton tiré au hasard, seul accepté sans le code
+    if (!d.invitation && !d.verifie && !demande) x.exiger(false, PERIME, 404);
+    if (demande && !d.verifie) {
+      jeton = x.hasard(32);
+      x.exiger(await x.db.maj('inscriptions', i.id, { jeton_hache: await x.sha256(jeton), donnees: { ...d, verifie: true } }, { utilise_le: null }), PERIME, 409);
+    }
     if (!mdp) return x.bien({ entreprise: d.entreprise, courriel: d.courriel, invitation: Boolean(d.invitation), ...(demande ? { jeton } : {}) });
     x.exiger(mdp.length >= 10 && mdp.length <= 72, 'Choisissez un mot de passe d’au moins 10 caractères.');
     // Le lien est pris avant de créer quoi que ce soit : deux clics ne font pas deux entreprises
