@@ -136,7 +136,7 @@ export async function finirChantier(id) {
   const vente = soumissionDe(c.soumission_id), recuLe = vente?.acceptee_le || vente?.vendue_le;
   const resume = (paye, recu) => {
     const t = apercuSolde(c, paye, recu), rang = (n, v, gras = '') => `<div class="rang ${gras}"><span>${n}</span><b>${argentCents(v)}</b></div>`, plus = cent(somme(t.lignes.filter((l) => l.montant > 0), 'montant'));
-    return t.sous <= 0 ? '<p>Tout est déjà facturé : aucune nouvelle facture.</p>' : `${rang('Travaux et extras', plus)}${t.lignes.filter((l) => l.montant < 0).map((l) => rang(e(l.nom), l.montant)).join('')}${t.retenue ? rang('Retenue, facturée plus tard', -t.retenue) : ''}${rang('Taxes', cent(t.tps + t.tvq))}${rang('Facture finale', t.total, 'gros')}`;
+    return t.sous <= 0 ? '<p>Tout est déjà facturé : aucune nouvelle facture.</p>' : `${rang('Travaux et extras', plus)}${t.lignes.filter((l) => l.montant < 0).map((l) => rang(e(l.nom), l.montant)).join('')}${t.retenue ? rang('Retenue, facturée plus tard', -t.retenue) : ''}${rang('Taxes', cent(t.tps + t.tvq))}${t.verse ? `${rang('Facture finale', t.total)}${rang('Dépôt reçu', -t.verse)}${rang('Reste à payer', cent(t.total - t.verse), 'gros')}` : rang('Facture finale', t.total, 'gros')}`;
   };
   formulaire({ titre: deja ? 'Facture finale' : 'Les travaux sont finis ?', bouton: b.revenu > 0 && (apercuSolde(c).sous >= 0.01 || demande) ? (deja ? 'Créer la facture finale' : 'Terminer et créer la facture') : 'Terminer le chantier', classe: 'fin-chantier',
     champs: [avis.length ? { html: `<div class="avis-fin">${avis.map((x) => `<p>${e(x)}</p>`).join('')}</div>` } : null, deja ? null : [{ type: 'date', nom: 'fin', titre: 'Terminé le', valeur: auj, requis: true }],

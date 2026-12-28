@@ -1,5 +1,5 @@
 // Factures : dépôt, avancement, solde, retenue ; paiements ; comptes à recevoir ; impression.
-import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, netDe, estDepot } from './calcul.js';
+import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, estDepot } from './calcul.js';
 import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi, barre, boutonRetour } from './outils.js';
 import { S, garder, retirer, relire, creerNumerote, chantierDe, soumissionDe, factureDe, nomChantier, bilan, argentDe, dans, provisoire } from './donnees.js';
 import { factureHtml, dateEcrite } from './doc/documents.js';
@@ -80,9 +80,8 @@ const retenueDe = (c) => nombre(dans('budgets', 'chantier_id', c.id)[0]?.retenue
 // Ce que donnera la facture finale, selon que le dépôt a été payé ou non
 export function apercuSolde(c, depotPaye, recu) {
   const d = depotDe(c), sans = finaleEnPreparation(c)?.id, lignes = lignesFinales({ contrat: nombre(dans('budgets', 'chantier_id', c.id)[0]?.contrat), soumission: soumissionDe(c.soumission_id), extras: dans('extras', 'chantier_id', c.id), factures: dans('factures', 'chantier_id', c.id).filter((f) => f.id !== sans && !(depotPaye === false && !d.paye && f.id === d.f?.id)), payee: (f) => etatDe(f).etat === 'payee' || (depotPaye && f.id === d.f?.id) });
-  const verse = d.f ? 0 : d.paye || (depotPaye ? nombre(recu) : 0);
-  if (verse) lignes.push({ nom: 'Dépôt déjà payé', montant: -netDe(verse) });
-  return { lignes, ...totauxFacture({ lignes, retenue_pct: retenueDe(c) }) };
+  // Le dépôt sans facture à lui est un paiement : on le soustrait après les taxes, au montant exact reçu
+  return { lignes, verse: d.f ? 0 : d.paye || (depotPaye ? nombre(recu) : 0), ...totauxFacture({ lignes, retenue_pct: retenueDe(c) }) };
 }
 // Le dépôt ne crée pas de facture à lui : il s’inscrit comme paiement sur la facture finale, gardée en préparation
 export async function factureDuDepot(c) {
