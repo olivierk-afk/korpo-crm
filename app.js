@@ -253,8 +253,8 @@ addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key.t
 function habiller() {
   const c = S.compagnie, fonce = couleur(c.couleur, '#242426'), accent = couleur(c.accent, '#ffd65a'), defaut = accent.toLowerCase() === '#ffd65a';
   $('couleurs')?.remove();
-  document.head.insertAdjacentHTML('beforeend', `<style id="couleurs">${styleDocument(fonce, accent, encre(fonce), encre(accent))}
-    :root{--or:${accent};--fonce:${fonce};--sur-or:${encre(accent)};--sur-fonce:${encre(fonce)};--or-nuit:${contraste(accent, fonce) >= 3 ? accent : encre(fonce)};--barre-actif:${contraste(accent, '#242426') >= 3 ? accent : '#fff'}${defaut ? '' : `;--fond-fin:color-mix(in srgb, ${accent} 26%, #f6f4ee)`}}
+  document.head.insertAdjacentHTML('beforeend', `<style id="couleurs">${styleDocument(fonce, accent, c.ecriture || encre(fonce), encre(accent))}
+    :root{--or:${accent};--fonce:${fonce};--sur-or:${encre(accent)};--sur-fonce:${c.ecriture || encre(fonce)}${(c.ecriture || encre(fonce)) === '#ffffff' ? '' : ';--nuit-bien:#14603a;--nuit-mal:#a1261b'};--or-nuit:${contraste(accent, fonce) >= 3 ? accent : encre(fonce)};--barre-actif:${contraste(accent, '#242426') >= 3 ? accent : '#fff'}${defaut ? '' : `;--fond-fin:color-mix(in srgb, ${accent} 26%, #f6f4ee)`}}
     ${defaut ? '' : `html:not(.dark){--accent:color-mix(in srgb, ${accent} 65%, #000)}`}</style>`);
   const logo = image(c.logo);
   $('b-nom').innerHTML = logo ? `${marque(c)}<span>${e(c.nom)}</span>` : marque(c);

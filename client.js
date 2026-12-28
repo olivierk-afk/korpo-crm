@@ -50,7 +50,7 @@ function dessiner() {
   habiller(c);
   document.title = `${nom()} · ${c.nom}`;
   document.querySelector('[data-action="imprimer"]').hidden = Boolean(place); document.querySelector('[data-action="crm"]').hidden = !place;
-  $('cl-page').innerHTML = `<style>${styleDocument(c.couleur, c.accent, encre(c.couleur), encre(c.accent))}</style>${apercu ? '<p class="cl-apercu no-print">Aperçu : c’est ce que voit votre client. Votre visite n’est pas comptée et les boutons sont désactivés.</p>' : ''}
+  $('cl-page').innerHTML = `<style>${styleDocument(c.couleur, c.accent, c.ecriture || encre(c.couleur), encre(c.accent))}</style>${apercu ? '<p class="cl-apercu no-print">Aperçu : c’est ce que voit votre client. Votre visite n’est pas comptée et les boutons sont désactivés.</p>' : ''}
     ${D.essai ? '<p class="cl-apercu no-print" role="status">Essai, non valide : cette entreprise n’est pas encore vérifiée. Ne payez rien et ne signez rien.</p>' : ''}${D.essai ? '<p class="cl-essai">ESSAI — NON VALIDE</p>' : ''}${annonce()}${documentHtml()}<i id="cl-fin"></i>${questions()}${signable ? '<p class="cl-rang no-print" style="justify-content:center;margin-top:18px"><button type="button" class="cl-lien" data-action="refuser">Refuser ce document</button></p>' : ''}`;
   if (apercu) for (const x of $('cl-page').querySelectorAll('form button, form textarea, [data-action="refuser"]')) x.disabled = true;
   $('cl-barre').hidden = !signable;

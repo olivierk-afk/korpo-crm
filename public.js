@@ -18,7 +18,7 @@ export const adresses = (q) => (essai ? essai.chercherAdresse(q) : chercherAdres
 export const appeler = (c, classe = 'cl-btn creux') => (c.telephone ? `<a class="${classe}" href="tel:${e(c.telephone.replace(/[^\d+]/g, ''))}">Appeler</a>` : '');
 export const ecrire = (c) => (c.courriel ? `<a class="cl-btn creux" href="mailto:${e(c.courriel)}">Écrire un courriel</a>` : '');
 export function habiller(c) {
-  for (const [nom, couleur] of [['fonce', c.couleur], ['accent', c.accent]]) { document.documentElement.style.setProperty(`--${nom}`, couleur); document.documentElement.style.setProperty(`--sur-${nom}`, encre(couleur)); }
+  for (const [nom, couleur] of [['fonce', c.couleur], ['accent', c.accent]]) { document.documentElement.style.setProperty(`--${nom}`, couleur); document.documentElement.style.setProperty(`--sur-${nom}`, (nom === 'fonce' && c.ecriture) || encre(couleur)); }
   document.querySelector('meta[name="theme-color"]').content = c.couleur;
   $('cl-marque').innerHTML = marque(c);
 }

@@ -15,7 +15,7 @@
 .ui-card > :is(.ui-title, .titre-ligne) { margin-bottom: .8rem; } .ui-card.champs > * { margin-bottom: 0; }
 .rang { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .28rem 0; font-size: .84rem; } .rang b { font-variant-numeric: tabular-nums; text-align: right; } .rang.fort { font-weight: 700; }
 .rang.gros { font-size: .95rem; } .rang.gros b { font-size: 1.6rem; font-weight: 500; letter-spacing: -.02em; }
-.nuit :is(p, small, .rang > span, .aide, .ecart) { color: rgba(255,255,255,.8); } .nuit .rang.gros b, .nuit .heros { color: var(--or-nuit, var(--or)); } .nuit .bien { color: #7fe0ad; } .nuit .mal { color: #ffaaa2; } .nuit .jauge { background: rgba(255,255,255,.2); }
+.nuit :is(p, small, .rang > span, .aide, .ecart) { color: color-mix(in srgb, var(--sur-fonce, #fff) 80%, transparent); } .nuit .rang.gros b, .nuit .heros { color: var(--or-nuit, var(--or)); } .nuit .bien { color: var(--nuit-bien, #7fe0ad); } .nuit .mal { color: var(--nuit-mal, #ffaaa2); } .nuit .jauge { background: color-mix(in srgb, var(--sur-fonce, #fff) 20%, transparent); }
 .bandeau { padding: .7rem .9rem; border-radius: .9rem; background: var(--attention-fond); color: var(--attention); font-size: .82rem; font-weight: 600; }
 .equipes { display: flex; flex-wrap: wrap; gap: .2rem .7rem; } .equipe { display: inline-flex; align-items: center; gap: .35rem; font-size: .72rem; font-weight: 600; white-space: nowrap; }
 

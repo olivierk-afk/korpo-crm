@@ -53,7 +53,7 @@ const DOCS = {
     contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { numero: d.numero, type: d.type, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ nom: l.nom, montant: Number(l.montant), ...(l.description ? { description: l.description } : {}), ...(l.quantite ? { quantite: Number(l.quantite), prix: Number(l.prix) } : {}) })), retenue_pct: nombre(d.retenue_pct), le: d.le, echeance: d.echeance, note: d.note || '', chantier: c && { nom: c.nom || '', adresse: c.adresse || '' } }; }
   }
 };
-const vitrine = (c) => Object.fromEntries(['nom', 'logo', 'photo', 'adresse', 'telephone', 'courriel', 'site', 'rbq'].map((k) => [k, c[k] || '']).concat([['couleur', couleur(c.couleur, '#242426')], ['accent', couleur(c.accent, '#ffd65a')]]));
+const vitrine = (c) => Object.fromEntries(['nom', 'logo', 'photo', 'adresse', 'telephone', 'courriel', 'site', 'rbq', 'ecriture'].map((k) => [k, c[k] || '']).concat([['couleur', couleur(c.couleur, '#242426')], ['accent', couleur(c.accent, '#ffd65a')]]));
 const coordonneesClient = async (genre, d, db) => (genre === 'extra' ? (await db.un('chantiers', { id: d.chantier_id }))?.client : d.client) || {};
 
 // ---------- Courriels ----------

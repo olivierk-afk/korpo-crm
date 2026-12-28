@@ -53,7 +53,7 @@ const modelesHtml = (l = []) => `<form class="ui-card champs" data-form="modeles
 const produitsHtml = () => { const l = S.articles.filter((a) => !a.service).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')); return `<form class="ui-card champs" data-form="produits"><h2 class="ui-title">Produits enregistrés</h2><p class="aide">Les lignes que vous avez gardées depuis une soumission.</p>${l.map((a) => `<div class="ligne-produit"><input name="p_nom_${e(a.id)}" value="${e(a.nom)}" maxlength="120" aria-label="Nom du produit" required><input name="p_prix_${e(a.id)}" type="number" min="0" step="any" inputmode="decimal" value="${nombre(a.prix) || ''}" aria-label="Prix"><button type="button" data-retirer-produit="${e(a.id)}" aria-label="Retirer ${e(a.nom)}">✕</button></div>`).join('') || '<p class="aide">Aucun produit pour le moment.</p>'}${l.length ? `<div class="kx-pipe-avenir">${bouton}</div>` : ''}</form>`; };
 const apparenceHtml = (c, r, peut) => `<form class="ui-card champs" data-form="styles"><h2 class="ui-title">Style de mes soumissions</h2><p class="aide">Proposé sur chaque nouvelle soumission. Vous pouvez le changer pour un client.</p><div class="choix-styles">${STYLES.map(([k, n, x]) => `<label><input type="radio" name="style_soumission" value="${k}"${(r.style_soumission || 'detaillee') === k ? ' checked' : ''}><b>${n}</b><small>${x}</small></label>`).join('')}</div>${bouton}</form>
     <form class="ui-card champs" data-form="apparence"><h2 class="ui-title">Logo et couleurs</h2><fieldset${peut}><input type="hidden" name="nom" value="${e(c.nom)}"><input type="hidden" name="site" value="${e(c.site || '')}"><div class="marque-lire"><button type="button" class="ui-btn ui-btn-outline" id="lire-marque">Prendre mon logo et mes couleurs sur mon site</button></div>${photo('logo', 'Logo', c.logo, 'PNG à fond transparent de préférence.')}${photo('photo', 'Photo de couverture des soumissions', c.photo, 'Un de vos beaux chantiers, à l’horizontale.')}
-      <div class="rang-champs couleurs-marque"><label>Couleur principale<input name="couleur" type="color" value="${e(c.couleur)}"></label><label>Couleur d’accent<input name="accent" type="color" value="${e(c.accent)}"></label></div><div class="essai-marque"></div>${bouton}</fieldset></form>`;
+      <div class="rang-champs couleurs-marque"><label>Couleur principale<input name="couleur" type="color" value="${e(c.couleur)}"></label><label>Couleur d’accent<input name="accent" type="color" value="${e(c.accent)}"></label></div><label>Couleur de l’écriture sur la couleur principale<select name="ecriture">${[['', 'Automatique (recommandé)'], ['#242426', 'Noire'], ['#ffffff', 'Blanche']].map(([v, nom]) => `<option value="${v}"${(c.ecriture || '') === v ? ' selected' : ''}>${nom}</option>`).join('')}</select></label><div class="essai-marque"></div>${bouton}</fieldset></form>`;
 const listePrete = () => `<label>Partir d’une liste déjà prête<select id="metier-depart"><option value="">Choisir…</option>${Object.entries(METIERS).filter(([, m]) => m.modeles.length).map(([k, m]) => `<option value="${k}">${m.nom}</option>`).join('')}</select><small>Ajoute des services et des modèles de soumission. Vous pouvez en choisir plusieurs, puis tout changer.</small></label>`;
 async function ajouterMetier(metier) {
   const d = departMetier(metier), a = servicesValides((services || S.reglages.services || []).map((s) => ({ ...s, nom: s.nom.trim() }))), b = S.reglages.modeles || [], neufs = (x, deja) => x.filter((y) => !deja.some((z) => z.cle === y.cle || z.nom.toLowerCase() === y.nom.toLowerCase()));
@@ -108,7 +108,7 @@ async function suite(nom, f, b, neuf) {
 }
 function apercu() {
   const f = zone.querySelector('[data-form=apparence]'), a = f.elements.couleur.value, b = f.elements.accent.value, logo = image(f.elements.logo.value);
-  zone.querySelector('.essai-marque').innerHTML = `<span style="background:${e(a)};color:${encre(a)}">${logo ? `<img src="${e(logo)}" alt="">` : e(f.elements.nom.value)}</span><span style="background:${e(b)};color:${encre(b)}">Bouton</span>${contraste(a, b) < 1.6 ? '<small class="mal">Ces deux couleurs se ressemblent trop : vos boutons se verront mal.</small>' : ''}`;
+  zone.querySelector('.essai-marque').innerHTML = `<span style="background:${e(a)};color:${f.elements.ecriture.value || encre(a)}">${logo ? `<img src="${e(logo)}" alt="">` : e(f.elements.nom.value)}</span><span style="background:${e(b)};color:${encre(b)}">Bouton</span>${contraste(a, b) < 1.6 ? '<small class="mal">Ces deux couleurs se ressemblent trop : vos boutons se verront mal.</small>' : ''}`;
 }
 function part() {
   const f = zone.querySelector('[data-form=objectifs]'), p = f.querySelector('[data-part]');
@@ -152,7 +152,7 @@ const envois = {
   },
   styles: (d) => garderReglages({ style_soumission: d.get('style_soumission') || 'detaillee' }),
   apparence: async (d) => {
-    const v = Object.fromEntries(['logo', 'photo', 'couleur', 'accent'].map((k) => [k, String(d.get(k) || '')]));
+    const v = Object.fromEntries(['logo', 'photo', 'couleur', 'accent', 'ecriture'].map((k) => [k, String(d.get(k) || '')]));
     Object.assign(S.compagnie, await outils.base.garderCompagnie(S.compagnie.id, v));
     outils.habiller();
   },

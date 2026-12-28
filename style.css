@@ -161,7 +161,7 @@ main#pages { padding: 2rem 1.5rem 3rem; max-width: 1480px; margin: 0 auto; }
 .kx-kpi { background: var(--bg-card); border: 1px solid var(--border); border-radius: 1.25rem; padding: .9rem 1rem; min-width: 0; }
 .kx-kpi > small, .kx-kpi > span { display: block; font-size: .76rem; color: var(--text-muted); }
 .kx-kpi strong { display: block; font-size: clamp(1.25rem, 2.2vw, 1.75rem); font-weight: 500; letter-spacing: -.02em; margin: .15rem 0; }
-.kx-kpi.nuit, .ui-card.nuit { background: var(--kx-nuit); border-color: transparent; color: #fff; } .kx-kpi.nuit strong { color: var(--or-nuit, var(--or)); } .kx-kpi.nuit > :is(small, span) { color: rgba(255,255,255,.78); }
+.kx-kpi.nuit, .ui-card.nuit { background: var(--kx-nuit); border-color: transparent; color: var(--sur-fonce, #fff); } .kx-kpi.nuit strong { color: var(--or-nuit, var(--or)); } .kx-kpi.nuit > :is(small, span) { color: color-mix(in srgb, var(--sur-fonce, #fff) 78%, transparent); }
 .kx-kpi strong.mal, .mal { color: var(--grave); } .bien { color: var(--bon); }
 .kx-segments { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--glass); border: 1px solid var(--hair); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .kx-segments button { flex: 1 0 auto; min-height: 34px; padding: 0 1rem; border-radius: 999px; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
