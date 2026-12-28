@@ -373,3 +373,5 @@ html body .marque-site .adopter { min-height: 3rem; border-radius: 999px; backgr
 html body .reg-menu button { display: grid; gap: .3rem; align-content: start; text-align: left; padding: 1.1rem 1.2rem; cursor: pointer; color: inherit; font: inherit; }
 .reg-menu b { font-size: 1.05rem; } .reg-menu small { opacity: .72; line-height: 1.4; }
 html body .reg-menu button:hover, html body .reg-menu button:focus-visible { border-color: var(--or); }
+/* Réglages : mini aperçu du style de soumission choisi */
+.apercu-style { zoom: .42; max-height: 62rem; overflow: auto; border: 2px solid rgba(0,0,0,.1); border-radius: 24px; }

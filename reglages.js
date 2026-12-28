@@ -1,7 +1,7 @@
 // Réglages : l'entreprise, ses services, ses objectifs et ses conditions.
 import { AVIS, avisChoisis, nombre, encre, contraste, dateCourte, ymd, VACANCES_CCQ } from './calcul.js';
 import { ico, $, e, dire, essayer, coordonneesBonnes, confirmer, peindre, image, imageEnTexte, choix, onglets } from './outils.js';
-import { STYLES } from './doc/documents.js';
+import { STYLES, soumissionHtml } from './doc/documents.js';
 import { S, garder, retirer, garderConsignes, garderReglages, avecProduction, demandeDepot } from './donnees.js';
 import { servicesValides } from './pipeline.js';
 import { ouvrirMarque } from './marque.js';
@@ -24,6 +24,8 @@ const SECTIONS = [
   ['calendrier', 'Congés et fermetures', 'Les journées que le calendrier saute quand vous planifiez une équipe.'],
   ['avis', 'Notifications', 'Ce qui vous est envoyé par courriel et sur votre téléphone.'],
   ['services', 'Connexions', 'Courriel, textos, paiements, comptabilité et formulaire de demande de votre site.'],
+  ['mes-services', 'Services et prix', 'Vos services, modèles et produits, avec leurs prix : ils remplissent vos soumissions.'],
+  ['mes-conditions', 'Conditions à signer', 'Le texte que votre client accepte en signant une soumission.'],
   ['abonnement', 'Abonnement', 'Votre forfait et son paiement.']
 ];
 const sections = () => SECTIONS.filter(([k]) => avecProduction() || !['facturation', 'calendrier'].includes(k));
@@ -33,10 +35,12 @@ function entete() {
   zone.querySelector('.tete h1').textContent = x ? x[1] : 'Réglages';
   zone.querySelector('.tete p').innerHTML = x ? `<button type="button" class="ui-btn ui-btn-ghost" data-reglage="accueil">← Tous les réglages</button> <span>${e(x[2])}</span>` : e(S.compagnie.nom);
 }
-const menuHtml = () => `<nav class="reg-menu" data-volet="accueil"${onglet === 'accueil' ? '' : ' hidden'} aria-label="Sections des réglages">${sections().map(([k, nom, aide]) => `<button type="button" class="ui-card" data-reglage="${k}"><b>${nom}</b><small>${aide}</small></button>`).join('')}<button type="button" class="ui-card" data-preparer><b>Services, prix et conditions</b><small>Ce qui remplit vos soumissions : services, modèles, produits et conditions à signer.</small></button></nav>`;
+const menuHtml = () => `<nav class="reg-menu" data-volet="accueil"${onglet === 'accueil' ? '' : ' hidden'} aria-label="Sections des réglages">${sections().map(([k, nom, aide]) => `<button type="button" class="ui-card" data-reglage="${k}"><b>${nom}</b><small>${aide}</small></button>`).join('')}</nav>`;
 // Tout ce qui sert à faire une soumission, au même endroit ; on y entre par la page « Soumissions »
 const PREPARER = [['mes-services', 'Mes services'], ['mes-conditions', 'Mes conditions']];
-const enPreparation = () => PREPARER.some(([k]) => k === onglet);
+// Arrivé par la page « Soumissions » : on y retourne. Arrivé par les Réglages : on reste dans les Réglages.
+let preparation = false;
+const enPreparation = () => preparation && PREPARER.some(([k]) => k === onglet);
 let outils = {}, services = null, onglet = 'accueil';
 const volet = (nom, ...piles) => `<div class="${piles.length > 1 ? 'deux-colonnes egales' : 'pile etroite'}" data-volet="${nom}"${nom === onglet ? '' : ' hidden'}>${piles.length > 1 ? piles.map((p) => `<div class="pile">${p}</div>`).join('') : piles[0]}</div>`;
 const champ = (nom, titre, valeur, type = 'text', aide = '', plus = '') => `<label>${titre}<input name="${nom}" type="${type}" value="${e(valeur ?? '')}"${type === 'number' ? ' min="0" step="any" inputmode="decimal"' : ' maxlength="200"'}${plus}>${aide ? `<small>${aide}</small>` : ''}</label>`;
@@ -68,7 +72,7 @@ const modelesHtml = (l = []) => `<form class="ui-card champs" data-form="modeles
     ${l.map((m) => `<div class="ligne-service"><input name="m_${e(m.cle)}" value="${e(m.nom)}" maxlength="60" aria-label="Nom du modèle"><button type="button" data-retirer-modele="${e(m.cle)}" aria-label="Retirer le modèle ${e(m.nom)}">✕</button></div>`).join('')}${l.length ? `<div class="kx-pipe-avenir">${bouton}</div>` : ''}
     </form>`;
 const produitsHtml = () => { const l = S.articles.filter((a) => !a.service).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')); return `<form class="ui-card champs" data-form="produits"><h2 class="ui-title">Produits enregistrés</h2><p class="aide">Les lignes que vous avez gardées depuis une soumission.</p>${l.map((a) => `<div class="ligne-produit"><input name="p_nom_${e(a.id)}" value="${e(a.nom)}" maxlength="120" aria-label="Nom du produit" required><input name="p_prix_${e(a.id)}" type="number" min="0" step="any" inputmode="decimal" value="${nombre(a.prix) || ''}" aria-label="Prix"><button type="button" data-retirer-produit="${e(a.id)}" aria-label="Retirer ${e(a.nom)}">✕</button></div>`).join('') || '<p class="aide">Aucun produit pour le moment.</p>'}${l.length ? `<div class="kx-pipe-avenir">${bouton}</div>` : ''}</form>`; };
-const apparenceHtml = (c, r, peut) => `<form class="ui-card champs" data-form="styles"><h2 class="ui-title">Style de mes soumissions</h2><p class="aide">Proposé sur chaque nouvelle soumission. Vous pouvez le changer pour un client.</p><div class="choix-styles">${STYLES.map(([k, n, x]) => `<label><input type="radio" name="style_soumission" value="${k}"${(r.style_soumission || 'detaillee') === k ? ' checked' : ''}><b>${n}</b><small>${x}</small></label>`).join('')}</div>${bouton}</form>
+const apparenceHtml = (c, r, peut) => `<form class="ui-card champs" data-form="styles"><h2 class="ui-title">Style de mes soumissions</h2><p class="aide">Proposé sur chaque nouvelle soumission. Vous pouvez le changer pour un client.</p><div class="choix-styles">${STYLES.map(([k, n, x]) => `<label><input type="radio" name="style_soumission" value="${k}"${(r.style_soumission || 'detaillee') === k ? ' checked' : ''}><b>${n}</b><small>${x}</small></label>`).join('')}</div><p class="aide">Aperçu du style choisi, avec des travaux inventés.</p><div class="apercu-style" inert></div>${bouton}</form>
     <form class="ui-card champs" data-form="apparence"><h2 class="ui-title">Logo et couleurs</h2><fieldset${peut}><input type="hidden" name="nom" value="${e(c.nom)}"><input type="hidden" name="site" value="${e(c.site || '')}"><div class="marque-lire"><button type="button" class="ui-btn ui-btn-outline" id="lire-marque">Prendre mon logo et mes couleurs sur mon site</button></div>${photo('logo', 'Logo', c.logo, 'PNG à fond transparent de préférence.')}${photo('photo', 'Photo de couverture des soumissions', c.photo, 'Un de vos beaux chantiers, à l’horizontale.')}
       <div class="rang-champs couleurs-marque"><label>Couleur principale<input name="couleur" type="color" value="${e(c.couleur)}"></label><label>Couleur d’accent<input name="accent" type="color" value="${e(c.accent)}"></label></div><label>Couleur de l’écriture sur la couleur principale<select name="ecriture">${[['', 'Automatique (recommandé)'], ['#242426', 'Noire'], ['#ffffff', 'Blanche']].map(([v, nom]) => `<option value="${v}"${(c.ecriture || '') === v ? ' selected' : ''}>${nom}</option>`).join('')}</select></label><div class="essai-marque"></div>${bouton}</fieldset></form>`;
 const listePrete = () => `<label>Partir d’une liste déjà prête<select id="metier-depart"><option value="">Choisir…</option>${Object.entries(METIERS).filter(([, m]) => m.modeles.length).map(([k, m]) => `<option value="${k}">${m.nom}</option>`).join('')}</select><small>Ajoute des services et des modèles de soumission. Vous pouvez en choisir plusieurs, puis tout changer.</small></label>`;
@@ -92,7 +96,7 @@ function verificationHtml(c) {
 export function dessiner() {
   const c = S.compagnie, r = S.reglages, prod = avecProduction(), peut = S.profil.role === 'proprietaire' ? '' : ' disabled';
   services ??= structuredClone(servicesValides(r.services));
-  peindre(zone, `<div class="tete"><div><h1>${enPreparation() ? 'Mes modèles et prix' : ''}</h1><p>${enPreparation() ? '<button type="button" class="ui-btn ui-btn-ghost" data-page="p-soumissions">← Retour aux soumissions</button> <button type="button" class="ui-btn ui-btn-primary" data-page="p-soumissions" data-id="nouvelle">+ Nouvelle soumission</button>' : ''}</p></div>${enPreparation() ? onglets(PREPARER, onglet, 'data-reglage') : ''}</div>
+  peindre(zone, `<div class="tete"><div><h1>${enPreparation() ? 'Mes modèles et prix' : ''}</h1><p>${enPreparation() ? '<button type="button" class="ui-btn ui-btn-ghost" data-page="p-soumissions">← Retour aux soumissions</button>' : ''}</p></div>${enPreparation() ? onglets(PREPARER, onglet, 'data-reglage') : ''}</div>
     ${menuHtml()}
     ${volet('entreprise', `${verificationHtml(c)}<form class="ui-card champs" data-form="compagnie"><h2 class="ui-title">Entreprise</h2><fieldset${peut}><p class="aide">Ces informations s’impriment sur vos soumissions et vos factures.</p>${champ('nom', 'Nom', c.nom, 'text', '', c.verifie_le ? ' required readonly' : ' required')}${champ('adresse', 'Adresse', c.adresse)}<div class="rang-champs">${champ('telephone', 'Téléphone', c.telephone, 'tel')}${champ('courriel', 'Courriel', c.courriel, 'email')}</div><div class="rang-champs">${champ('site', 'Site web', c.site)}${champ('rbq', 'Licence RBQ', c.rbq, 'text', '', c.verifie_le ? ' readonly' : '')}</div>${bouton}</fieldset></form>`
     )}${prod ? volet('calendrier', congesHtml(r.conges)) : ''}
@@ -126,7 +130,24 @@ async function suite(nom, f, b, neuf) {
   b.textContent = 'Enregistré ✓';
   setTimeout(() => { b.textContent = texte; }, 2500);
 }
+// Un faux chantier suffit pour voir ce qui change d'un style à l'autre
+let photoVide = '';
+function photoExemple() {
+  if (!photoVide) {
+    const t = Object.assign(document.createElement('canvas'), { width: 600, height: 400 }), x = t.getContext('2d');
+    x.fillStyle = '#c9c4bb'; x.fillRect(0, 0, 600, 400); x.fillStyle = '#55514a'; x.font = '36px sans-serif'; x.textAlign = 'center'; x.fillText('Votre photo', 300, 212);
+    photoVide = t.toDataURL('image/png');
+  }
+  return photoVide;
+}
+function apercuStyle() {
+  const boite = zone.querySelector('.apercu-style'), style = zone.querySelector('[name=style_soumission]:checked')?.value || 'detaillee';
+  const lignes = [{ nom: 'Préparation', description: 'Protection des lieux et démolition.', quantite: 1, prix: 1200 }, { nom: 'Travaux principaux', description: 'Matériaux et installation.', quantite: 1, prix: 6800 }, { nom: 'Finition améliorée', description: 'Une option proposée au client.', quantite: 1, prix: 900, optionnel: true }];
+  const s = { client: { nom: 'Client exemple' }, lignes, rabais: 0, depot_pct: 15, style, photos: [photoExemple(), photoExemple()] };
+  boite.innerHTML = soumissionHtml(s, S.compagnie).replace(/ name="/g, ' data-n="');
+}
 function apercu() {
+  apercuStyle();
   const f = zone.querySelector('[data-form=apparence]'), a = f.elements.couleur.value, b = f.elements.accent.value, logo = image(f.elements.logo.value);
   zone.querySelector('.essai-marque').innerHTML = `<span style="background:${e(a)};color:${f.elements.ecriture.value || encre(a)}">${logo ? `<img src="${e(logo)}" alt="">` : e(f.elements.nom.value)}</span><span style="background:${e(b)};color:${encre(b)}">Bouton</span>${contraste(a, b) < 1.6 ? '<small class="mal">Ces deux couleurs se ressemblent trop : vos boutons se verront mal.</small>' : ''}`;
 }
@@ -189,12 +210,13 @@ const envois = {
   }
 };
 const CARTES = { offerts: ['mes-services', 'services'], facturation: ['facturation', 'conditions'], textes: ['mes-conditions', 'soumissions'] };
-export function ouvrir(id) { services = null; viser = CARTES[id] || null; if (viser) [onglet] = viser; else if ([...SECTIONS, ...PREPARER].some(([c]) => c === id)) onglet = id; else onglet = 'accueil'; }
+export function ouvrir(id) { services = null; preparation = id === 'mes-services'; viser = CARTES[id] || null; if (viser) [onglet] = viser; else if ([...SECTIONS, ...PREPARER].some(([c]) => c === id)) onglet = id; else onglet = 'accueil'; }
 export function demarrer(fournis) {
   outils = fournis;
   demarrerServices(fournis, zone);
   zone.addEventListener('change', async (ev) => {
     if (ev.target.id === 'metier-depart') { const m = ev.target.value; ev.target.value = ''; if (m) essayer(() => ajouterMetier(m)); return; }
+    if (ev.target.name === 'style_soumission') return apercuStyle();
     if (ev.target.name === 'avec_depot') { zone.querySelector('[data-pct-depot]').hidden = !ev.target.checked; return; }
     if (ev.target.name === 'regle') { zone.querySelector('[data-paques]').hidden = ev.target.value !== 'normes'; return; }
     const web = ev.target.closest('#formulaire-web');
@@ -211,7 +233,6 @@ export function demarrer(fournis) {
   zone.addEventListener('input', (ev) => { if (ev.target.dataset.i) services[ev.target.dataset.i].nom = ev.target.value; else if (ev.target.closest('[data-form=apparence]')) apercu(); else part(); });
   zone.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
-    if (b?.hasAttribute('data-preparer')) { ouvrir('mes-services'); dessiner(); return scrollTo(0, 0); }
     if (b?.dataset.reglage) {
       onglet = b.dataset.reglage;
       for (const x of zone.querySelectorAll('[data-volet]')) x.hidden = x.dataset.volet !== onglet;

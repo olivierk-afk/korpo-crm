@@ -53,7 +53,32 @@ function trajet() {
   return arrets.length > 1 ? `https://www.google.com/maps/dir/?${new URLSearchParams({ api: 1, destination: arrets.at(-1), waypoints: arrets.slice(0, -1).join('|') })}` : '';
 }
 
+// Une adresse tapée sans choisir de suggestion (ou importée) n'a pas de position : on la cherche, une fois.
+// On ne place que si le numéro, la rue et la ville concordent ; sinon « Placer sur la carte » reste là.
+const simple = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9,]+/g, ' ');
+export function bonneAdresse(tapee, trouvees) {
+  const [rue, reste = ''] = simple(tapee).split(',').map((x) => x.trim()), ville = reste.replace(/ ?\b[a-z]\d[a-z] ?\d[a-z]\d\b/, '').replace(/ (qc|quebec)$/, '').trim(), numero = rue.match(/^\d+/)?.[0];
+  const mots = rue.split(' ').filter((m) => m.length > 2 && !/^(\d+|rue|avenue|ave|boulevard|boul|chemin|rang|route|place|des|les)$/.test(m));
+  if (!numero || !mots.length) return null;
+  const bonnes = trouvees.filter((a) => { const x = ` ${simple(a.nom).replaceAll(',', ' ')} `; return x.startsWith(` ${numero} `) && mots.every((m) => x.includes(` ${m} `)) && (!ville || x.includes(` ${ville} `)); });
+  // Le service répond parfois deux fois la même adresse, à quelques mètres près
+  return bonnes.every((a) => Math.abs(a.lat - bonnes[0].lat) < 0.003 && Math.abs(a.lng - bonnes[0].lng) < 0.003) ? bonnes[0] || null : null;
+}
+const cherchees = new Set();
+async function situer() {
+  if (estEquipe() || S.horsLigne) return;
+  for (const c of S.chantiers.filter((x) => !x.lat && x.adresse && x.statut !== 'annule')) {
+    const cle = `${c.id} ${c.adresse}`;
+    if (cherchees.has(cle)) continue;
+    cherchees.add(cle);
+    try {
+      const a = bonneAdresse(c.adresse, await chercherAdresse(c.adresse));
+      if (a) { await modifierChantier(c.id, () => ({ lat: a.lat, lng: a.lng })); dessiner(); }
+    } catch (x) { console.warn(x); }
+  }
+}
 export function dessiner() {
+  situer();
   const l = visibles(), dehors = S.chantiers.filter((c) => presents(c.id).length).length, lien = equipe || estEquipe() ? trajet() : '';
   if (!$('carte')) zone.innerHTML = `<div class="tete" id="carte-tete"></div><div class="carte-page"><div id="carte" role="application" aria-label="Carte des chantiers"><p class="aide">Chargement de la carte…</p></div><div id="carte-liste"></div></div>`;
   $('carte-tete').innerHTML = `<div><h1>Carte des équipes</h1><p>${somme(S.chantiers, (c) => presents(c.id).length)} personnes sur ${dehors} chantier${dehors > 1 ? 's' : ''} en ce moment</p></div>${onglets([['jour', 'Aujourd’hui'], ['semaine', 'Semaine'], ['tous', 'Tous']], filtre, 'data-filtre')}
