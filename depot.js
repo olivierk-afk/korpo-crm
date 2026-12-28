@@ -48,7 +48,7 @@ export function demanderDepot({ soumission, chantier }) {
   const f = fenetre(`<div class="kx-pipe-fiche demande-depot">${enTete('Demander le dépôt')}<p class="montant-depot"><strong>${argentCents(montant)}</strong><span>${e(part)}</span></p>
     ${garde ? '' : patron ? '<label>Courriel où vous recevez vos virements<input type="email" name="interac" maxlength="160" placeholder="paiements@votre-entreprise.ca"><small>Demandé une seule fois.</small></label>' : '<p>Le propriétaire doit d’abord inscrire, dans les réglages, le courriel qui reçoit vos virements.</p>'}
     <label>Message au client<textarea rows="8" maxlength="900">${e(message(garde))}</textarea></label>
-    <p>Votre client fait le virement lui-même, quand il veut. ${estVendeur() ? 'Le bureau l’inscrit à la réception.' : automatique() ? 'Le dépôt s’inscrira ensuite tout seul.' : 'Quand l’argent arrive, touchez « Dépôt reçu ».'}</p>
+    <p>Votre client fait le virement lui-même, quand il veut. ${estVendeur() ? 'Le bureau l’inscrit à la réception.' : automatique() ? 'À la réception, le CRM vous le proposera à confirmer.' : 'Quand l’argent arrive, touchez « Dépôt reçu ».'}</p>
     ${boutons || '<p>Ce client n’a ni cellulaire ni courriel : ajoutez-les, ou montrez-lui ce message.</p>'}
     ${estVendeur() ? '' : '<button type="button" class="ui-btn ui-btn-ghost" data-recu>Le dépôt est déjà reçu</button>'}
     <small class="regle">Chez un particulier, pour une toiture, des portes et fenêtres, l’isolation ou le revêtement extérieur, la loi peut exiger d’attendre 10 jours avant d’encaisser. <a href="${REGLE}" target="_blank" rel="noopener">Voir la règle</a></small></div>`, 'depot');
@@ -66,7 +66,7 @@ export function demanderDepot({ soumission, chantier }) {
       const texte = encodeURIComponent(zone.value);
       b.href = par === 'texto' ? `sms:${numero}?&body=${texte}` : `mailto:${encodeURIComponent(courriel)}?subject=${encodeURIComponent(`Votre dépôt · ${S.compagnie.nom}`)}&body=${texte}`;
       if (estVendeur()) return essayer(async () => { f.close(); if (s0.lead_id) await outils.noterLead(s0.lead_id, `Instructions pour le dépôt de ${argentCents(montant)} envoyées par ${par}`); dire('Le bureau inscrira le dépôt quand il arrivera.'); });
-      return essayer(async () => { if (!garde) await garderConsignes({ courriel: adresse() }); const c = await preparer(s0, c0); f.close(); await noter(c, `Instructions pour le dépôt envoyées par ${par}`, 'instructions'); dire(automatique() ? 'Le dépôt s’inscrira tout seul quand le client aura payé.' : 'Quand le virement arrive, touchez « Dépôt reçu ».'); });
+      return essayer(async () => { if (!garde) await garderConsignes({ courriel: adresse() }); const c = await preparer(s0, c0); f.close(); await noter(c, `Instructions pour le dépôt envoyées par ${par}`, 'instructions'); dire(automatique() ? 'Quand le client aura payé, confirmez le virement dans « Factures ».' : 'Quand le virement arrive, touchez « Dépôt reçu ».'); });
     }
     b.disabled = true;
     essayer(async () => { const c = c0 || (await assurerChantier(s0)); f.close(); recevoirDepot(c, outils.rafraichir); }).finally(() => { b.disabled = false; });

@@ -11,6 +11,7 @@ const RAISONS = {
   a_accepter: 'Ce virement n’est pas encore déposé. Acceptez-le dans votre banque avant de confirmer.', ambigu: 'L’avis n’est pas clair. Comparez-le avec votre compte bancaire.', montant: 'Le montant n’est pas celui attendu.',
   numero: 'Le client n’a pas écrit de numéro reconnu.', payee: 'La facture de ce numéro est déjà payée. Votre client a peut-être payé deux fois.', facture: 'Dépôt attendu pour cette soumission signée.'
 };
+RAISONS.pret = 'Tout concorde. Confirmez pour l’inscrire.';
 const DOUTEUX = ['non_verifie', 'adresse', 'a_accepter', 'ambigu'];
 export const aVerifier = () => S.virements.filter((v) => v.statut === 'a_verifier').sort((a, b) => b.recu_le.localeCompare(a.recu_le));
 

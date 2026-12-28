@@ -80,6 +80,7 @@ async function inscrire(x, c, v, f, par) {
 }
 
 const RAISONS = {
+  pret: 'Tout concorde. Confirmez pour l’inscrire.',
   non_verifie: 'Cet avis ne vient pas directement d’Interac, ou son origine n’a pas pu être vérifiée. Regardez votre compte bancaire avant de l’inscrire.',
   adresse: 'Cet avis était adressé à un autre courriel que votre courriel Interac. Regardez votre compte bancaire avant de l’inscrire.',
   a_accepter: 'Ce virement n’est pas encore déposé. Acceptez-le dans votre banque avant de l’inscrire.',
@@ -97,26 +98,19 @@ async function traiterAvis(x, c, b, m) {
   const avis = lireAvis(source);
   if (!avis || !(avis.montant > 0)) return avis && de === INTERAC && auth && (await x.place(`virement-illisible:${c.id}`, 1, 24)) ? x.prevenir(c, '', 'Un avis de virement n’a pas pu être lu', 'Interac vous a envoyé un avis que le CRM n’a pas su lire. Regardez votre compte bancaire, puis inscrivez le paiement à la main.', '/#/factures') : null;
   const r = await db.un('reglages', { compagnie_id: c.id }), chez = String(r?.interac_courriel || '').toLowerCase(), authentique = de === INTERAC && auth, bonne = authentique && Boolean(chez) && adresses(entetes.to || m.to).includes(chez);
-  const t = await chercher(x, c, avis), seul = bonne && avis.depose && avis.reference && !avis.ambigu ? t.sur : null, p = t.sur || t.propose;
-  const raison = !authentique ? 'non_verifie' : !bonne ? 'adresse' : !avis.depose ? 'a_accepter' : avis.ambigu || !avis.reference ? 'ambigu' : t.payee ? 'payee' : !t.numero ? 'numero' : p?.soumission && pareils(p.attendu, avis.montant) ? 'facture' : 'montant';
+  const t = await chercher(x, c, avis), p = t.sur || t.propose;
+  const raison = !authentique ? 'non_verifie' : !bonne ? 'adresse' : !avis.depose ? 'a_accepter' : avis.ambigu || !avis.reference ? 'ambigu' : t.sur ? 'pret' : t.payee ? 'payee' : !t.numero ? 'numero' : p?.soumission && pareils(p.attendu, avis.montant) ? 'facture' : 'montant';
   // Le même avis peut arriver deux fois : sa référence Interac est unique. Un avis douteux ne prend jamais la place du vrai.
   const cle = `${bonne ? '' : 'douteux:'}${avis.reference ? `ref:${avis.reference}` : `courriel:${await x.sha256(m.message_id || m.id)}`}${bonne && !avis.depose ? ':attente' : ''}`;
   let v;
-  try { v = await db.inserer('virements', { compagnie_id: c.id, cle, nom: avis.nom, montant: avis.montant, message: avis.message, reference: avis.reference, raison: seul ? '' : raison, facture_id: p?.facture?.id || null, soumission_id: p?.soumission?.id || null, statut: 'a_verifier', recu_le: x.le }); } catch (err) { if (err?.code === '23505') return null; throw err; }
+  try { v = await db.inserer('virements', { compagnie_id: c.id, cle, nom: avis.nom, montant: avis.montant, message: avis.message, reference: avis.reference, raison, facture_id: p?.facture?.id || null, soumission_id: p?.soumission?.id || null, statut: 'a_verifier', recu_le: x.le }); } catch (err) { if (err?.code === '23505') return null; throw err; }
   if (authentique) await db.maj('branchements', b.id, { donnees: { ...b.donnees, code: '', code_pour: '', dernier: x.le } });
   // Le virement qui attendait d'être accepté est maintenant déposé : l'ancien avis ne sert plus
   if (bonne && avis.depose && avis.reference) { const vieux = await db.un('virements', { compagnie_id: c.id, cle: `ref:${avis.reference}:attente`, statut: 'a_verifier' }); if (vieux) await db.maj('virements', vieux.id, { statut: 'classe' }); }
   const qui = avis.nom || 'Un client', combien = argentCents(avis.montant);
   if (t.deja && bonne && avis.depose) return db.maj('virements', v.id, { statut: 'classe', raison: 'deja', facture_id: t.deja.facture.id });
-  // Un dépôt sans facture : la finale se prépare, puis le paiement s’y inscrit
-  const cible = seul && (seul.facture || (await preparerFinale(x, c, seul.ch.id)));
-  if (cible) {
-    const f = cible, fait = await inscrire(x, c, v, f, 'Interac');
-    const fini = fait && (await chantierPaye(x, f));
-    if (fait) return x.prevenir(c, fini ? 'chantier' : 'facture', fini ? `Chantier payé au complet : ${f.client?.nom || fini.nom}` : `${f.type === 'depot' || f.statut === 'brouillon' ? 'Dépôt' : 'Paiement'} reçu : ${combien}`, `${qui} a payé ${combien} par virement Interac. ${f.type === 'depot' || f.statut === 'brouillon' ? 'Le dépôt est inscrit dans le dossier de' : `Le paiement de la facture n° ${f.numero} est inscrit pour`} ${f.client?.nom || 'votre client'}${f.type === 'depot' ? ' et déduit de la facture finale' : ''}.`, `/#/factures/${f.id}`);
-  }
   if (!authentique && !(await x.place(`virement-douteux:${c.id}`, 5, 24))) return null;
-  return x.prevenir(c, 'virement', `Virement à associer : ${combien}`, `${qui} : ${combien}${avis.message ? `, avec le message « ${avis.message} »` : ''}.\n\n${RAISONS[raison]}${p ? `\n\nClient probable : ${p.nom}.` : ''}\n\nRien n’est inscrit pour le moment. Ouvrez vos factures pour confirmer.`, '/#/factures');
+  return x.prevenir(c, 'virement', `Virement à confirmer : ${combien}`, `${qui} : ${combien}${avis.message ? `, avec le message « ${avis.message} »` : ''}.\n\n${RAISONS[raison]}${p ? `\n\nClient probable : ${p.nom}.` : ''}\n\nRien n’est inscrit pour le moment. Ouvrez vos factures pour confirmer.`, '/#/factures');
 }
 
 const rep = (statut, texte = '') => ({ statut, type: 'text/plain; charset=utf-8', texte });
@@ -152,6 +146,7 @@ export const ACTIONS_VIREMENTS = {
     if (b) await x.db.maj('branchements', b.id, { cle: `attente:${c.id}`, actif: false, donnees: {} });
     return x.bien();
   },
+  // Le CRM propose seulement : rien ne s’inscrit sans cette confirmation
   virement_confirmer: async (x, corps) => {
     const v = await x.db.un('virements', { id: String(corps.virement || '') }), { c, m } = await membreDe(x, v?.compagnie_id), f = await x.db.un('factures', { id: String(corps.facture || ''), compagnie_id: c.id });
     x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour inscrire un paiement.', 402);
@@ -159,6 +154,8 @@ export const ACTIONS_VIREMENTS = {
     x.exiger(f, 'Cette facture n’existe plus.', 404);
     const fait = await inscrire(x, c, v, f, m.nom || m.courriel);
     x.exiger(fait, 'Cette facture est déjà payée, ou ce virement est déjà inscrit.', 409);
+    const fini = await chantierPaye(x, f);
+    if (fini) await x.essayer(() => x.prevenir(c, 'chantier', `Chantier payé au complet : ${f.client?.nom || fini.nom}`, 'Tout le contrat est encaissé.', `/#/factures/${f.id}`));
     return x.bien(fait);
   },
   virement_classer: async (x, corps) => {
