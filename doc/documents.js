@@ -32,7 +32,9 @@ export const lignesVues = (s, cochees = []) => { const prises = decidee(s) ? s.o
 // Quatre styles : le même contenu et les mêmes montants, présentés autrement
 export const STYLES = [['simple', 'Simple', 'Une page, le total bien en vue. Pour les petits travaux.'], ['detaillee', 'Détaillée', 'Chaque ligne avec sa description et son prix.'], ['photos', 'Avec photos', 'Vos photos avant les travaux, puis le détail.'], ['choix', 'Bon, mieux, meilleur', 'Le client compare et choisit un niveau.']];
 export const NIVEAUX = ['Bon', 'Mieux', 'Meilleur'];
-export function soumissionHtml(s, c, { cochees = [], preuve = false } = {}) {
+// Les instructions de virement, en haut du document : le numéro écrit dans le message permet au CRM de reconnaître le paiement
+const virement = (courriel, titreDu, montant, quoi) => (courriel && montant > 0 ? section('clair', `<div class="d-regles"><div><h3>${titreDu}</h3><p>${argentCents(montant)}, taxes comprises</p></div><div><h3>Virement Interac à</h3><p>${e(courriel)}</p></div><div><h3>Message à écrire dans le virement</h3><p>${e(quoi)}</p></div></div>`) : '');
+export function soumissionHtml(s, c, { cochees = [], preuve = false, interac = '' } = {}) {
   const retenues = lignesVues(s, cochees), t = totauxSoumission(s, retenues), options = decidee(s) ? [] : (s.lignes || []).map((l, k) => [k, l]).filter(([, l]) => l.optionnel);
   const regles = [['Validité', `Jusqu’au ${dateEcrite(s.valide_jusqua)}.`], ['Paiement', nombre(s.depot_pct) ? `Dépôt de ${compte(s.depot_pct)} % à la signature, solde à la fin des travaux.` : 'À la fin des travaux.'], ['Début des travaux', `${s.debut_prevu ? dateEcrite(s.debut_prevu) : 'À convenir'}${s.client?.adresse ? `, au ${s.client.adresse}` : ''}.`]];
   if (!s.valide_jusqua) regles.shift();
@@ -46,6 +48,7 @@ export function soumissionHtml(s, c, { cochees = [], preuve = false } = {}) {
     : `${titre('Ajoutez', 'des options.')}<div class="d-choix" role="group" aria-label="Options"><p class="d-aide">Cochez ce que vous voulez ajouter. Prix taxes comprises.</p>${options.map(([k, l]) => `<label class="d-option"><input type="checkbox" value="${k}"${cochees.includes(k) ? ' checked' : ''}><span><b>${e(l.nom)}</b>${l.description ? `<small>${e(l.description)}</small>` : ''}</span><em>+ ${argentCents(taxes(cent(l.quantite * l.prix)).total)}</em></label>`).join('')}</div>`;
   const liste = style === 'simple' ? `<ul class="d-noms">${retenues.map((l) => `<li>${e(l.nom)}</li>`).join('')}</ul>` : travaux(retenues);
   return `<article class="doc doc-${style}">${tete}
+    ${virement(interac, 'Dépôt à la signature', t.depot, s.numero ? `Soumission ${s.numero}` : 'Le numéro de la soumission')}
     ${photos.length ? section('clair', `${titre('Avant', 'les travaux.')}<div class="d-photos">${photos.map((p) => `<img src="${e(p)}" alt="Photo du projet">`).join('')}</div>`) : ''}
     ${options.length ? section('creme', choisir) : ''}
     ${section('creme', `${titre('Vos', 'travaux.')}${liste}${totaux(t)}${s.note ? `<div class="d-note">${enHtml(s.note)}</div>` : ''}`)}
@@ -79,6 +82,7 @@ export function factureHtml(f, t, c, { reglages: r = {}, chantier = null } = {})
   const lieu = chantier && [chantier.nom, chantier.adresse].filter(Boolean).join(', ');
   const regles = [['Date', dateEcrite(f.le)], f.echeance && ['À payer au plus tard le', dateEcrite(f.echeance)], lieu && ['Chantier', lieu], r.paiement_texte && ['Comment payer', r.paiement_texte], (r.no_tps || r.no_tvq) && ['Numéros de taxes', [r.no_tps && `TPS ${r.no_tps}`, r.no_tvq && `TVQ ${r.no_tvq}`].filter(Boolean).join('\n')]].filter(Boolean);
   return `<article class="doc">${couverture(c, { debut, fin, pastille: `Facture n° ${f.numero}`, pour: [f.client?.nom, f.client?.adresse].filter(Boolean).join(', '), avant: 'Facturé à' })}
+    ${virement(r.interac_courriel, f.type === 'depot' ? 'Dépôt à payer' : 'Montant à payer', t.paye ? t.solde : t.total, `Facture ${f.numero}`)}
     ${section('creme', `${titre(quoi, suite)}${travaux(vues)}${total}${f.note ? `<div class="d-note">${enHtml(f.note)}</div>` : ''}`)}
     ${section('clair', `${titre('Paiement', 'et détails.')}<div class="d-regles">${regles.map(([n, x]) => `<div><h3>${n}</h3><p>${e(x)}</p></div>`).join('')}</div>`)}</article>`;
 }

@@ -17,11 +17,11 @@ const TEINTE = { acceptee: 'bon', vendue: 'bon', refusee: 'grave', annulee: 'gra
 const pastille = (x) => `<span class="etat ${TEINTE[x.statut] || ''}">${STATUTS[x.statut] || e(x.statut)}</span>`;
 const fige = () => s.statut !== 'brouillon', chantierLie = () => S.chantiers.find((c) => c.soumission_id === s.id);
 const incluses = () => lignesVues(s, cochees), totaux = () => totauxSoumission(s, incluses());
-const change = () => { modifie = true; dessinerEnregistrer(); };
+const change = () => { modifie = true; dessinerEnregistrer(); if (!fige()) dessinerApercu(); };
 export const quitter = async () => !modifie || ((await confirmer('Quitter sans enregistrer ?', 'Les changements faits à cette soumission seront perdus.', 'Quitter')) && !(modifie = false));
 
 const GABARIT = `<div id="soum-liste">
-    <div class="tete"><div><h1>Soumissions</h1><p id="soum-resume"></p></div><div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" data-page="p-reglages" data-id="mes-services">Mes modèles et prix</button><button type="button" class="ui-btn ui-btn-primary" id="nouvelle">+ Nouvelle soumission</button></div></div>
+    <div class="tete"><div><h1>Soumissions</h1><p id="soum-resume"></p></div><div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" data-page="p-reglages" data-id="mes-services">Mes modèles et prix</button></div></div>
     <div class="kx-kpis" id="soum-kpis"></div>
     <div class="filtres"><div id="soum-filtres" class="pastilles"></div><input id="soum-chercher" type="search" class="ui-input" placeholder="Chercher un client ou un numéro" aria-label="Chercher une soumission"></div><div id="soumissions" class="ui-card"></div></div>
   <div id="soum-fiche" hidden>
@@ -31,7 +31,8 @@ const GABARIT = `<div id="soum-liste">
         <div class="kx-segments no-print" id="soum-vues" role="tablist"><button type="button" role="tab" data-vue="editeur"></button><button type="button" role="tab" data-vue="apercu">Vue du client</button></div>
         <div id="editeur" class="pile">
           <details class="ui-card pli" id="soum-client"><summary><h2 class="ui-title">Client</h2><span id="soum-client-nom"></span></summary><div class="champs"><div class="rang-champs"><label>Nom<input id="nom" maxlength="160" list="soum-connus" autocomplete="off"><datalist id="soum-connus"></datalist></label><label>Courriel<input id="courriel" type="email" maxlength="160"></label><label>Téléphone<input id="telephone" type="tel" maxlength="40"></label></div><div id="soum-adresse"></div></div></details>
-          <section class="ui-card champs"><div class="titre-ligne"><h2 class="ui-title">Travaux</h2><button type="button" class="ui-btn ui-btn-outline" id="vierge">+ Ligne</button></div><div id="lignes"></div></section>
+          <section class="ui-card champs"><div class="titre-ligne"><h2 class="ui-title">Travaux</h2><div class="kx-pipe-avenir"><select class="ui-input" id="ajout-modele" aria-label="Ajouter un modèle" hidden></select><button type="button" class="ui-btn ui-btn-outline" id="vierge">+ Ligne</button></div></div><div id="lignes"></div></section>
+          <section class="ui-card champs" id="soum-articles"><h2 class="ui-title">Mes services et articles</h2><input id="chercher" type="search" class="ui-input" placeholder="Chercher un article" aria-label="Chercher un article"><div id="articles"></div></section>
           <section class="ui-card champs" id="soum-style"></section>
       <section class="ui-card champs" id="soum-equipe" hidden></section>
           <section class="ui-card champs"><h2 class="ui-title">Conditions</h2><label class="case"><input type="checkbox" id="avec-depot"> Demander un dépôt à la signature</label><div class="rang-champs"><label id="pct-depot">Dépôt (% du total)<input id="depot" type="number" min="0" max="100" step="any" inputmode="decimal"></label><label>Rabais ($)<input id="rabais" type="number" min="0" step="any" inputmode="decimal"></label></div><div class="rang-champs" id="soum-dates"></div><details class="plus-loin" id="soum-textes"><summary>Note et conditions générales</summary><label>Note au client<textarea id="note" rows="3" maxlength="2000"></textarea></label><label>Conditions générales<textarea id="conditions" rows="5" maxlength="6000" placeholder="Garantie, accès au terrain, imprévus, annulation…"></textarea></label></details></section>
@@ -40,9 +41,10 @@ const GABARIT = `<div id="soum-liste">
       </div>
       <aside class="pile colle no-print">
         <section class="ui-card nuit" id="totaux"></section>
+        <div id="soum-envoi"></div>
         <div id="soum-suivi"></div>
         <section class="ui-card champs" id="coutant" hidden></section>
-        <section class="ui-card champs" id="soum-articles"><h2 class="ui-title">Mes services et articles</h2><input id="chercher" type="search" class="ui-input" placeholder="Chercher un article" aria-label="Chercher un article"><div id="articles"></div></section>
+        <section class="ui-card champs" id="soum-direct"><h2 class="ui-title">Aperçu du client</h2><div id="apercu-direct" inert></div></section>
       </aside>
     </div>
     <section class="ui-card soum-fin no-print" id="soum-fin" hidden></section>
@@ -62,7 +64,7 @@ function dessinerListe() {
   const q = recherche.toLowerCase(), garde = FILTRES.find(([c]) => c === filtre)[2];
   const vues = S.soumissions.filter((x) => garde(x) && (!q || `${x.numero} ${x.client?.nom} ${x.client?.adresse}`.toLowerCase().includes(q))).sort((a, b) => b.numero - a.numero);
   $('soumissions').innerHTML = vues.length ? `<div class="table-tour"><table class="ui-table"><thead><tr><th>Client</th><th>N°</th><th>Avant taxes</th><th>État</th><th>Dernière nouvelle</th></tr></thead><tbody>${vues.map((x) => `<tr data-ouvrir="${e(x.id)}" tabindex="0"><td><b>${e(x.client?.nom || 'Sans nom')}</b>${x.client?.adresse ? `<small class="sous">${e(x.client.adresse)}</small>` : ''}</td><td>${e(x.numero)}<small class="sous">${x.cree_le ? dateCourte(ymd(new Date(x.cree_le))) : ''}</small></td><td>${argent(totauxSoumission(x).net)}</td><td>${pastille(x)}</td><td>${questionOuverte('soumission', x.id) ? '<b>À répondre</b>' : ''}<small class="sous">${e(resumeSuivi('soumission', x)) || 'Pas encore envoyée'}</small></td></tr>`).join('')}</tbody></table></div>`
-    : vide(S.soumissions.length ? 'Aucune soumission ne correspond.' : 'Aucune soumission pour le moment. Préparez la première : vos articles et vos prix resteront pour les suivantes.');
+    : vide(S.soumissions.length ? 'Aucune soumission ne correspond.' : 'Aucune soumission pour le moment. Ouvrez la fiche d’un client, puis « Préparer une soumission ».');
   legender($('soumissions'));
 }
 
@@ -90,6 +92,11 @@ function dessinerFiche() {
   zone.querySelector('[data-vue="editeur"]').textContent = fige() ? 'Détails' : 'Préparer';
   $('soum-suivi').innerHTML = s.id ? blocSuivi('soumission', s) : '';
   $('soum-suivi').hidden = !$('soum-suivi').innerHTML;
+  const choix = fige() ? [] : modeles();
+  $('ajout-modele').hidden = !choix.length;
+  $('ajout-modele').innerHTML = `<option value="">Ajouter un modèle</option>${choix.map((m, k) => `<option value="${k}">${e(m.nom)}</option>`).join('')}`;
+  $('soum-direct').hidden = !editeur || fige();
+  $('soum-envoi').innerHTML = !editeur || fige() ? '' : bouton('envoyer', 'Envoyer au client', 'ui-btn-primary');
   dessinerTete(); calculer(); dessinerStyle();
   if (!editeur) dessinerDocument();
 }
@@ -123,7 +130,12 @@ function commencer(plus = {}, services = []) {
   f.addEventListener('click', (ev) => { const q = ev.target.closest('[data-service-k]'); if (q) { f.close(); return nouvelle({ ...plus, lignes: [ligneDe(fiches[q.dataset.serviceK])] }); } const b = ev.target.closest('[data-modele]'); if (!b) return; f.close(); nouvelle(b.dataset.modele === '' ? plus : { ...plus, lignes: completer(l[b.dataset.modele], planifie()) }); });
 }
 const ligneDe = (a) => ({ nom: a.nom, description: a.description, quantite: Number(a.quantite), prix: Number(a.prix), optionnel: false, ...(a.src ? { src: a.src } : {}), ...(planifie() ? { cout: Number(a.cout) || 0, heures: Number(a.heures) || 0 } : {}) });
-export const preparerSoumission = (l) => commencer(l ? { lead_id: l.id, client: { nom: l.entreprise, courriel: l.courriel, telephone: l.telephone, adresse: l.adresse || '', lat: l.lat ?? null, lng: l.lng ?? null } } : {}, l?.services || []);
+// Une soumission naît dans la fiche d'un client : d'ailleurs, on y mène
+export const preparerSoumission = (l) => {
+  if (l) return commencer({ lead_id: l.id, client: { nom: l.entreprise, courriel: l.courriel, telephone: l.telephone, adresse: l.adresse || '', lat: l.lat ?? null, lng: l.lng ?? null } }, l.services || []);
+  outils.aller('tab-pipeline');
+  dire('Ouvrez la fiche du client, puis « Préparer une soumission ».');
+};
 
 // Une ligne montre l'article, la quantité et le prix ; le reste s'ouvre au besoin et reste ouvert tant qu'on y travaille
 const depliees = new WeakSet();
@@ -179,6 +191,7 @@ function calculer() {
   $('totaux').innerHTML = `${!decidee(s) && s.lignes.some((l) => l.optionnel) ? `<p>${cochees.length ? 'Avec les options cochées dans l’aperçu' : 'Sans les options'}</p>` : ''}${rang('Sous-total', argentCents(t.sous))}${t.rabais ? rang('Rabais', '− ' + argentCents(t.rabais)) : ''}${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'gros')}${t.depot ? rang('Dépôt à la signature', argentCents(t.depot)) : ''}`;
   if ($('fin-total')) $('fin-total').textContent = `Total avec taxes : ${argentCents(t.total)}${t.depot ? `, dépôt de ${argentCents(t.depot)} à la signature` : ''}`;
   dessinerCoutant(t, p, rang);
+  dessinerApercu();
 }
 // La marge avant de vendre : c'est ici qu'elle se décide
 function dessinerCoutant(t, c, rang) {
@@ -236,7 +249,13 @@ function dessinerStyle() {
   $('soum-style').innerHTML = `<label>Style de cette soumission<select id="soum-style-choix">${STYLES.map(([k, n]) => `<option value="${k}"${k === style ? ' selected' : ''}>${n}</option>`).join('')}</select><small>${style === 'choix' ? 'La base est le niveau « Bon ». Marquez « optionnelle » la ligne qui fait « Mieux », puis celle qui fait « Meilleur ».' : STYLES.find(([k]) => k === style)[2]}</small></label>${style === 'photos' ? `<div class="soum-photos">${(s.photos || []).map((p, k) => `<span><img src="${e(image(p))}" alt=""><button type="button" data-photo="${k}" aria-label="Retirer la photo">✕</button></span>`).join('')}</div>${(s.photos || []).length < 4 ? '<label>Ajouter une photo<input type="file" id="soum-photo" accept="image/png,image/jpeg,image/webp"></label>' : ''}` : ''}`;
 }
 const extrasDe = (s) => { const ch = s.id && S.chantiers.find((c) => c.soumission_id === s.id); return ch ? S.extras.filter((x) => x.chantier_id === ch.id && x.statut === 'accepte') : []; };
-const dessinerDocument = () => { $('document').innerHTML = soumissionHtml({ ...s, extras: extrasDe(s) }, S.compagnie, { cochees, preuve: true }); };
+// L'aperçu à côté des lignes suit la saisie ; il ne sert qu'à voir, les options se cochent dans « Vue du client »
+let apercuPrevu = 0;
+function dessinerApercu() {
+  clearTimeout(apercuPrevu);
+  apercuPrevu = setTimeout(() => { if (s && !fige()) $('apercu-direct').innerHTML = soumissionHtml({ ...s, extras: extrasDe(s) }, S.compagnie, { cochees, interac: S.reglages.interac_courriel }).replace(/ name="/g, ' data-n="'); }, 150);
+}
+const dessinerDocument = () => { $('document').innerHTML = soumissionHtml({ ...s, extras: extrasDe(s) }, S.compagnie, { cochees, preuve: true, interac: S.reglages.interac_courriel }); };
 
 // ---------- Enregistrer, vendre, changer d'état ----------
 // Sans nombre de jours, la base attend « rien » et refuse 0
@@ -335,6 +354,13 @@ export function demarrer(fournis) {
   $('soum-adresse').addEventListener('click', (ev) => { if (ev.target.closest('.suggestions button')) setTimeout(adresse); });
   $('soum-dates').addEventListener('change', (ev) => { s[ev.target.name] = ev.target.value || null; change(); });
   $('chercher').addEventListener('input', dessinerArticles);
+  $('ajout-modele').addEventListener('change', (ev) => {
+    const m = modeles()[ev.target.value];
+    ev.target.value = '';
+    if (!m) return;
+    s.lignes.push(...completer(m, planifie()));
+    change(); dessinerLignes(); calculer(); dire(`Ajouté : ${m.nom}`);
+  });
   $('soum-chercher').addEventListener('input', () => { recherche = $('soum-chercher').value.trim(); dessinerListe(); });
   $('lignes').addEventListener('toggle', (ev) => { const l = s?.lignes[ev.target.closest('.ligne-soum')?.dataset.k]; if (l) depliees[ev.target.open ? 'add' : 'delete'](l); }, true);
   $('lignes').addEventListener('input', (ev) => {
@@ -363,7 +389,7 @@ export function demarrer(fournis) {
     if (b.dataset.filtre) { filtre = b.dataset.filtre; return dessinerListe(); }
     if (b.dataset.ouvrir) return outils.aller('p-soumissions', b.dataset.ouvrir);
     if (b.dataset.action) return ACTIONS[b.dataset.action]();
-    if (b.id === 'nouvelle') return commencer();
+    if (b.id === 'nouvelle') return commencer(); // le choix du départ, sans client : sert aux essais
     if (b.id === 'vierge') { s.lignes.push({ nom: '', description: '', quantite: 1, prix: 0, optionnel: false }); change(); dessinerLignes(); calculer(); return $('lignes').lastElementChild.querySelector('input').focus(); }
     const ligne = b.closest('.ligne-soum'), article = b.closest('.article');
     if (ligne && b.matches('.x')) { s.lignes.splice(ligne.dataset.k, 1); cochees = []; change(); dessinerLignes(); return calculer(); }

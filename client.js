@@ -19,7 +19,7 @@ const accepte = () => decidee(D.document) || D.document.statut === 'accepte';
 const montants = () => (D.genre === 'soumission' ? totauxSoumission(D.document, lignesVues(D.document, cochees)) : D.genre === 'extra' ? { net: cent(D.document.montant), depot: 0, ...taxes(cent(D.document.montant)) } : { total: D.etat.solde });
 function documentHtml() {
   const { genre, document: d, compagnie: c, reglages, etat } = D;
-  return genre === 'soumission' ? soumissionHtml(d, c, { cochees }) : genre === 'extra' ? extraHtml(d, c, d) : factureHtml(d, etat, c, { reglages, chantier: d.chantier });
+  return genre === 'soumission' ? soumissionHtml(d, c, { cochees, interac: reglages?.interac_courriel }) : genre === 'extra' ? extraHtml(d, c, d) : factureHtml(d, etat, c, { reglages, chantier: d.chantier });
 }
 
 // ---------- Ce qui change selon l'état ----------

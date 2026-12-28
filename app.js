@@ -3,7 +3,7 @@ import { baseSupabase } from './base.js';
 import { encre, contraste, argent, totauxSoumission, STATUTS } from './calcul.js';
 import { $, e, ico, image, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
 import { S, ouvrirDonnees, relire, toutRelire, estEquipe, estVendeur, planifie, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
-import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, ecrireAu, preparerCourriel, fermerLead, noterVente, annulerVente, noterEnvoi, noterLead, voirClients } from './pipeline.js';
+import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, ecrireAu, preparerCourriel, modelesPrets, fermerLead, noterVente, annulerVente, noterEnvoi, noterLead, voirClients } from './pipeline.js';
 import * as importer from './importer.js';
 import { styleDocument, marque } from './doc/documents.js';
 import { demarrerEnvois } from './envois.js';
@@ -149,7 +149,7 @@ function feuille(titre, choix) {
   f.addEventListener('click', (ev) => { const b = ev.target.closest('[data-k]'); if (b) { f.close(); choix[b.dataset.k][0](); } });
 }
 const creer = () => (estEquipe() ? heures.ouvrirPointage() : feuille('Que voulez-vous ajouter ?', [
-  [() => nouveauLead(), 'Un client', 'personne'], [() => soumissions.preparerSoumission(), 'Une soumission', 'fichier'],
+  [() => nouveauLead(), 'Un client', 'personne'],
   ...(planifie() ? [[() => chantiers.nouveauChantier(), 'Un chantier', 'casque'], [() => factures.nouvelleFacture(), 'Une facture', 'dollar'], [() => chantiers.nouvelleDepense(), 'Une dépense', 'carte'], [() => heures.ouvrirPointage(), 'Des heures de travail', 'horloge']] : [])
 ]));
 // Téléphone : le même menu, qui glisse de la gauche
@@ -310,7 +310,7 @@ async function ouvrirApplication(compagnie, profil, charger) {
   ouvrirDonnees(base, compagnie, profil);
   brancherAdresses(base.chercherAdresse);
   const outils = { base, compagnie, profil: S.profil, aller, adresse, empiler, revenir, ouvrir, noterVente, annulerVente, noterEnvoi, noterLead, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
-    creerChantier: chantiers.chantierDepuisSoumission, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, ecrireAu, preparerCourriel, apresMessage: () => { if (page === 'p-courriels') courriels.rendre(); }, ouvrirClient: (id) => { aller('tab-pipeline'); return ouvrirLead(id); }, menus: () => dessinerMenus(), ouvrirFacture: (id) => { factures.ouvrir(id); aller('p-factures'); }, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, demanderDepot: depot.demanderDepot, depotAttendu: depot.depotAttendu, etatDemande: depot.etatDemande, signerSurPlace: depot.signerSurPlace, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
+    creerChantier: chantiers.chantierDepuisSoumission, modelesPrets, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, ecrireAu, preparerCourriel, apresMessage: () => { if (page === 'p-courriels') courriels.rendre(); }, ouvrirClient: (id) => { aller('tab-pipeline'); return ouvrirLead(id); }, menus: () => dessinerMenus(), ouvrirFacture: (id) => { factures.ouvrir(id); aller('p-factures'); }, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, demanderDepot: depot.demanderDepot, depotAttendu: depot.depotAttendu, etatDemande: depot.etatDemande, signerSurPlace: depot.signerSurPlace, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
   // Un vendeur signe la vente ; le bureau planifie, facture et ouvre les chantiers
   if (estVendeur()) { const bureau = async () => dire('Bravo pour la vente. Le bureau planifie la suite.'); Object.assign(outils, { creerChantier: bureau, planifierLead: bureau, chantierDuLead: () => null, ouvrirChantier: () => {} }); }
   document.body.classList.toggle('vendeur', estVendeur());

@@ -215,12 +215,17 @@ function dessinerTris() {
   zone.onchange = (ev) => { tris[ev.target.dataset.tri] = ev.target.value; dessiner(); };
 }
 const tousModeles = () => [...MODELES, ...(S.reglages.messages || []).map((m) => ({ ...m, propre: true }))];
+// Les modèles livrés avec le CRM, signature comprise : on peut les adapter et les garder à son nom
+export const modelesPrets = () => MODELES.map((m) => ({ ...m, nom: m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase()), texte: m.texto ? m.texte : m.texte + SIGNATURE }));
 const numero = () => localStorage.getItem('crm_pipe_numero') || compagnie.telephone || '';
 
+const servicesDe = (l) => servicesValides(S.reglages.services).filter((s) => (l.services || []).includes(s.cle)).map((s) => s.nom).join(', ');
 function remplir(gabarit, l) {
   if (!String(l.contact || '').trim()) gabarit = gabarit.replace('Bonjour {prenom}', 'Bonjour');
   const champs = {
-    prenom: String(l.contact || '').trim().split(/\s+/)[0] || '[prénom]', entreprise: l.entreprise, questions: PREMIER_CLIENT, compagnie: compagnie.nom, moi: profil.nom || '[votre nom]',
+    prenom: String(l.contact || '').trim().split(/\s+/)[0] || '[prénom]', entreprise: l.entreprise || '[nom du client]', questions: PREMIER_CLIENT,
+    nom: l.contact || l.entreprise || '[nom du client]', adresse: l.adresse || '[adresse]', telephone: l.telephone || '[téléphone du client]', courriel_client: l.courriel || '[courriel du client]',
+    service: servicesDe(l) || '[service]', montant: Number(l.valeur) ? argent(l.valeur) : '[montant]', representant: l.responsable || '[représentant]', compagnie: compagnie.nom, moi: profil.nom || '[votre nom]',
     numero: numero() || '[votre numéro]', courriel: profil.courriel || '[votre courriel]',
     date: l.relance_le ? new Date(l.relance_le + 'T12:00:00').toLocaleDateString('fr-CA', { weekday: 'long', day: 'numeric', month: 'long' }) : '[date du rendez-vous]'
   };
@@ -882,8 +887,8 @@ export async function preparerCourriel(id) {
   const l = leads.find((x) => x.id === id);
   return {
     direct: gmailDirect(), de: S.branchements?.gmail?.adresse || '',
-    modeles: l ? tousModeles().filter((m) => !m.texto).map((m) => ({ cle: m.cle, nom: m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase()), objet: remplir(m.objet, l), texte: remplir(m.texte + (m.propre ? '' : SIGNATURE), l) })) : [],
-    champs: [['Prénom du client', l ? remplir('{prenom}', l) : ''], ['Nom du client', l ? l.contact || l.entreprise : ''], ['Adresse des travaux', l?.adresse || ''], ['Mon nom', profil.nom], ['Ma compagnie', compagnie.nom]].filter(([, v]) => v)
+    modeles: tousModeles().filter((m) => !m.texto).map((m) => ({ cle: m.cle, nom: m.nom.replace(/^.*? · (.)/, (_, c) => c.toUpperCase()), objet: remplir(m.objet, l || {}), texte: remplir(m.texte + (m.propre ? '' : SIGNATURE), l || {}) })),
+    champs: [['Prénom du client', l ? remplir('{prenom}', l) : ''], ['Nom du client', l ? l.contact || l.entreprise : ''], ['Adresse des travaux', l?.adresse || ''], ['Téléphone du client', l?.telephone || ''], ['Courriel du client', l?.courriel || ''], ['Service demandé', l ? servicesDe(l) : ''], ['Montant estimé', l && Number(l.valeur) ? argent(l.valeur) : ''], ['Représentant', l?.responsable || ''], ['Mon nom', profil.nom], ['Ma compagnie', compagnie.nom]].filter(([, v]) => v)
   };
 }
 export async function ecrireAu(id) {
