@@ -173,7 +173,7 @@ export const ACTIONS = {
     // Le lien est pris avant de créer quoi que ce soit : deux clics ne font pas deux entreprises
     x.exiger(await x.db.maj('inscriptions', i.id, { utilise_le: x.le }, { utilise_le: null }), PERIME, 409);
     let compte;
-    try { compte = await x.deps.creerCompte(d.courriel, mdp); } catch (err) { console.error(err); await x.db.maj('inscriptions', i.id, { utilise_le: null }); x.exiger(false, 'Ce mot de passe est refusé ou le service ne répond pas. Essayez-en un autre.', 502); }
+    try { compte = await x.deps.creerCompte(d.courriel, mdp); } catch (err) { console.error(err); await x.db.maj('inscriptions', i.id, { utilise_le: null }); x.exiger(false, err?.code === 'weak_password' ? 'Ce mot de passe a déjà fuité sur Internet ou est trop facile à deviner. Choisissez-en un autre.' : 'Le service ne répond pas. Réessayez dans un moment.', err?.code === 'weak_password' ? 400 : 502); }
     if (d.invitation) return x.bien({ courriel: d.courriel, existant: compte === 'existe' });
     let c;
     try {
