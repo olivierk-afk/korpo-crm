@@ -1,7 +1,7 @@
 // Heures : pointage, qui est au travail, semaine de chacun, approbation, export. Et « Ma journée » pour l'équipe.
 import { ymd, plusJours, semaineDe, debutSemaine, dateCourte, dateLongue, heuresDe, heuresTexte, dureeTexte, midi, heureTexte, travaille, joursDe, conge, nombre, somme, HEURES_JOUR } from './calcul.js';
 import { $, e, ico, dire, essayer, formulaire, fenetre, enTete, peindre, vide, initiales, telecharger, csv, tel, kpi } from './outils.js';
-import { S, noterHeure, retirerHeure, quandEnvoye, enAttente, refuses, oublierRefus, garderTous, chantierDe, employeDe, equipeDe, nomChantier, moi, mesEmployes, enCours, prevues, estEquipe, modifierChantier, dans } from './donnees.js';
+import { S, noterHeure, retirerHeure, quandEnvoye, enAttente, refuses, oublierRefus, garderTous, chantierDe, employeDe, equipeDe, nomChantier, moi, mesEmployes, enCours, prevues, estEquipe, modifierChantier, dans , relire } from './donnees.js';
 import { optionsChantiers, lienItineraire, ajouterPhoto, nouvelleDepense, rangJour, cocherTache } from './chantiers.js';
 
 export const tables = ['heures', 'employes', 'equipes', 'chantiers', 'affectations'];
@@ -140,7 +140,10 @@ export function dessiner() {
   }).join('')}</tbody></table></div>${estEquipe() ? '' : `<p class="aide">Au-delà de ${seuil()} h, le total est signalé. Le taux majoré se choisit sur chaque pointage, selon votre convention.</p>`}` : vide('Aucun employé.', estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-equipe>Ajouter mes employés</button>')}</section>`);
 }
 async function approuver(qui) {
-  const l = deLaSemaine().filter((h) => h.fin && !h.approuve && (qui === 'tous' || h.employe_id === qui));
+  const choisis = () => deLaSemaine().filter((h) => h.fin && !h.approuve && (qui === 'tous' || h.employe_id === qui)), trace = (l) => JSON.stringify(l.map((h) => [h.id, h.debut, h.fin, h.pause, h.majoration, h.chantier_id]).sort()), l = choisis();
+  // On approuve ce qui a été vu : si un pointage a changé entre-temps, on le remontre d'abord
+  if (!(await essayer(() => relire('heures')))) return;
+  if (trace(choisis()) !== trace(l)) { dessiner(); return dire('Des pointages ont changé. Vérifiez-les, puis approuvez.'); }
   if (await essayer(() => garderTous('heures', l.map((h) => h.id), { approuve: true }))) { dessiner(); dire(`${l.length} pointage${l.length > 1 ? 's approuvés' : ' approuvé'}.`); }
 }
 function exporter() {

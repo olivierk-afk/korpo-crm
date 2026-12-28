@@ -40,12 +40,22 @@ async function lireXlsx(octets) {
     entrees.set(new TextDecoder().decode(octets.subarray(p + 46, p + 46 + n)), { genre: v.getUint16(p + 10, true), taille: v.getUint32(p + 20, true), pleine: v.getUint32(p + 24, true), ou: v.getUint32(p + 42, true) });
     p += 46 + n + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
   }
+  // La taille annoncée par l'archive peut mentir : on compte en décompressant
+  const gonfler = async (brut) => {
+    const morceaux = []; let n = 0;
+    for (const lecteur = new Blob([brut]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(); ;) {
+      const { done, value } = await lecteur.read();
+      if (done) return new Blob(morceaux).text();
+      if ((n += value.length) > 80e6) throw new Error('Fichier trop gros');
+      morceaux.push(value);
+    }
+  };
   const ouvrir = async (nom) => {
     const x = entrees.get(nom);
     if (!x) return null;
     if (x.pleine > 80e6) throw new Error('Fichier trop gros');
     const de = x.ou + 30 + v.getUint16(x.ou + 26, true) + v.getUint16(x.ou + 28, true), brut = octets.slice(de, de + x.taille);
-    const texte = x.genre ? await new Response(new Blob([brut]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : new TextDecoder().decode(brut);
+    const texte = x.genre ? await gonfler(brut) : new TextDecoder().decode(brut);
     return new DOMParser().parseFromString(texte, 'application/xml');
   };
   const tous = (d, nom) => (d ? [...d.getElementsByTagNameNS('*', nom)] : []);

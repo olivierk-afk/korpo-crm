@@ -1,6 +1,7 @@
 // Envoyer avec le Gmail de la personne. Le CRM demande seulement le droit d'envoyer : il ne peut pas lire la boîte.
 // Chaque membre du bureau relie sa propre adresse (table crm_boites, fermée à tous sauf au serveur).
 // https://developers.google.com/workspace/gmail/api/guides/sending
+import { verifie, plafond } from './verification.js';
 import { abonne, membreDe, pareil } from './commun.js';
 import { adresseReponses, htmlPropre, inscrireCourriel, piecesValides } from './courriels.js';
 import { joindreImages } from './courriel.js';
@@ -120,13 +121,14 @@ export const ACTIONS_GMAIL = {
     // Un vendeur écrit à ses clients, pas à n'importe qui
     x.exiger(m.role !== 'vendeur' || (l && tous.every((y) => y === String(l.courriel || '').trim().toLowerCase())), 'Vous pouvez écrire seulement à vos clients.', 403);
     x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour envoyer des courriels.', 402);
+    x.exiger(verifie(x, c), 'Votre entreprise doit être vérifiée avant d’écrire à des clients.', 403);
     x.exiger(a.length && tous.length <= 6 && tous.every((y) => x.courrielValide(y)), l && !corps.a ? 'Le courriel de ce client n’est pas valide.' : 'Vérifiez les adresses (6 au maximum).');
     const refus = l?.ne_pas_appeler || (await x.db.tous('leads', { compagnie_id: c.id })).some((y) => y.ne_pas_appeler && tous.includes(String(y.courriel || '').trim().toLowerCase()));
     x.exiger(!refus, 'Cette personne a demandé de ne plus être contactée.');
     x.exiger(objet && message, 'Écrivez un objet et un message.');
     x.exiger(!/\[[^\]]+\]/.test(`${objet} ${message}`), 'Remplissez les champs entre [crochets] avant d’envoyer.');
     const html = corps.html ? htmlPropre(String(corps.html).slice(0, 30000)) : '', pieces = piecesValides(x, corps.pieces);
-    await x.limiter(`envoi:${c.id}`, 200, 24, 'Limite de 200 envois par jour atteinte. Réessayez demain.');
+    await x.limiter(`envoi:${c.id}`, plafond(x, c), 24, `Limite de ${plafond(x, c)} envois par jour atteinte. Réessayez demain.`);
     // La réponse du client revient dans le CRM quand la réception est offerte
     const retour = await adresseReponses(x, c);
     const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to: a.join(', '), ...(cc.length ? { cc: cc.join(', ') } : {}), subject: objet, texte: message, ...(html ? { html: `<div style="font-family:Arial,sans-serif;font-size:14px">${html}</div>` } : {}), pieces, ...(retour ? { repondreA: retour } : {}) });

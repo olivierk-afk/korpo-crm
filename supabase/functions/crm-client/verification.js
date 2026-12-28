@@ -24,6 +24,8 @@ export const ACTIONS_VERIFICATION = {
     x.exiger(x.deps.config?.verification && x.deps.registre, 'La vérification n’est pas encore offerte.', 503);
     x.exiger(!c.verifie_le, 'Votre entreprise est déjà vérifiée.', 409);
     x.exiger(licence, 'Inscrivez votre numéro de licence RBQ : il a 10 chiffres.');
+    // Le même numéro de licence ne reçoit pas des codes à répétition, même avec plusieurs comptes
+    await x.limiter(`rbq:${licence.replace(/\D/g, '')}`, 3, 24, 'Un code a déjà été envoyé pour cette licence. Regardez vos courriels.');
     await jour(x, c);
     let r;
     try { r = await x.deps.registre(licence); } catch (err) { console.error(err); x.exiger(false, 'Le registre de la RBQ ne répond pas. Réessayez dans quelques minutes.', 502); }

@@ -39,7 +39,8 @@ Deno.serve(async (req: Request) => {
     const deja = new Set(copies), encore = new Set(sources);
     const nouvelles = sources.filter((n) => !deja.has(n)), retirees = copies.filter((n) => !encore.has(n));
     let copiees = 0, echecs = 0, cachees = 0;
-    for (const n of nouvelles.filter(sur).slice(0, 200)) {
+    // Au hasard : une entreprise aux nombreuses photos (ou en échec) ne prend pas toujours les 200 places
+    for (const n of nouvelles.filter(sur).map((x) => [Math.random(), x] as const).sort((a, b) => a[0] - b[0]).slice(0, 200).map((x) => x[1])) {
       const { data, error } = await sb.storage.from("crm-photos").download(n);
       if (error) { echecs++; continue; }
       const r = await b2.fetch(`${base}/${chemin(n)}`, { method: "PUT", body: await data.arrayBuffer(), headers: { "Content-Type": data.type || "application/octet-stream" } });

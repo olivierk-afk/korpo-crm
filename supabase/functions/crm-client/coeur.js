@@ -203,7 +203,7 @@ export async function traiter(corps, deps) {
       await limiter(`demande:${(await sha256(`${c.id} ${deps.ip || ''}`)).slice(0, 32)}`, 5, 1, 'Vous avez déjà envoyé plusieurs demandes. Appelez-nous plutôt.');
       await limiter(`demandes:${c.id}`, 60, 1, 'Trop de demandes en ce moment. Appelez-nous plutôt.');
       const photos = (deps.televerser && Array.isArray(corps.photos) ? corps.photos : []).slice(0, PHOTOS_MAX).map(photoRecue);
-      await creerLead(c, { nom, tel, courriel, adresse: ligne(corps.adresse, 200), lat: Number(corps.lat) || null, lng: Number(corps.lng) || null, source: Object.hasOwn(SOURCES, corps.source) ? corps.source : 'Site web', service, par: 'Formulaire web', creation: 'Client ajouté par le formulaire web', photos,
+      await creerLead(c, { nom, tel, courriel, adresse: ligne(corps.adresse, 200), lat: (Math.abs(corps.lat) <= 90 && Number(corps.lat)) || null, lng: (Math.abs(corps.lng) <= 180 && Number(corps.lng)) || null, source: Object.hasOwn(SOURCES, corps.source) ? corps.source : 'Site web', service, par: 'Formulaire web', creation: 'Client ajouté par le formulaire web', photos,
         ajout: { type: 'note', texte: [service && `Service demandé : ${service.nom}`, details].filter(Boolean).join('\n') || 'Demande reçue sans détail.' }, objet: 'Nouvelle demande : {nom}', intro: '{nom} vient de remplir votre formulaire.' });
       // N'importe qui peut remplir ce formulaire : deux textos par jour au même numéro, et un prénom fait de lettres seulement
       if (tel) await essayer(async () => (await x.place(`texto-demande:${(await sha256(String(tel).replace(/\D/g, '').slice(-10))).slice(0, 32)}`, 2, 24)) && textoAuto(x, c, 'demande', tel, nom.split(' ')[0].replace(/[^\p{L}'’-]/gu, '').slice(0, 20)));
@@ -214,7 +214,8 @@ export async function traiter(corps, deps) {
     const jeton = String(corps?.jeton || '');
     exiger(/^[0-9a-f]{64}$/.test(jeton), PERIME, 404);
     const lien = await db.un('liens', { jeton_hache: await sha256(jeton) });
-    exiger(lien, PERIME, 404);
+    // Un lien vit un an ; ensuite l'entreprise renvoie le document
+    exiger(lien && !(maintenant - new Date(lien.cree_le) > 365 * 864e5), PERIME, 404);
     const g = DOCS[lien.genre], [d, c, r] = await Promise.all([db.un(g.table, { id: lien.cible }), db.un('compagnies', { id: lien.compagnie_id }), db.un('reglages', { compagnie_id: lien.compagnie_id })]);
     exiger(d && d.compagnie_id === lien.compagnie_id && c && c.actif !== false, PERIME, 404);
     const maison = { compagnie: vitrine(c) }, essai = !verifie(x, c);

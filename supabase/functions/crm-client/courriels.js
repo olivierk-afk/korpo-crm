@@ -36,7 +36,7 @@ export async function adresseReponses(x, c) {
 
 export const inscrireCourriel = (x, champs) => x.essayer(() => x.db.inserer('courriels', { cree_le: x.le, archive: false, ...champs }));
 
-const enTexte = (m) => String(m.text || String(m.html || '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')).replace(/\r/g, '').trim();
+const enTexte = (m) => String(String(m.text || '').slice(0, 100000) || String(m.html || '').slice(0, 100000).replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')).replace(/\r/g, '').trim();
 
 // Appelée après la vérification de la signature de Resend
 // La vraie adresse de l'expéditeur : celle entre les derniers crochets, jamais celle glissée dans le nom affiché

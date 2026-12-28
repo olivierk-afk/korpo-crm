@@ -68,7 +68,7 @@ async function chercher(x, c, avis) {
 }
 
 async function inscrire(x, c, v, f, par) {
-  const { db } = x, depot = f.type === 'finale' && (await depotRestant(x, f.chantier_id)) > 0, { solde } = f.statut === 'envoyee' || (f.statut === 'brouillon' && depot) ? etatFacture(f, await db.tous('paiements', { facture_id: f.id }), x.auj) : { solde: 0 }, recu = cent(Number(v.montant)), reference = `interac:${v.reference || v.id}`;
+  const { db } = x, depot = f.type === 'finale' && (await depotRestant(x, f.chantier_id)) > 0, { solde } = f.statut === 'envoyee' || (f.statut === 'brouillon' && depot) ? etatFacture(f, await db.tous('paiements', { facture_id: f.id }), x.auj) : { solde: 0 }, recu = cent(Number(v.montant)), reference = `interac:${v.compagnie_id}:${v.reference || v.id}`;
   if (!(solde > 0)) return null;
   // Le même virement ne s'inscrit jamais deux fois : la référence est unique
   try { await db.inserer('paiements', { compagnie_id: c.id, facture_id: f.id, montant: Math.min(recu, solde), le: x.auj, moyen: 'Virement', note: `${depot ? 'Dépôt reçu' : 'Reçu'} par Interac${recu > solde ? ` : ${argentCents(recu)}` : ''}`, reference }); } catch (err) { if (err?.code !== '23505') throw err; await db.maj('virements', v.id, { statut: 'inscrit', facture_id: f.id }); return null; }
@@ -92,6 +92,7 @@ const RAISONS = {
 };
 const adresses = (t) => (String(t || '').toLowerCase().match(/[^\s<>,;"]+@[^\s<>,;"]+/g) || []);
 async function traiterAvis(x, c, b, m) {
+  if (!abonne(c, x.auj)) return null;
   const { db } = x, de = expediteur(m.from), auth = m.authentication?.dmarc === 'pass', source = { de, objet: m.subject, texte: m.text, html: m.html }, entetes = Object.fromEntries(Object.entries(m.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
   const g = auth && lireCodeGmail(source);
   if (g) return db.maj('branchements', b.id, { donnees: { ...b.donnees, code: g.code, code_pour: g.compte } });
@@ -137,6 +138,7 @@ export const ACTIONS_VIREMENTS = {
   virements_activer: async (x, corps) => {
     const { c } = await patron(x, corps.compagnie), r = await x.db.un('reglages', { compagnie_id: c.id }), deja = await x.db.un('branchements', { compagnie_id: c.id, genre: 'virements' });
     x.exiger(offert(x), 'L’inscription automatique n’est pas encore offerte.');
+    x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour l’inscription automatique.', 402);
     x.exiger(r?.interac_courriel, 'Inscrivez d’abord le courriel où vous recevez vos virements.');
     const b = deja?.actif ? deja : await garderBranchement(x, c.id, 'virements', { cle: x.hasard(12), actif: true, donnees: {} });
     return x.bien({ adresse: adresseDe(x, b) });

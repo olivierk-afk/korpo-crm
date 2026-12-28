@@ -181,6 +181,14 @@ async function lireWeb(adresse: string, sortes: RegExp, max: number) {
   return null;
 }
 
+// Sans « Content-Length », on compte en lisant au lieu de tout avaler d'abord
+async function lireCorps(req: Request, max: number) {
+  if (!req.body) return "";
+  const morceaux: Uint8Array[] = []; let n = 0;
+  for await (const m of req.body) { n += m.length; if (n > max) return ""; morceaux.push(m); }
+  return await new Blob(morceaux).text();
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   const sb = createClient(Deno.env.get("SUPABASE_URL")!, serverKey(), { auth: { persistSession: false } });
@@ -212,7 +220,7 @@ Deno.serve(async (req: Request) => {
   // Cinq photos réduites au plus dans une demande ; un avis de service est toujours petit
   const max = canal ? 500000 : 7500000;
   let corps: any = null, brut = "";
-  if (Number(req.headers.get("content-length") || 0) <= max) { try { brut = await req.text(); if (brut.length > max) brut = ""; else if (!canal) corps = JSON.parse(brut); } catch (_e) { /* corps illisible */ } }
+  if (Number(req.headers.get("content-length") || 0) <= max) { try { brut = await lireCorps(req, max); else if (!canal) corps = JSON.parse(brut); } catch (_e) { /* corps illisible */ } }
   const r = await traiter(corps, {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,

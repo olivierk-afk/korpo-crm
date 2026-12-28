@@ -49,7 +49,7 @@ function carteEquipe(q) {
 }
 // Trajet du jour dans l'ordre de l'horaire : au plus dix arrêts dans un lien
 function trajet() {
-  const arrets = visibles().filter((s) => s.c.lat || s.c.adresse).slice(0, 10).map((s) => (s.c.lat ? `${Number(s.c.lat)},${Number(s.c.lng)}` : s.c.adresse));
+  const arrets = visibles().filter((s) => s.c.lat || s.c.adresse).slice(0, 10).map((s) => (s.c.lat ? `${Number(s.c.lat)},${Number(s.c.lng)}` : String(s.c.adresse).replaceAll('|', ' ')));
   return arrets.length > 1 ? `https://www.google.com/maps/dir/?${new URLSearchParams({ api: 1, destination: arrets.at(-1), waypoints: arrets.slice(0, -1).join('|') })}` : '';
 }
 

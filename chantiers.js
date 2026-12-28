@@ -278,7 +278,7 @@ export function ajouterPhoto(c) {
 function voirPhoto(p) {
   const f = fenetre(`<div class="kx-pipe-fiche">${enTete(p.legende || 'Photo')}<img class="photo-grande" src="${e(liens.get(p.chemin) || '')}" alt="${e(p.legende || 'Photo du chantier')}"><p>${e(p.par || '')} · ${new Date(p.le).toLocaleString('fr-CA', { dateStyle: 'long', timeStyle: 'short' })}</p>${!estEquipe() || p.par === S.profil.nom ? '<button type="button" class="retirer">Supprimer cette photo</button>' : ''}</div>`, 'grande');
   const b = f.querySelector('.retirer');
-  if (b) b.onclick = async () => { if (await confirmer('Supprimer cette photo ?', 'Elle sera supprimée pour de bon.')) essayer(async () => { await retirer('photos', p.id); await fichiers.retirer(p.chemin).catch((x) => console.warn(x)); f.close(); dessiner(); }, 'Rien n’a été supprimé.'); };
+  if (b) b.onclick = async () => { if (await confirmer('Supprimer cette photo ?', 'Elle sera supprimée pour de bon.')) essayer(async () => { await retirer('photos', p.id); if (!S.photos.some((x) => x.id !== p.id && x.chemin === p.chemin)) await fichiers.retirer(p.chemin).catch((x) => console.warn(x)); f.close(); dessiner(); }, 'Rien n’a été supprimé.'); };
 }
 
 // ---------- Créer et modifier ----------

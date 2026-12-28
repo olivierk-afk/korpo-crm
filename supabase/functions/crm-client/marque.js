@@ -74,7 +74,7 @@ export async function lireMarque(lire, adresse) {
     Promise.all(feuilles.map((u) => lire(u, /css/i, 1200000).catch(() => null))),
     Promise.all(logosDe(html, page.url).map((u) => lire(u, /^image\/(png|jpe?g|webp|gif|svg\+xml)/i, 600000).catch(() => null)))
   ]);
-  const styles = [...[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]), ...css.filter(Boolean).map((x) => texteDe(x.octets)), ...[...html.matchAll(/\sstyle\s*=\s*"([^"]{5,1000})"/gi)].map((m) => decoder(m[1]))].join(';\n').slice(0, 6000000);
+  const styles = [...[...html.slice(0, 500000).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]), ...css.filter(Boolean).map((x) => texteDe(x.octets)), ...[...html.matchAll(/\sstyle\s*=\s*"([^"]{5,1000})"/gi)].map((m) => decoder(m[1]))].join(';\n').slice(0, 6000000);
   const themes = [...html.matchAll(/<meta\b[^>]{0,500}>/gi)].map((m) => m[0]).filter((b) => /theme-color/i.test(attribut(b, 'name'))).map((b) => attribut(b, 'content'));
   return { couleurs: couleursDe(styles, themes), logos: images.filter((x) => x?.octets.length).slice(0, 4).map((x) => `data:${x.type.split(';')[0].toLowerCase()};base64,${enBase64(x.octets)}`) };
 }

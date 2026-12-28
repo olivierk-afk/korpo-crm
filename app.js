@@ -284,7 +284,7 @@ async function demarrer() {
     if (!garde || !sansReponse(x) || S.compagnie) throw x;
     console.warn(x);
     await ouvrirApplication(garde.compagnie, garde.profil, () => ouvrirInstantane(garde));
-    bandeauHaut('Pas de réseau. Vous pouvez pointer : tout partira au retour du réseau. <button type="button" onclick="location.reload()">Réessayer</button>');
+    bandeauHaut('Pas de réseau. Vous pouvez pointer : tout partira au retour du réseau. <button type="button" class="recharger">Réessayer</button>'); document.querySelector('.recharger').onclick = () => location.reload();
   }
 }
 async function demarrerEnLigne() {

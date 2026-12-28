@@ -125,6 +125,7 @@ export const ACTIONS = {
     const entreprise = x.ligne(corps.entreprise, 120), nom = x.ligne(corps.nom, 120), courriel = x.ligne(corps.courriel, 160).toLowerCase(), telephone = x.enTelephone(corps.telephone), metier = Object.hasOwn(METIERS, corps.metier) ? corps.metier : 'autre';
     x.exiger(entreprise.length >= 2, 'Inscrivez le nom de votre entreprise.');
     x.exiger(nom.length >= 2, 'Inscrivez votre nom.');
+    x.exiger(!/https?:|www\./i.test(`${entreprise} ${nom}`), 'Un nom ne contient pas d’adresse Web.');
     x.exiger(x.courrielValide(courriel), 'Vérifiez votre courriel.');
     x.exiger(telephone || !x.ligne(corps.telephone), 'Vérifiez votre numéro de téléphone : il faut 10 chiffres.');
     x.exiger(corps.consentement === true, 'Acceptez les conditions d’utilisation pour continuer.');

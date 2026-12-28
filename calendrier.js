@@ -49,7 +49,7 @@ async function lireMeteo() {
   } catch (x) { console.warn('Météo indisponible', x); }
 }
 export const meteoDu = (j) => meteo[j];
-const caseMeteo = (j) => { const m = meteo[j]; return m ? `<span class="meteo ${m.genre}${m.rafales >= 60 ? ' vent' : ''}" title="${e(m.texte)}${m.rafales ? ` · rafales de ${m.rafales} km/h` : ''}">${ico(m.genre)}${m.degres === null ? '' : `${m.degres}°`}${m.mm ? ` · ${m.mm} mm` : ''}</span>` : ''; };
+const caseMeteo = (j) => { const m = meteo[j]; return m ? `<span class="meteo ${m.genre}${m.rafales >= 60 ? ' vent' : ''}" title="${e(m.texte)}${m.rafales ? ` · rafales de ${m.rafales} km/h` : ''}">${ico(m.genre)}${m.degres === null ? '' : `${Number(m.degres)}°`}${m.mm ? ` · ${m.mm} mm` : ''}</span>` : ''; };
 
 // ---------- La semaine ----------
 // Une affectation donne une barre par suite de jours travaillés dans la semaine
@@ -174,7 +174,7 @@ async function poser(ev, rang) {
 const quandRdv = (l) => `${dateLongue(l.relance_le)}${l.relance_heure ? ` · ${heureTexte(l.relance_heure)}${l.relance_fin > l.relance_heure ? ` à ${heureTexte(l.relance_fin)}` : ''}` : ''}`;
 const numeroDe = (t) => String(t || '').replace(/[^\d+]/g, '');
 const info = (titre, valeur, lien) => (valeur ? `<div class="resume-ligne"><small>${titre}</small>${lien ? `<a href="${e(lien)}">${e(valeur)}</a>` : `<b>${e(valeur)}</b>`}</div>` : '');
-const infosClient = (x) => `<section><h4>Client</h4>${info('Nom', x.nom)}${info('Téléphone', x.telephone, x.telephone && `tel:${numeroDe(x.telephone)}`)}${info('Courriel', x.courriel, x.courriel && `mailto:${x.courriel}`)}${info('Adresse', x.adresse)}</section>`;
+const infosClient = (x) => `<section><h4>Client</h4>${info('Nom', x.nom)}${info('Téléphone', x.telephone, x.telephone && `tel:${numeroDe(x.telephone)}`)}${info('Courriel', x.courriel, x.courriel && `mailto:${encodeURIComponent(x.courriel).replace('%40', '@')}`)}${info('Adresse', x.adresse)}</section>`;
 const personne = (nom, detail) => `<div class="resume-personne"><b>${e(nom)}</b><small>${detail}</small></div>`;
 const bulle = (nom, icone, href, neuf) => (href ? `<a href="${e(href)}"${neuf ? ' target="_blank" rel="noopener"' : ''}><i>${ico(icone)}</i>${nom}</a>` : `<button type="button"${href === false ? ' data-ouvrir' : ' disabled'}><i>${ico(icone)}</i>${nom}</button>`);
 const bulles = (x, lieu, derniere) => `<nav class="resume-bulles">${bulle('Appeler', 'telephone', x.telephone && `tel:${numeroDe(x.telephone)}`)}${bulle('Texto', 'bulle', x.telephone && `sms:${numeroDe(x.telephone)}`)}${bulle('Itinéraire', 'boussole', (lieu.adresse || lieu.lat) && lienItineraire(lieu), true)}${derniere}</nav>`;
@@ -223,7 +223,7 @@ function voirAffectation(id) {
     ${equipeSurPlace(a, c)}
     ${infosClient({ nom: client.nom, telephone: client.telephone, courriel: client.courriel, adresse: c.adresse })}
     ${estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-outline" data-modifier>Changer l’horaire</button>'}
-    ${bulles(client, c, estVendeur() ? bulle('Courriel', 'courriel', client.courriel && `mailto:${client.courriel}`) : bulle('Chantier', 'maison', false))}`, c);
+    ${bulles(client, c, estVendeur() ? bulle('Courriel', 'courriel', client.courriel && `mailto:${encodeURIComponent(client.courriel).replace('%40', '@')}`) : bulle('Chantier', 'maison', false))}`, c);
   if (f.querySelector('[data-ouvrir]')) f.querySelector('[data-ouvrir]').onclick = () => { f.close(); outils.ouvrirChantier(c.id); };
   if (f.querySelector('[data-modifier]')) f.querySelector('[data-modifier]').onclick = () => { f.close(); planifier(null, a); };
 }

@@ -36,6 +36,8 @@ export function carteVirements() {
 
 const appeler = async (outils, corps) => { const r = await outils.base.appelClient(corps); await relire('virements', 'factures', 'paiements', 'suivis'); if (!r.ok) { outils.rafraichir(); throw Object.assign(new Error(r.erreur), { code: 'P0001' }); } return r; };
 async function inscrire(outils, v, cle) {
+  // Un avis douteux se confirme ici : les deux chemins y passent
+  if (DOUTEUX.includes(v.raison) && !(await confirmer('Avez-vous vérifié votre compte ?', `Confirmez seulement si ${argentCents(v.montant)} sont bien dans votre compte bancaire.`, 'Oui, l’argent est là'))) return false;
   let id = cle.slice(2);
   // Un dépôt s’inscrit sur la facture finale : le chantier et la facture se préparent d’abord
   if (cle.startsWith('s:')) { const c = await assurerChantier(soumissionDe(id)); id = (await factureDuDepot(chantierDe(c.id))).id; }
@@ -57,7 +59,6 @@ export function gesteVirement(b, outils) {
       if (!(await confirmer('Retirer ce virement de la liste ?', 'Rien ne sera inscrit. Faites-le si ce n’est pas un paiement de client, ou s’il est déjà inscrit.', 'Retirer de la liste'))) return;
       await appeler(outils, { action: 'virement_classer', virement: v.id }); outils.rafraichir(); return dire('Retiré de la liste.');
     }
-    if (DOUTEUX.includes(v.raison) && !(await confirmer('Avez-vous vérifié votre compte ?', `Confirmez seulement si ${argentCents(v.montant)} sont bien dans votre compte bancaire.`, 'Oui, l’argent est là'))) return;
     await inscrire(outils, v, o.cle);
   }).finally(() => { b.disabled = false; });
 }

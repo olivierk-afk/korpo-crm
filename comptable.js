@@ -7,7 +7,7 @@ import { qbBranche } from './quickbooks.js';
 
 const PAR_FICHIER = 100, RANGEES = 1000; // les limites de QuickBooks
 // QuickBooks lit des virgules et des points décimaux ; le reste s'ouvre dans Excel en français
-const virgules = (lignes) => '\ufeff' + lignes.map((l) => l.map((x) => `"${String(x ?? '').replace(/^(?=[=+@\t\r]|-(?!\d))/, '\'').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+const virgules = (lignes) => '\ufeff' + lignes.map((l) => l.map((x) => `"${String(x ?? '').replace(/^(?=[\t\r\n]|\s*[=+@]|\s*-(?!\d+(?:[.,]\d+)?$))/, '\'').replace(/([,\t])(?=\s*[=+@])/g, '$1\'').replace(/"/g, '""')}"`).join(',')).join('\r\n');
 const jma = (jour) => (jour ? jour.split('-').reverse().join('/') : '');
 const court = (t, n) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
