@@ -35,6 +35,7 @@ export const ACTIONS_MESSAGES = {
   message_client: async (x, corps) => {
     const { c, m } = await membreDe(x, corps.compagnie, true), canal = String(corps.canal), contact = String(corps.contact || '');
     const nom = x.ligne(corps.nom, 120), tel = x.ligne(corps.telephone, 40), courriel = x.ligne(corps.courriel, 160).toLowerCase(), adresse = x.ligne(corps.adresse, 200);
+    const entreprise = x.ligne(corps.entreprise, 120), note = x.ligne(corps.note, 300), heure = /^([01]\d|2[0-3]):[0-5]\d$/.test(corps.heure) ? corps.heure : '';
     x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour ajouter des clients.', 402);
     x.exiger(m.role !== 'vendeur', 'Cette conversation n’est pas disponible.', 404);
     x.exiger(Object.hasOwn(NOMS, canal) && nom, 'Écrivez le nom du client.');
@@ -44,7 +45,7 @@ export const ACTIONS_MESSAGES = {
     x.exiger(lignes.length, 'Cette conversation n’est pas disponible.', 404);
     const dix = (t) => String(t || '').replace(/\D/g, '').slice(-10), par = m.nom || m.courriel;
     const deja = (await x.db.tous('leads', { compagnie_id: c.id })).find((l) => (tel && dix(l.telephone) === dix(tel)) || (courriel && String(l.courriel || '').toLowerCase() === courriel));
-    const lead = deja || (await x.db.inserer('leads', { id: crypto.randomUUID(), compagnie_id: c.id, entreprise: nom, contact: nom, telephone: tel, courriel, adresse, source: NOMS[canal], etape: 'nouveau', etape_depuis: x.le, activite: 'Appel', relance_le: x.auj, relance_heure: '', consentement: true, services: [], historique: [{ le: x.le, par, type: 'creation', texte: `Client créé à partir d’une conversation ${NOMS[canal]}`, etape: 'nouveau' }], cree_le: x.le, maj_le: x.le }));
+    const lead = deja || (await x.db.inserer('leads', { id: crypto.randomUUID(), compagnie_id: c.id, entreprise: entreprise || nom, contact: nom, telephone: tel, courriel, adresse, source: NOMS[canal], etape: 'nouveau', etape_depuis: x.le, activite: 'Appel', relance_le: x.auj, relance_heure: heure, consentement: true, services: [], historique: [{ le: x.le, par, type: 'creation', texte: `Client créé à partir d’une conversation ${NOMS[canal]}`, etape: 'nouveau' }, ...(note ? [{ le: x.le, par, type: 'note', texte: `Quand rappeler : ${note}` }] : [])], cree_le: x.le, maj_le: x.le }));
     for (const y of lignes) await x.db.maj('courriels', y.id, { lead_id: lead.id });
     return x.bien({ lead: lead.id, existait: Boolean(deja) });
   },

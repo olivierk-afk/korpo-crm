@@ -3,6 +3,7 @@
 import { dateCourte } from './calcul.js';
 import { $, e, ico, initiales, essayer, confirmer, dire, onglets, fenetre } from './outils.js';
 import { S, relire, garderReglages, estVendeur } from './donnees.js';
+import { lireInfos } from './infos.js';
 
 export const tables = ['courriels', 'leads'];
 const DOSSIERS = [['tous', 'Tous'], ['recus', 'Réception'], ['envoyes', 'Envoyés'], ['archives', 'Archivés']];
@@ -120,14 +121,15 @@ function conversation([cle, ms]) {
       ${numero ? `<a href="tel:${e(String(numero).replace(/[^\d+]/g, ''))}" title="Appeler" aria-label="Appeler">${ico('telephone')}</a>` : ''}${l ? `<button type="button" class="texte" data-fiche="${e(l.id)}">Fiche</button>` : social(dernier) && !estVendeur() ? '<button type="button" class="texte" data-client>+ Client</button>' : ''}
       ${action(range ? 'sortir' : 'archiver', range ? 'Sortir des archives' : 'Archiver', ico(range ? 'boite' : 'archive'))}${action('non_lu', 'Marquer non lu', '●')}${action('supprimer', 'Supprimer', ico('poubelle'))}</header>
     ${attend(ms) ? '<p class="kx-alerte"><b>Demande une personne.</b> Aucune réponse automatique n’a été envoyée.</p>' : ''}
-    ${!l && nouveauClient && social(dernier) ? formClient(dernier, nom) : ''}
+    ${!l && nouveauClient && social(dernier) ? formClient(ms, nom) : ''}
     <div class="kx-bulles">${ms.map((m) => message(m, l)).join('')}${!social(dernier) && redige ? composeur() : ''}</div>
     ${social(dernier) ? reponseSociale(ms) : redige ? '' : '<div class="kx-repondre"><button type="button" class="ui-btn ui-btn-primary" data-repondre>↩ Répondre</button><button type="button" class="ui-btn ui-btn-outline" data-transferer>➦ Transférer</button></div>'}`;
 }
 // Ce qu'on a appris dans la conversation devient une fiche
-function formClient(d, nom) {
-  const tel = d.canal === 'texto' ? d.contact : '';
-  return `<form class="kx-msg-client champs" data-lead="${e(d.canal)}" data-contact="${e(d.contact)}"><label>Nom<input class="ui-input" name="nom" maxlength="120" required value="${tel && nom === tel ? '' : e(nom)}"></label><label>Téléphone<input class="ui-input" type="tel" name="telephone" maxlength="40" value="${e(tel)}"></label><label>Adresse<input class="ui-input" name="adresse" maxlength="200"></label><label>Courriel<input class="ui-input" type="email" name="courriel" maxlength="160"></label><button type="submit" class="ui-btn ui-btn-primary">Créer le client</button></form>`;
+function formClient(ms, nom) {
+  const d = ms.at(-1), i = lireInfos(ms), tel = i.telephone || (d.canal === 'texto' ? d.contact : '');
+  const champ = (cle, titre, val, plus = '') => `<label>${titre}<input class="ui-input" name="${cle}" value="${e(val)}"${plus}></label>`;
+  return `<form class="kx-msg-client champs" data-lead="${e(d.canal)}" data-contact="${e(d.contact)}"><p class="aide">Rempli d’après la conversation : vérifiez avant de créer.</p>${champ('nom', 'Nom', i.nom || (nom === d.contact ? '' : nom), ' maxlength="120" required')}${champ('entreprise', 'Entreprise', i.entreprise, ' maxlength="120"')}${champ('telephone', 'Téléphone', tel, ' type="tel" maxlength="40"')}${champ('courriel', 'Courriel', i.courriel, ' type="email" maxlength="160"')}${champ('adresse', 'Adresse', i.adresse, ' maxlength="200"')}${champ('note', 'Quand rappeler', i.note, ' maxlength="300"')}<input type="hidden" name="heure" value="${e(i.heure)}"><button type="submit" class="ui-btn ui-btn-primary">Créer le client</button></form>`;
 }
 function reponseSociale(ms) {
   const d = ms.findLast((m) => social(m) && m.sens === 'recu'), texto = d?.canal === 'texto', nom = d?.objet || ms.at(-1).objet;
