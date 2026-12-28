@@ -31,6 +31,23 @@ export async function recevoirMessages(x, corps) {
 }
 
 export const ACTIONS_MESSAGES = {
+  // La conversation devient un client : même numéro ou même courriel, on la relie à la fiche qui existe déjà
+  message_client: async (x, corps) => {
+    const { c, m } = await membreDe(x, corps.compagnie, true), canal = String(corps.canal), contact = String(corps.contact || '');
+    const nom = x.ligne(corps.nom, 120), tel = x.ligne(corps.telephone, 40), courriel = x.ligne(corps.courriel, 160).toLowerCase(), adresse = x.ligne(corps.adresse, 200);
+    x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour ajouter des clients.', 402);
+    x.exiger(m.role !== 'vendeur', 'Cette conversation n’est pas disponible.', 404);
+    x.exiger(Object.hasOwn(NOMS, canal) && nom, 'Écrivez le nom du client.');
+    x.exiger(!courriel || x.courrielValide(courriel), 'Ce courriel n’est pas valide.');
+    x.exiger(!tel || tel.replace(/\D/g, '').length >= 10, 'Ce numéro de téléphone est incomplet.');
+    const lignes = await x.db.tous('courriels', { compagnie_id: c.id, canal, contact });
+    x.exiger(lignes.length, 'Cette conversation n’est pas disponible.', 404);
+    const dix = (t) => String(t || '').replace(/\D/g, '').slice(-10), par = m.nom || m.courriel;
+    const deja = (await x.db.tous('leads', { compagnie_id: c.id })).find((l) => (tel && dix(l.telephone) === dix(tel)) || (courriel && String(l.courriel || '').toLowerCase() === courriel));
+    const lead = deja || (await x.db.inserer('leads', { id: crypto.randomUUID(), compagnie_id: c.id, entreprise: nom, contact: nom, telephone: tel, courriel, adresse, source: NOMS[canal], etape: 'nouveau', etape_depuis: x.le, activite: 'Appel', relance_le: x.auj, relance_heure: '', consentement: true, services: [], historique: [{ le: x.le, par, type: 'creation', texte: `Client créé à partir d’une conversation ${NOMS[canal]}`, etape: 'nouveau' }], cree_le: x.le, maj_le: x.le }));
+    for (const y of lignes) await x.db.maj('courriels', y.id, { lead_id: lead.id });
+    return x.bien({ lead: lead.id, existait: Boolean(deja) });
+  },
   message_repondre: async (x, corps) => {
     const { c, m } = await membreDe(x, corps.compagnie, true), canal = String(corps.canal), contact = String(corps.contact || ''), texte = String(corps.texte || '').trim();
     x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour répondre aux messages.', 402);

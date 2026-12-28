@@ -73,3 +73,8 @@ export async function rappelsVeille(x, heure) {
     });
   }
 }
+// Le premier texto ou appel d'un numéro arrive avant sa fiche : on le rattache dès qu'elle existe
+export const rattacherTextos = (x, c, tel, lead) => x.essayer(async () => {
+  if (!lead) return;
+  for (const y of await x.db.tous('courriels', { compagnie_id: c.id, canal: 'texto', contact: dix(tel) })) if (!y.lead_id) await x.db.maj('courriels', y.id, { lead_id: lead.id });
+});

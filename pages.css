@@ -425,3 +425,4 @@ html body #p-courriels .kx-msg-canaux .kx-segments { max-width: none; width: max
 html body #p-courriels .kx-msg-bas textarea { scrollbar-width: none; }
 /* Non lus par plateforme */
 .kx-pastille { display: inline-block; min-width: 1.15rem; margin-left: .3rem; padding: 0 .3rem; border-radius: 999px; background: #d93a2b; color: #fff; font-size: .68rem; font-weight: 700; line-height: 1.15rem; text-align: center; }
+.kx-msg-client { flex: none; max-height: 60%; overflow-y: auto; margin: 0; padding: .7rem .8rem; border-bottom: 1px solid var(--border-strong); }

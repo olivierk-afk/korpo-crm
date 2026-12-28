@@ -14,6 +14,12 @@ const bloc = (titre, mot, corps) => `<div class="branchement"><h3>${titre}<small
 // Une option se présente par ce qu'elle fait ; les détails s'ouvrent au toucher et restent ouverts
 const ouvertes = new Set();
 const option = (cle, titre, but, mot, corps, attention) => `<details class="option" data-option="${cle}"${ouvertes.has(cle) || attention ? ' open' : ''}><summary><span><b>${titre}</b><small>${but}</small></span><i${mot ? ` class="${attention ? 'a-faire' : 'oui'}"` : ''}>${mot || 'Facultatif'}</i></summary><div class="option-corps">${corps}</div></details>`;
+// Les messages des réseaux : on dit où c'en est, même quand le branchement n'est pas encore possible
+const carteMessages = (cle, titre, meta, b) => {
+  const pret = cle !== 'whatsapp' && meta.offert && meta.messages, mot = cle === 'whatsapp' ? 'À venir' : !pret ? 'En attente de Meta' : meta.page ? e(meta.page) : 'Facultatif';
+  const corps = cle === 'whatsapp' ? '<p class="aide">La connexion WhatsApp Business n’est pas encore construite. L’onglet WhatsApp de la boîte reste vide d’ici là.</p>' : !pret ? '<p class="aide">La connexion est construite, mais Meta doit d’abord approuver le CRM. Vous n’avez rien à faire : le bouton de branchement apparaîtra ici.</p>' : `<p class="aide">Les messages arrivent dans « Messages » et vous y répondez.</p><div class="kx-pipe-avenir">${b('meta', meta.page ? 'Rebrancher ma page' : 'Brancher ma page Facebook')}</div>`;
+  return option(`msg-${cle}`, titre, 'Dans la boîte « Messages » du CRM.', mot, corps);
+};
 const ABONNEMENTS = { offert: 'Inclus', essai: 'Essai gratuit', actif: 'Actif', retard: 'Paiement en retard', fini: 'Terminé' };
 
 const attendre = '<p class="aide">Lecture…</p>';
@@ -41,6 +47,7 @@ function contenu() {
     prod && !quickbooks.offert && '<div class="ui-card champs"><h3>QuickBooks</h3><p class="aide">La connexion n’est pas encore ouverte. En attendant, téléchargez vos factures et vos paiements pour votre comptable.</p></div>',
     prod && quickbooks.offert && (() => option('quickbooks', 'Envoyer mes factures à QuickBooks', 'Pour ne pas les taper deux fois.', quickbooks.probleme ? 'À vérifier' : e(quickbooks.entreprise || ''), blocReglages(b), Boolean(quickbooks.probleme)))(),
     siOffert(meta.offert, 'les demandes de vos publicités Facebook et Instagram', () => option('facebook', 'Recevoir mes clients de Facebook et Instagram', 'Pour ceux qui font de la publicité avec un formulaire.', e(meta.page || ''), meta.page ? `<p class="aide">Chaque formulaire rempli arrive dans vos clients.</p><div class="kx-pipe-avenir">${b('meta', 'Changer de page')}${b('meta-retirer', 'Débrancher')}</div>` : `<p class="aide">Choisissez votre page Facebook : les formulaires remplis arrivent dans vos clients en quelques secondes.</p><div class="kx-pipe-avenir">${b('meta', 'Choisir ma page Facebook', true)}</div>`)),
+    ...(prod ? [['messenger', 'Répondre à mes messages Facebook (Messenger)'], ['instagram', 'Répondre à mes messages Instagram'], ['whatsapp', 'Répondre à mes messages WhatsApp']].map(([cle, titre]) => carteMessages(cle, titre, meta, b)) : []),
     option('autre', 'Recevoir des clients d’un autre outil', 'Pour la personne qui s’occupe de votre site web ou de votre publicité.', lead.existe ? 'Activé' : '', `<p class="aide">Donnez-lui cette adresse secrète : elle ajoute un client dans le CRM à partir de Zapier, de Make ou de votre site. ${lead.existe ? 'Une nouvelle adresse remplace l’ancienne, qui cesse de fonctionner.' : 'Si ces noms ne vous disent rien, vous n’en avez pas besoin.'}</p><div class="kx-pipe-avenir">${b('lead', lead.existe ? 'Créer une nouvelle adresse' : 'Créer mon adresse')}</div>`)
   ].filter(Boolean).join('');
   return `${liste}${bientot.length ? `<p class="aide bientot"><b>Bientôt :</b> ${bientot.join(', ').replace(/, ([^,]*)$/, ' et $1')}.</p>` : ''}`;

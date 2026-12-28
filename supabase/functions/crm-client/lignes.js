@@ -10,7 +10,7 @@ import { nombre } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { TEXTOS } from '../../../doc/messages.js';
 import { abonne, garderBranchement, pareil, patron, signer } from './commun.js';
-import { inscrireTexto, proposerVisite, reponseVisite, URGENT } from './suivi.js';
+import { inscrireTexto, rattacherTextos, proposerVisite, reponseVisite, URGENT } from './suivi.js';
 
 const garnir = (t, c, nom, plus = {}) => Object.entries(plus).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), String(t)).replaceAll('{compagnie}', c.nom).replaceAll('{prenom}', String(nom || '').split(' ')[0]).replace(/ +([,.])/g, '$1');
 const FOURNISSEURS = { twilio: 'Twilio', justcall: 'JustCall', onoff: 'On/Off Business', autre: 'Autre application' };
@@ -152,7 +152,7 @@ async function texteRecu(x, c, { de, texte, images, nom }) {
   await inscrireTexto(x, c, { tel, sens: 'recu', texte: mots || '(Image reçue par texto)', nom });
   const visite = await x.essayer(() => reponseVisite(x, c, tel, mots));
   if (visite) { await inscrireTexto(x, c, { tel, sens: 'envoye', texte: visite }); return visite; }
-  await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Texto', creation: 'Client ajouté par un texto reçu', garderFiche: true, ajout: { type: 'texto', recu: true, texte: [mots, images && '(Une image était jointe : elle est visible dans votre application de téléphone.)'].filter(Boolean).join('\n') }, objet: 'Texto de {nom}', intro: '{nom} vous a écrit par texto.' });
+  await rattacherTextos(x, c, tel, await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Texto', creation: 'Client ajouté par un texto reçu', garderFiche: true, ajout: { type: 'texto', recu: true, texte: [mots, images && '(Une image était jointe : elle est visible dans votre application de téléphone.)'].filter(Boolean).join('\n') }, objet: 'Texto de {nom}', intro: '{nom} vous a écrit par texto.' }));
   if (!URGENT.test(mots)) await x.essayer(() => proposerVisite(x, c, tel));
   return '';
 }
@@ -162,7 +162,7 @@ async function appelManque(x, c, { de, nom, note }) {
   if (!tel || !(await x.place(`manque:${(await x.sha256(`${c.id} ${tel}`)).slice(0, 32)}`, 1, 12))) return '';
   await inscrireTexto(x, c, { tel, sens: 'recu', texte: 'Appel manqué', nom });
   const texto = await textoAuto(x, c, 'manque', tel, nom);
-  await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Appel manqué', creation: 'Client ajouté par un appel manqué', garderFiche: true, ajout: { type: 'note', texte: `${note || 'Appel manqué.'}${texto ? `\nTexto envoyé : ${texto}` : ''}` }, objet: 'Appel manqué : {nom}', intro: '{nom} a appelé et personne n’a répondu.' });
+  await rattacherTextos(x, c, tel, await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Appel manqué', creation: 'Client ajouté par un appel manqué', garderFiche: true, ajout: { type: 'note', texte: `${note || 'Appel manqué.'}${texto ? `\nTexto envoyé : ${texto}` : ''}` }, objet: 'Appel manqué : {nom}', intro: '{nom} a appelé et personne n’a répondu.' }));
   await x.essayer(() => proposerVisite(x, c, tel));
   return texto;
 }

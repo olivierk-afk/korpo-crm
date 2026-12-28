@@ -5,8 +5,8 @@ import { $, e, ico, initiales, essayer, confirmer, dire, onglets, fenetre } from
 import { S, relire, garderReglages, estVendeur } from './donnees.js';
 
 export const tables = ['courriels', 'leads'];
-const DOSSIERS = [['recus', 'Réception'], ['tous', 'Tous'], ['envoyes', 'Envoyés'], ['archives', 'Archivés']];
-let outils = null, dossier = 'recus', ouverte = null, cherche = '', redige = null, canal = 'tout', brouillon = '';
+const DOSSIERS = [['tous', 'Tous'], ['recus', 'Réception'], ['envoyes', 'Envoyés'], ['archives', 'Archivés']];
+let outils = null, dossier = 'tous', ouverte = null, cherche = '', redige = null, canal = 'tout', brouillon = '', nouveauClient = false;
 // Messenger et Instagram arrivent dans la même boîte : une conversation par client, ou par personne tant qu'elle n'a pas de fiche
 const CANAUX = [['tout', 'Tous'], ['courriel', 'Courriel'], ['messenger', 'Meta'], ['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['texto', 'Textos']];
 // Le client a un problème et personne ne lui a encore répondu
@@ -117,11 +117,17 @@ function conversation([cle, ms]) {
   const action = (quoi, titre, signe) => `<button type="button" data-ranger="${quoi}" title="${titre}" aria-label="${titre}">${signe}</button>`;
   return `<header class="kx-msg-tete"><button type="button" data-retour aria-label="Retour">‹</button><i>${e(initiales(nom))}</i>
       <div><b>${e(nom)}</b><small>${social(dernier) ? e(dernier.objet) : e(adresse)}${l?.adresse ? ` · ${e(l.adresse)}` : ''}</small></div>
-      ${numero ? `<a href="tel:${e(String(numero).replace(/[^\d+]/g, ''))}" title="Appeler" aria-label="Appeler">${ico('telephone')}</a>` : ''}${l ? `<button type="button" class="texte" data-fiche="${e(l.id)}">Fiche</button>` : ''}
+      ${numero ? `<a href="tel:${e(String(numero).replace(/[^\d+]/g, ''))}" title="Appeler" aria-label="Appeler">${ico('telephone')}</a>` : ''}${l ? `<button type="button" class="texte" data-fiche="${e(l.id)}">Fiche</button>` : social(dernier) && !estVendeur() ? '<button type="button" class="texte" data-client>+ Client</button>' : ''}
       ${action(range ? 'sortir' : 'archiver', range ? 'Sortir des archives' : 'Archiver', ico(range ? 'boite' : 'archive'))}${action('non_lu', 'Marquer non lu', '●')}${action('supprimer', 'Supprimer', ico('poubelle'))}</header>
     ${attend(ms) ? '<p class="kx-alerte"><b>Demande une personne.</b> Aucune réponse automatique n’a été envoyée.</p>' : ''}
+    ${!l && nouveauClient && social(dernier) ? formClient(dernier, nom) : ''}
     <div class="kx-bulles">${ms.map((m) => message(m, l)).join('')}${!social(dernier) && redige ? composeur() : ''}</div>
     ${social(dernier) ? reponseSociale(ms) : redige ? '' : '<div class="kx-repondre"><button type="button" class="ui-btn ui-btn-primary" data-repondre>↩ Répondre</button><button type="button" class="ui-btn ui-btn-outline" data-transferer>➦ Transférer</button></div>'}`;
+}
+// Ce qu'on a appris dans la conversation devient une fiche
+function formClient(d, nom) {
+  const tel = d.canal === 'texto' ? d.contact : '';
+  return `<form class="kx-msg-client champs" data-lead="${e(d.canal)}" data-contact="${e(d.contact)}"><label>Nom<input class="ui-input" name="nom" maxlength="120" required value="${tel && nom === tel ? '' : e(nom)}"></label><label>Téléphone<input class="ui-input" type="tel" name="telephone" maxlength="40" value="${e(tel)}"></label><label>Adresse<input class="ui-input" name="adresse" maxlength="200"></label><label>Courriel<input class="ui-input" type="email" name="courriel" maxlength="160"></label><button type="submit" class="ui-btn ui-btn-primary">Créer le client</button></form>`;
 }
 function reponseSociale(ms) {
   const d = ms.findLast((m) => social(m) && m.sens === 'recu'), texto = d?.canal === 'texto', nom = d?.objet || ms.at(-1).objet;
@@ -214,10 +220,11 @@ async function clic(ev) {
   if ('nouveau' in d) { ouverte = null; return ecrire('Nouveau courriel', { neuf: true }); }
   if (d.canal) { canal = d.canal; ouverte = null; redige = null; return dessiner(); }
   if (d.dossier) { dossier = d.dossier; ouverte = null; redige = null; return dessiner(); }
-  if (d.conv) return ouvrir(d.conv);
+  if (d.conv) { nouveauClient = false; return ouvrir(d.conv); }
   if (d.vite) return ranger(d.vite, conversations().find(([k]) => k === d.cle)?.[1] || []);
   if ('retour' in d) { ouverte = null; redige = null; return dessiner(); }
   if ('annuler' in d) { redige = null; return dessiner(); }
+  if ('client' in d) { nouveauClient = !nouveauClient; return dessiner(); }
   if (d.fiche) return outils.ouvrirClient(d.fiche);
   if (d.voisin) { const l = visibles(), c = l[l.findIndex(([k]) => k === ouverte) + Number(d.voisin)]; return c && ouvrir(c[0]); }
   if (d.deplier) { if (!deplies.delete(d.deplier)) deplies.add(d.deplier); return dessiner(); }
@@ -289,10 +296,23 @@ async function changement(ev) {
   }
 }
 
+async function creerClient(f, b) {
+  if (b.disabled) return;
+  b.disabled = true;
+  await essayer(async () => {
+    const r = await outils.base.appelClient({ action: 'message_client', compagnie: S.compagnie.id, canal: f.dataset.lead, contact: f.dataset.contact, ...Object.fromEntries(new FormData(f)) });
+    if (!r.ok) return dire(r.erreur, 'error');
+    nouveauClient = false; ouverte = r.lead;
+    await relire('courriels', 'leads'); dessiner(); outils.menus();
+    dire(r.existait ? 'Conversation reliée à la fiche de ce client.' : 'Client créé.');
+  }, 'Le client n’a pas été créé. Réessayez.');
+  b.disabled = false;
+}
 async function envoyerForm(ev) {
   ev.preventDefault();
   const f = ev.target, b = f.querySelector('[type=submit]'), r = redige;
   if (f.dataset.social) return envoyerSocial(f, b);
+  if (f.dataset.lead) return creerClient(f, b);
   if (!b || b.disabled) return;
   const z = f.querySelector('.kx-editeur'), v = { ...Object.fromEntries(['a', 'cc', 'objet'].map((n) => [n, f.elements[n].value.trim()])), texte: z.innerText.trim(), html: z.innerHTML };
   if (!v.a) return dire('Inscrivez l’adresse du destinataire.', 'error');
