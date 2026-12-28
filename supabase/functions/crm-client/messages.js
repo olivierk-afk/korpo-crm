@@ -1,0 +1,53 @@
+// Messenger et Instagram : les messages de la page reliée arrivent dans la même boîte que les courriels.
+// Éteint tant que Meta n'a pas approuvé l'application (META_MESSAGES=oui).
+import { abonne, membreDe } from './commun.js';
+import { envoyerTexto } from './lignes.js';
+import { URGENT } from './suivi.js';
+
+const NOMS = { messenger: 'Messenger', instagram: 'Instagram', texto: 'Texto' };
+const UN_JOUR = 864e5; // Meta : réponse libre pendant 24 heures après le message du client
+
+const pageDe = async (x, canal, id) => (canal === 'messenger' ? x.db.un('branchements', { genre: 'meta', cle: id, actif: true }) : (await x.db.tous('branchements', { genre: 'meta', actif: true })).find((y) => y.donnees?.ig === id));
+const inscrire = (x, champs) => x.db.inserer('courriels', { cree_le: x.le, archive: false, cc: '', html: '', pieces: [], ...champs });
+
+// Appelée après la vérification de la signature de Meta
+export async function recevoirMessages(x, corps) {
+  const canal = corps.object === 'instagram' ? 'instagram' : 'messenger';
+  for (const entree of corps.entry || []) for (const m of entree.messaging || []) {
+    // « echo » : une réponse écrite directement dans Messenger ou Instagram
+    const ref = String(m.message?.mid || '').slice(0, 300), echo = Boolean(m.message?.is_echo), contact = String((echo ? m.recipient : m.sender)?.id || '');
+    if (!ref || !/^\d{1,40}$/.test(contact)) continue;
+    const b = await pageDe(x, canal, String(entree.id || '')), c = b && (await x.db.un('compagnies', { id: b.compagnie_id }));
+    if (!c || c.actif === false || (await x.db.un('courriels', { compagnie_id: c.id, ref })) || !(await x.place(`messages:${c.id}`, 500, 1))) continue;
+    const avant = await x.db.un('courriels', { compagnie_id: c.id, canal, contact, sens: 'recu' });
+    let nom = avant?.de;
+    if (!nom) try { const p = await x.deps.meta('GET', contact, { fields: canal === 'instagram' ? 'name,username' : 'name', access_token: b.donnees.jeton }); nom = x.ligne(p.name || p.username, 120); } catch { /* Meta ne donne pas toujours le nom */ }
+    nom ||= `Client ${NOMS[canal]}`;
+    const texte = String(m.message.text || '').slice(0, 8000) || `(Fichier ou image : ouvrez-le dans ${NOMS[canal]}.)`;
+    await inscrire(x, { compagnie_id: c.id, lead_id: avant?.lead_id || null, sens: echo ? 'envoye' : 'recu', canal, contact, de: echo ? b.donnees.page : nom, a: echo ? nom : b.donnees.page, objet: NOMS[canal], texte, ref, lu: echo, par: '', urgent: !echo && URGENT.test(texte) });
+    // Un avis par heure et par personne, pas un par message
+    if (!echo && (await x.place(`avis-message:${c.id}:${contact}`, 1, 1))) await x.prevenir(c, null, `Message ${NOMS[canal]} de ${nom}`, texte.slice(0, 3000), '#/courriels');
+  }
+}
+
+export const ACTIONS_MESSAGES = {
+  message_repondre: async (x, corps) => {
+    const { c, m } = await membreDe(x, corps.compagnie, true), canal = String(corps.canal), contact = String(corps.contact || ''), texte = String(corps.texte || '').trim();
+    x.exiger(abonne(c, x.auj), 'Votre essai est terminé. Abonnez-vous pour répondre aux messages.', 402);
+    x.exiger(Object.hasOwn(NOMS, canal) && texte, 'Écrivez votre réponse.');
+    x.exiger(texte.length <= 1000, 'Votre message dépasse 1 000 caractères.');
+    const recus = (await x.db.tous('courriels', { compagnie_id: c.id, canal, contact, sens: 'recu' })).sort((a, b) => String(a.cree_le).localeCompare(String(b.cree_le))), dernier = recus.at(-1);
+    x.exiger(dernier && (m.role !== 'vendeur' || dernier.lead_id), 'Cette conversation n’est pas disponible.', 404);
+    // Texto : par la ligne de l'entreprise, sans délai de Meta ; l'envoi s'inscrit lui-même dans la boîte
+    if (canal === 'texto') { await envoyerTexto(x, c, contact, texte); return x.bien(); }
+    x.exiger(x.maintenant - new Date(dernier.cree_le) < UN_JOUR, `Plus de 24 heures ont passé : Meta ne permet plus de répondre d’ici. Répondez dans ${NOMS[canal]}.`, 409);
+    const b = await x.db.un('branchements', { compagnie_id: c.id, genre: 'meta', actif: true });
+    x.exiger(b && x.deps.meta && x.deps.config.meta_messages, 'Reliez votre page Facebook dans les Réglages.', 409);
+    x.exiger(await x.place(`envoi-message:${c.id}`, 300, 24), 'Limite de messages atteinte pour aujourd’hui.', 429);
+    let r;
+    try { r = await x.deps.meta('POST', `${b.cle}/messages`, { recipient: JSON.stringify({ id: contact }), messaging_type: 'RESPONSE', message: JSON.stringify({ text: texte }), access_token: b.donnees.jeton }); }
+    catch { x.exiger(false, `${NOMS[canal]} a refusé le message. Reliez de nouveau votre page ou répondez dans ${NOMS[canal]}.`, 502); }
+    await x.essayer(() => inscrire(x, { compagnie_id: c.id, lead_id: dernier.lead_id || null, sens: 'envoye', canal, contact, de: b.donnees.page, a: dernier.de, objet: NOMS[canal], texte, ref: r?.message_id || null, lu: true, par: m.nom || m.courriel }));
+    return x.bien();
+  }
+};

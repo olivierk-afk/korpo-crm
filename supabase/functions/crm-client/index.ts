@@ -5,7 +5,7 @@
 // Secrets facultatifs ; sans eux, le service reste éteint :
 //   STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRETS (séparés par une virgule). Les prix sont dans forfaits.js
 //   STRIPE_ESSAI_COMPAGNIES : avec une clé de test, les seules entreprises qui voient Stripe (identifiants séparés par une virgule)
-//   META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN
+//   META_APP_ID, META_APP_SECRET, META_VERIFY_TOKEN, META_MESSAGES (« oui » après l’approbation de Meta : Messenger et Instagram)
 //   CRM_CHIFFRE (longue phrase au hasard, à ne plus changer) : suffit pour brancher les lignes téléphoniques des entreprises
 //   CRM_DEPOTS_DOMAINE (sous-domaine qui reçoit les avis de virement, par exemple depots.korposolutions.com), CRM_RESEND_SECRET (whsec_…),
 //   CRM_RESEND_LECTURE : clé Resend qui peut lire les courriels reçus, si RESEND_API_KEY ne le peut pas
@@ -229,7 +229,7 @@ Deno.serve(async (req: Request) => {
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },
-    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", verification: env("CRM_VERIFICATION") === "oui", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase().replace(/\s/g, "").replace(/,/g, "."), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), vapid: env("VAPID_PUBLIC_KEY"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
+    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", meta_messages: env("META_MESSAGES") === "oui", verification: env("CRM_VERIFICATION") === "oui", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase().replace(/\s/g, "").replace(/,/g, "."), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), vapid: env("VAPID_PUBLIC_KEY"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
     secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN"), resend: env("CRM_RESEND_SECRET") },
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim(), agent: req.headers.get("user-agent") || "",
   });

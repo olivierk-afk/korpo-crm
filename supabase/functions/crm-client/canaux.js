@@ -8,6 +8,7 @@ import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
 import { ACTIONS_GMAIL, etatGmail } from './gmail.js';
 import { ACTIONS_COURRIELS } from './courriels.js';
+import { ACTIONS_MESSAGES, recevoirMessages } from './messages.js';
 import { ACTIONS_TELEPHONE, etatTelephone } from './telephone.js';
 import { ACTIONS_VERIFICATION, verifie, plafond } from './verification.js';
 import { ACTIONS_LIGNE, envoyerTexto, etatLigne, ligneRecue, textoAuto } from './lignes.js';
@@ -21,8 +22,10 @@ const INVITATION_JOURS = 7;
 // ---------- Actions du bureau, avec un compte ----------
 const pageMeta = async (x, b, p) => {
   x.exiger(!(await x.db.tous('branchements', { genre: 'meta', cle: p.id })).some((y) => y.id !== b.id), 'Cette page est déjà reliée à une autre entreprise.', 409);
-  await x.deps.meta('POST', `${p.id}/subscribed_apps`, { subscribed_fields: 'leadgen', access_token: p.jeton });
-  await x.db.maj('branchements', b.id, { cle: p.id, actif: true, donnees: { page: p.nom, jeton: p.jeton } });
+  await x.deps.meta('POST', `${p.id}/subscribed_apps`, { subscribed_fields: x.deps.config.meta_messages ? 'leadgen,messages,message_echoes' : 'leadgen', access_token: p.jeton });
+  let ig = '';
+  if (x.deps.config.meta_messages) try { ig = String((await x.deps.meta('GET', p.id, { fields: 'instagram_business_account', access_token: p.jeton })).instagram_business_account?.id || ''); } catch { /* page sans compte Instagram */ }
+  await x.db.maj('branchements', b.id, { cle: p.id, actif: true, donnees: { page: p.nom, jeton: p.jeton, ig } });
   return x.bien({ page: p.nom });
 };
 
@@ -32,6 +35,7 @@ export const ACTIONS = {
   ...ACTIONS_LIGNE,
   ...ACTIONS_GMAIL,
   ...ACTIONS_COURRIELS,
+  ...ACTIONS_MESSAGES,
   ...ACTIONS_TELEPHONE,
   ...ACTIONS_MARQUE,
   ...ACTIONS_VENTES,
@@ -89,7 +93,7 @@ export const ACTIONS = {
     x.exiger(deps.meta, 'La connexion à Meta n’est pas encore offerte.');
     const etat = x.hasard(24), deja = await x.db.un('branchements', { compagnie_id: c.id, genre: 'meta' });
     await garderBranchement(x, c.id, 'meta', { ...(deja ? {} : { cle: `attente:${c.id}` }), donnees: { ...(deja?.donnees || {}), etat, etat_le: x.le } });
-    return x.bien({ url: `https://www.facebook.com/${deps.config.meta_version}/dialog/oauth?${new URLSearchParams({ client_id: deps.config.meta_app, redirect_uri: `${x.site}/`, state: etat, response_type: 'code', scope: 'leads_retrieval,pages_show_list,pages_read_engagement,pages_manage_metadata,pages_manage_ads' })}` });
+    return x.bien({ url: `https://www.facebook.com/${deps.config.meta_version}/dialog/oauth?${new URLSearchParams({ client_id: deps.config.meta_app, redirect_uri: `${x.site}/`, state: etat, response_type: 'code', scope: 'leads_retrieval,pages_show_list,pages_read_engagement,pages_manage_metadata,pages_manage_ads' + (deps.config.meta_messages ? ',pages_messaging,instagram_basic,instagram_manage_messages' : '') })}` });
   },
   meta_finir: async (x, corps) => {
     const { c } = await patron(x, corps.compagnie), { deps } = x, b = await x.db.un('branchements', { compagnie_id: c.id, genre: 'meta' });
@@ -265,7 +269,9 @@ export async function recevoir(x, req) {
   if (req.canal === 'meta') {
     if (req.methode === 'GET') return secrets.meta_verif && q.get('hub.mode') === 'subscribe' && pareil(q.get('hub.verify_token'), secrets.meta_verif) ? rep(200, String(q.get('hub.challenge') || '').replace(/[^\w-]/g, '')) : rep(403);
     if (!secrets.meta || !pareil(String(req.entetes('x-hub-signature-256') || '').replace(/^sha256=/, ''), await signer(secrets.meta, req.brut))) return rep(403, 'signature');
-    for (const entree of JSON.parse(req.brut).entry || []) for (const ch of entree.changes || []) if (ch.field === 'leadgen') await leadMeta(x, ch.value || {});
+    const avis = JSON.parse(req.brut);
+    for (const entree of avis.entry || []) for (const ch of entree.changes || []) if (ch.field === 'leadgen') await leadMeta(x, ch.value || {});
+    if (x.deps.config.meta_messages) await recevoirMessages(x, avis);
     return rep(200, 'ok');
   }
   if (req.canal === 'lead' && req.methode === 'POST') {

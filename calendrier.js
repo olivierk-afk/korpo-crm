@@ -23,7 +23,7 @@ const genreDe = (a) => { const s = chantierDe(a.chantier_id)?.statut; return !a.
 const affichees = () => visibles().filter((a) => !caches.has(genreDe(a)));
 const tousRdv = () => (estTerrain() ? [] : (S.leads || []).filter((l) => l.activite === 'Rencontre' && l.relance_le && l.etape !== 'perdu'));
 const rdvLe = (j) => (caches.has('rdv') ? [] : tousRdv().filter((l) => l.relance_le === j).sort((a, b) => String(a.relance_heure || '').localeCompare(String(b.relance_heure || ''))));
-const nomRdv = (l) => l.entreprise || l.contact || 'Client';
+const nomRdv = (l) => `${l.rdv_confirme && l.rdv_confirme === l.relance_le ? '✓ ' : ''}${l.entreprise || l.contact || 'Client'}`;
 const qui = (l) => S.membres.find((m) => m.courriel === l.responsable)?.nom || l.responsable || '';
 const detailRdv = (l) => [l.relance_heure ? `${heureTexte(l.relance_heure)}${l.relance_fin > l.relance_heure ? ` à ${heureTexte(l.relance_fin)}` : ''}` : '', qui(l)].filter(Boolean).join(' · ');
 const barreRdv = (l, i) => `<button type="button" class="cal-barre rdv" style="grid-column:${i + 1};--c:#3b6fd4" data-rdv="${e(l.id)}" title="${e(nomRdv(l))}"><b>${e(nomRdv(l))}</b><small>${e(detailRdv(l))}</small></button>`;

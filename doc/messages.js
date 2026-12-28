@@ -23,5 +23,7 @@ export function courrielPropose(genre, type, d, { nom, total, solde, retard, cha
 // Textos automatiques, modifiables dans les réglages
 export const TEXTOS = {
   manque: '{compagnie} : désolé d’avoir manqué votre appel. Que pouvons-nous faire pour vous ? Répondez ici, ou nous vous rappelons dès que possible. ARRET pour ne plus recevoir de textos.',
-  demande: '{compagnie} : merci {prenom}, votre demande est bien reçue. Nous vous rappelons bientôt. ARRET pour ne plus recevoir de textos.'
+  demande: '{compagnie} : merci {prenom}, votre demande est bien reçue. Nous vous rappelons bientôt. ARRET pour ne plus recevoir de textos.',
+  creneaux: '{compagnie} : bonjour {prenom}, on peut passer voir ça {choix1} (répondez 1) ou {choix2} (répondez 2). ARRET pour ne plus recevoir de textos.',
+  rappel: '{compagnie} : bonjour {prenom}, on se voit demain{heure}. Répondez C pour confirmer. ARRET pour ne plus recevoir de textos.'
 };

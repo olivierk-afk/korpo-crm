@@ -9,6 +9,7 @@ import { courrielPropose } from '../../../doc/messages.js';
 import { envoyerGmail } from './gmail.js';
 import { alerterTelephones } from './telephone.js';
 import { ACTIONS, abonne, payer, paiementOffert, recevoir, textoAuto } from './canaux.js';
+import { proposerVisite, rappelsVeille } from './suivi.js';
 import { suivreQuickBooks } from './quickbooks.js';
 
 const hexa = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
@@ -165,6 +166,7 @@ export async function traiter(corps, deps) {
       exiger(deps.cron === true, 'Action inconnue.', 404);
       const heure = Number(maintenant.toLocaleString('en-CA', { timeZone: 'America/Toronto', hour: 'numeric', hour12: false })), rang = new Date(`${auj}T12:00:00Z`).getUTCDay();
       let parties = 0;
+      await essayer(() => rappelsVeille(x, heure));
       if (heure >= 9 && heure < 17 && rang > 0 && rang < 6) for (const r of await db.tous('reglages', { relance_auto: true })) {
         const c = await db.un('compagnies', { id: r.compagnie_id });
         if (!c || c.actif === false || !abonne(c, auj) || !verifie(x, c)) continue;
@@ -207,6 +209,7 @@ export async function traiter(corps, deps) {
         ajout: { type: 'note', texte: [service && `Service demandé : ${service.nom}`, details].filter(Boolean).join('\n') || 'Demande reçue sans détail.' }, objet: 'Nouvelle demande : {nom}', intro: '{nom} vient de remplir votre formulaire.' });
       // N'importe qui peut remplir ce formulaire : deux textos par jour au même numéro, et un prénom fait de lettres seulement
       if (tel) await essayer(async () => (await x.place(`texto-demande:${(await sha256(String(tel).replace(/\D/g, '').slice(-10))).slice(0, 32)}`, 2, 24)) && textoAuto(x, c, 'demande', tel, nom.split(' ')[0].replace(/[^\p{L}'’-]/gu, '').slice(0, 20)));
+      if (tel) await essayer(() => proposerVisite(x, c, tel));
       return bien();
     }
 

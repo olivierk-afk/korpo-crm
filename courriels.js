@@ -6,10 +6,18 @@ import { S, relire, garderReglages, estVendeur } from './donnees.js';
 
 export const tables = ['courriels', 'leads'];
 const DOSSIERS = [['recus', 'Réception'], ['tous', 'Tous'], ['envoyes', 'Envoyés'], ['archives', 'Archivés']];
-let outils = null, dossier = 'recus', ouverte = null, cherche = '', redige = null;
+let outils = null, dossier = 'recus', ouverte = null, cherche = '', redige = null, canal = 'tout', brouillon = '';
+// Messenger et Instagram arrivent dans la même boîte : une conversation par client, ou par personne tant qu'elle n'a pas de fiche
+const CANAUX = [['tout', 'Tous'], ['courriel', 'Courriel'], ['messenger', 'Meta'], ['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['texto', 'Textos']];
+// Le client a un problème et personne ne lui a encore répondu
+const attend = (ms) => { const i = ms.findLastIndex((m) => m.urgent); return i >= 0 && !ms.slice(i + 1).some((m) => m.sens === 'envoye'); };
+const canalDe = (m) => m.canal || 'courriel';
+const social = (m) => canalDe(m) !== 'courriel';
+const aSocial = () => (S.courriels || []).some(social);
 const deplies = new Set();
 export const demarrer = (o) => { outils = o; };
 export const nonLus = () => (S.courriels || []).filter((m) => m.sens === 'recu' && !m.lu && !m.archive).length;
+const avecPastille = ([c, nom]) => { const n = (S.courriels || []).filter((m) => m.sens === 'recu' && !m.lu && !m.archive && (c === 'tout' || canalDe(m) === c)).length; return [c, n ? `${nom} <b class="kx-pastille" aria-label="${n} non lu${n > 1 ? 's' : ''}">${n > 99 ? '99+' : n}</b>` : nom]; };
 
 const FORMATS = [['bold', 'Gras', '<b>G</b>'], ['italic', 'Italique', '<i>I</i>'], ['underline', 'Souligné', '<u>S</u>'], ['insertUnorderedList', 'Liste à puces', '• —'], ['insertOrderedList', 'Liste numérotée', '1. —'], ['createLink', 'Lien', '🔗'], ['removeFormat', 'Effacer la mise en forme', '⌫']];
 const enHtml = (t) => e(t).replace(/\n/g, '<br>');
@@ -25,18 +33,19 @@ const moment = (m) => {
 function conversations() {
   const c = new Map();
   for (const m of [...S.courriels].sort((a, b) => String(a.cree_le).localeCompare(String(b.cree_le)))) {
-    const cle = m.lead_id || (m.sens === 'recu' ? m.de : m.a);
+    const cle = m.lead_id || (social(m) ? `${m.canal}:${m.contact}` : m.sens === 'recu' ? m.de : m.a);
     if (!c.has(cle)) c.set(cle, []);
     c.get(cle).push(m);
   }
   return [...c].sort((a, b) => String(b[1].at(-1).cree_le).localeCompare(String(a[1].at(-1).cree_le)));
 }
 const rangee = ([, ms], d) => (d === 'archives' ? ms.every((m) => m.archive) : !ms.every((m) => m.archive) && (d === 'tous' || ms.some((m) => !m.archive && m.sens === (d === 'recus' ? 'recu' : 'envoye'))));
-const quiDe = ([cle, ms]) => nomDe(client(ms.at(-1).lead_id)) || cle;
+const personne = (ms) => { const r = ms.findLast((m) => m.sens === 'recu'); return r ? r.de : ms.at(-1).a; };
+const quiDe = ([cle, ms]) => nomDe(client(ms.at(-1).lead_id)) || (social(ms.at(-1)) ? personne(ms) : cle);
 const visibles = () => {
   const q = cherche.trim().toLowerCase();
   // Une recherche fouille tous les dossiers, comme dans Gmail
-  return conversations().filter((c) => (q || rangee(c, dossier)) && (!q || `${quiDe(c)} ${c[1].map((m) => `${m.de} ${m.a} ${m.objet} ${m.texte}`).join(' ')}`.toLowerCase().includes(q)));
+  return conversations().filter((c) => (canal === 'tout' || c[1].some((m) => canalDe(m) === canal)) && (q || rangee(c, dossier)) && (!q || `${quiDe(c)} ${c[1].map((m) => `${m.de} ${m.a} ${m.objet} ${m.texte}`).join(' ')}`.toLowerCase().includes(q)));
 };
 
 export function rendre() { return essayer(async () => { await relire(...tables); dessiner(); }, 'Vos courriels ne s’affichent pas. Vérifiez votre connexion et réessayez.'); }
@@ -47,9 +56,14 @@ export function dessiner() {
   zone.onpaste = (ev) => { if (!ev.target.closest?.('.kx-editeur')) return; ev.preventDefault(); document.execCommand('insertText', false, ev.clipboardData.getData('text/plain')); };
   zone.onclick = clic; zone.oninput = saisie; zone.onchange = changement; zone.onsubmit = envoyerForm;
   const n = nonLus();
-  zone.innerHTML = `<div class="tete"><div><h1>Courriel</h1><p>${n ? `${n} non lu${n > 1 ? 's' : ''}` : 'Vos échanges avec vos clients'}</p></div>
+  const haut = zone.querySelector('.kx-msg-gauche')?.scrollTop || 0;
+  zone.innerHTML = `<div class="tete"><div><h1>${aSocial() ? 'Messages' : 'Courriel'}</h1><p>${n ? `${n} non lu${n > 1 ? 's' : ''}` : 'Vos échanges avec vos clients'}</p></div>
       <div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-primary" data-nouveau>+ Nouveau courriel</button></div></div>
-    <div class="kx-boite-corps">${redige?.neuf ? composeur() : choisie ? conversation(choisie) : liste()}</div>`;
+    <div class="filtres kx-msg-canaux">${onglets(CANAUX.map(avecPastille), canal, 'data-canal')}</div>
+    <div class="kx-boite-corps kx-msg${choisie || redige?.neuf ? ' ouverte' : ''}"><div class="kx-msg-gauche">${liste()}</div>
+      <div class="kx-msg-droite">${redige?.neuf ? composeur() : choisie ? conversation(choisie) : '<p class="aide kx-msg-vide">Choisissez une conversation à gauche.</p>'}</div></div>`;
+  const fil = zone.querySelector('.kx-bulles'); if (fil) fil.scrollTop = fil.scrollHeight;
+  zone.querySelector('.kx-msg-gauche').scrollTop = haut;
 }
 
 // Les modèles de l'entreprise : on les écrit ici, ils s'offrent partout où l'on écrit à un client
@@ -88,34 +102,37 @@ function liste() {
   const l = visibles();
   return `<input type="search" class="ui-input kx-mail-cherche" data-cherche placeholder="Chercher dans tous les courriels" aria-label="Chercher un courriel" value="${e(cherche)}">
     <div class="filtres">${onglets(DOSSIERS.map(([c, n]) => [c, c === 'recus' && nonLus() ? `${n} (${nonLus()})` : n]), dossier, 'data-dossier')}</div>
-    <div class="ui-card kx-mail-liste">${rangees(l)}</div>`;
+    <div class="ui-card kx-mail-liste">${canal === 'whatsapp' ? '<p class="aide">WhatsApp n’est pas encore branché.</p>' : rangees(l)}</div>`;
 }
 const vite = (quoi, k, nom, signe) => `<button type="button" data-vite="${quoi}" data-cle="${e(k)}" title="${nom}" aria-label="${nom}">${signe}</button>`;
 const rangees = (l) => l.map((c) => {
   const [k, ms] = c, d = ms.at(-1), neufs = ms.filter((m) => m.sens === 'recu' && !m.lu).length, range = ms.every((m) => m.archive);
-  return `<div class="kx-rang ${neufs ? 'neuve' : ''}"><button type="button" data-conv="${e(k)}"><i>${e(initiales(quiDe(c)))}</i><b>${e(quiDe(c))}${ms.length > 1 ? ` <em>${ms.length}</em>` : ''}</b><span><strong>${e(d.objet)}</strong> — ${e(d.texte.slice(0, 120))}</span><small>${moment(d)}</small></button>
+  return `<div class="kx-rang ${neufs ? 'neuve' : ''}"><button type="button" data-conv="${e(k)}"><i>${e(initiales(quiDe(c)))}</i><b>${e(quiDe(c))}${ms.length > 1 ? ` <em>${ms.length}</em>` : ''}</b><span>${attend(ms) ? '<b class="kx-urgent">Demande une personne</b> ' : ''}<strong>${e(d.objet)}</strong> — ${e(d.texte.slice(0, 120))}</span><small>${moment(d)}</small></button>
     <div class="kx-vite">${vite(range ? 'sortir' : 'archiver', k, range ? 'Sortir des archives' : 'Archiver', ico(range ? 'boite' : 'archive'))}${vite('supprimer', k, 'Supprimer', ico('poubelle'))}${ms.some((m) => m.sens === 'recu' && !neufs) ? vite('non_lu', k, 'Marquer non lu', ico('courriel')) : ''}</div></div>`;
 }).join('') || `<p class="aide">${cherche ? 'Aucun courriel ne correspond.' : dossier === 'recus' ? 'Aucune réponse de client pour l’instant.' : 'Rien ici pour l’instant.'}</p>`;
 
 function conversation([cle, ms]) {
-  const l = client(ms.at(-1).lead_id), toutes = visibles(), i = toutes.findIndex(([k]) => k === cle);
-  const adresse = l?.courriel || (ms.at(-1).sens === 'recu' ? ms.at(-1).de : ms.at(-1).a);
-  return `<div class="kx-outils-mail"><button type="button" class="ui-btn ui-btn-outline" data-retour>‹ Retour</button>
-      <button type="button" class="ui-btn ui-btn-outline" data-ranger="${ms.every((m) => m.archive) ? 'sortir' : 'archiver'}">${ms.every((m) => m.archive) ? 'Sortir des archives' : 'Archiver'}</button>
-      <button type="button" class="ui-btn ui-btn-outline" data-ranger="supprimer">Supprimer</button><button type="button" class="ui-btn ui-btn-outline" data-ranger="non_lu">Marquer non lu</button>
-      ${i >= 0 ? `<span>${i + 1} de ${toutes.length}</span><button type="button" class="ui-btn ui-btn-outline" data-voisin="-1" aria-label="Précédent"${i ? '' : ' disabled'}>▲</button><button type="button" class="ui-btn ui-btn-outline" data-voisin="1" aria-label="Suivant"${i < toutes.length - 1 ? '' : ' disabled'}>▼</button>` : ''}</div>
-    <h2 class="kx-sujet">${e(ms.at(-1).objet)}</h2>
-    <div class="kx-fil-deux"><div class="kx-mail-fil">
-      ${ms.map((m, k) => message(m, l, k === ms.length - 1 || deplies.has(m.id))).join('')}
-      ${redige ? composeur() : '<div class="kx-repondre"><button type="button" class="ui-btn ui-btn-outline" data-repondre>↩ Répondre</button><button type="button" class="ui-btn ui-btn-outline" data-transferer>➦ Transférer</button></div>'}</div>
-    <aside class="ui-card kx-fiche-mail"><h2 class="ui-title">${e(nomDe(l) || adresse)}</h2>
-      <p>${ico('courriel')} ${e(adresse)}</p>${l?.telephone ? `<p>${ico('telephone')} <a href="tel:${e(l.telephone.replace(/[^\d+]/g, ''))}">${e(l.telephone)}</a></p>` : ''}${l?.adresse ? `<p>${ico('epingle')} ${e(l.adresse)}</p>` : ''}
-      ${l ? `<button type="button" class="ui-btn ui-btn-outline" data-fiche="${e(l.id)}">Voir la fiche</button><button type="button" class="ui-btn ui-btn-outline" data-fiche="${e(l.id)}">+ Ajouter une activité</button>` : '<p class="aide">Aucune fiche client n’a cette adresse.</p>'}</aside></div>`;
+  const l = client(ms.at(-1).lead_id), dernier = ms.at(-1), adresse = social(dernier) ? l?.courriel || '' : l?.courriel || (dernier.sens === 'recu' ? dernier.de : dernier.a);
+  const nom = nomDe(l) || (social(dernier) ? personne(ms) : adresse), numero = l?.telephone || (dernier.canal === 'texto' ? dernier.contact : ''), range = ms.every((m) => m.archive);
+  const action = (quoi, titre, signe) => `<button type="button" data-ranger="${quoi}" title="${titre}" aria-label="${titre}">${signe}</button>`;
+  return `<header class="kx-msg-tete"><button type="button" data-retour aria-label="Retour">‹</button><i>${e(initiales(nom))}</i>
+      <div><b>${e(nom)}</b><small>${social(dernier) ? e(dernier.objet) : e(adresse)}${l?.adresse ? ` · ${e(l.adresse)}` : ''}</small></div>
+      ${numero ? `<a href="tel:${e(String(numero).replace(/[^\d+]/g, ''))}" title="Appeler" aria-label="Appeler">${ico('telephone')}</a>` : ''}${l ? `<button type="button" class="texte" data-fiche="${e(l.id)}">Fiche</button>` : ''}
+      ${action(range ? 'sortir' : 'archiver', range ? 'Sortir des archives' : 'Archiver', ico(range ? 'boite' : 'archive'))}${action('non_lu', 'Marquer non lu', '●')}${action('supprimer', 'Supprimer', ico('poubelle'))}</header>
+    ${attend(ms) ? '<p class="kx-alerte"><b>Demande une personne.</b> Aucune réponse automatique n’a été envoyée.</p>' : ''}
+    <div class="kx-bulles">${ms.map((m) => message(m, l)).join('')}${!social(dernier) && redige ? composeur() : ''}</div>
+    ${social(dernier) ? reponseSociale(ms) : redige ? '' : '<div class="kx-repondre"><button type="button" class="ui-btn ui-btn-primary" data-repondre>↩ Répondre</button><button type="button" class="ui-btn ui-btn-outline" data-transferer>➦ Transférer</button></div>'}`;
 }
-function message(m, l, ouvert) {
+function reponseSociale(ms) {
+  const d = ms.findLast((m) => social(m) && m.sens === 'recu'), texto = d?.canal === 'texto', nom = d?.objet || ms.at(-1).objet;
+  if (!d || (!texto && Date.now() - new Date(d.cree_le) >= 864e5)) return `<p class="aide kx-msg-bas">Plus de 24 heures depuis son dernier message : Meta ne permet plus de répondre d’ici. Répondez dans ${nom}.</p>`;
+  return `<form class="kx-msg-bas" data-social="${e(d.canal)}" data-contact="${e(d.contact)}"><textarea class="ui-input" name="texte" rows="1" maxlength="1000" aria-label="Répondre ${texto ? 'par texto' : `dans ${nom}`}" placeholder="Aa">${e(brouillon)}</textarea><button type="submit" class="ui-btn ui-btn-primary" aria-label="Envoyer">${ico('envoi')}</button></form>`;
+}
+// Une bulle par message : les siens à gauche, les nôtres à droite
+function message(m, l) {
   const qui = m.sens === 'recu' ? nomDe(l) || m.de : m.par || 'Vous';
-  return `<article class="ui-card ${m.sens}${ouvert ? ' deplie' : ''}"><button type="button" data-deplier="${e(m.id)}"><i>${e(initiales(qui))}</i><b>${e(qui)}</b>${ouvert ? '' : `<span>${e(m.texte.slice(0, 140))}</span>`}<small>${moment(m)}</small></button>
-    ${ouvert ? `<dl><div><dt>À :</dt><dd>${e(m.a)}</dd></div>${m.cc ? `<div><dt>Cc :</dt><dd>${e(m.cc)}</dd></div>` : ''}<div><dt>De :</dt><dd>${e(m.de)}</dd></div></dl>${m.sens === 'envoye' && m.html ? `<div class="kx-mail-corps">${m.html}</div>` : `<p>${e(m.texte)}</p>`}${(m.pieces || []).length ? `<div class="kx-pieces">${m.pieces.map((x) => (m.sens === 'recu' ? `<button type="button" data-piece="${e(x.id)}" data-de="${e(m.id)}">📎 ${e(x.nom)} <small>${poids(x.taille)}</small></button>` : `<span>📎 ${e(x.nom)} <small>${poids(x.taille)}</small></span>`)).join('')}</div>` : ''}` : ''}</article>`;
+  const pieces = (m.pieces || []).length ? `<div class="kx-pieces">${m.pieces.map((x) => (m.sens === 'recu' ? `<button type="button" data-piece="${e(x.id)}" data-de="${e(m.id)}">📎 ${e(x.nom)} <small>${poids(x.taille)}</small></button>` : `<span>📎 ${e(x.nom)} <small>${poids(x.taille)}</small></span>`)).join('')}</div>` : '';
+  return `<article class="${m.sens}">${social(m) ? '' : `<b class="objet">${e(m.objet)}</b>${m.cc ? `<small>Cc : ${e(m.cc)}</small>` : ''}`}${m.sens === 'envoye' && m.html ? `<div class="kx-mail-corps">${m.html}</div>` : `<p>${e(m.texte)}</p>`}${pieces}<small>${e(qui)} · ${moment(m)}</small></article>`;
 }
 
 function composeur() {
@@ -170,7 +187,7 @@ async function ranger(quoi, ms) {
 }
 
 async function ouvrir(cle) {
-  ouverte = cle; redige = null; deplies.clear();
+  ouverte = cle; redige = null; brouillon = ''; deplies.clear();
   const neufs = (conversations().find(([k]) => k === cle)?.[1] || []).filter((m) => m.sens === 'recu' && !m.lu);
   for (const m of neufs) m.lu = true;
   dessiner(); outils.menus();
@@ -181,7 +198,7 @@ async function ouvrir(cle) {
 // La réponse est déjà ouverte au bas de la conversation, sans prendre le curseur
 async function repondreRapide(cle) {
   const dernier = conversations().find(([k]) => k === cle)?.[1].at(-1);
-  if (dernier?.sens !== 'recu') return;
+  if (dernier?.sens !== 'recu' || social(dernier)) return;
   const prep = await outils.preparerCourriel(dernier.lead_id || null);
   if (!prep.direct || ouverte !== cle || redige) return;
   redige = { titre: 'Répondre', lead: dernier.lead_id, a: dernier.de, cc: '', objet: sujet(dernier, 'Re :'), texte: '', html: '', fichiers: [], lien: false, modele: '', prep, rapide: true };
@@ -195,6 +212,7 @@ async function clic(ev) {
   const d = b.dataset, ms = conversations().find(([k]) => k === ouverte)?.[1] || [], dernier = ms.at(-1);
   if ('modeles' in d) return mesModeles().addEventListener('close', relireModeles);
   if ('nouveau' in d) { ouverte = null; return ecrire('Nouveau courriel', { neuf: true }); }
+  if (d.canal) { canal = d.canal; ouverte = null; redige = null; return dessiner(); }
   if (d.dossier) { dossier = d.dossier; ouverte = null; redige = null; return dessiner(); }
   if (d.conv) return ouvrir(d.conv);
   if (d.vite) return ranger(d.vite, conversations().find(([k]) => k === d.cle)?.[1] || []);
@@ -244,6 +262,7 @@ function saisie(ev) {
   if ('cherche' in t.dataset) { cherche = t.value; $('p-courriels').querySelector('.kx-mail-liste').innerHTML = rangees(visibles()); return; }
   if (t.classList.contains('kx-editeur')) return garder();
   if (redige && ['a', 'cc', 'objet'].includes(t.name)) redige[t.name] = t.value;
+  if (t.form?.dataset.social) brouillon = t.value;
 }
 async function changement(ev) {
   const t = ev.target, f = t.form;
@@ -273,6 +292,7 @@ async function changement(ev) {
 async function envoyerForm(ev) {
   ev.preventDefault();
   const f = ev.target, b = f.querySelector('[type=submit]'), r = redige;
+  if (f.dataset.social) return envoyerSocial(f, b);
   if (!b || b.disabled) return;
   const z = f.querySelector('.kx-editeur'), v = { ...Object.fromEntries(['a', 'cc', 'objet'].map((n) => [n, f.elements[n].value.trim()])), texte: z.innerText.trim(), html: z.innerHTML };
   if (!v.a) return dire('Inscrivez l’adresse du destinataire.', 'error');
@@ -287,5 +307,19 @@ async function envoyerForm(ev) {
     await relire(...tables); dessiner();
     dire('Courriel envoyé ✓');
   }, 'Le courriel n’a pas été confirmé. Regardez vos messages envoyés avant de réessayer.');
+  b.disabled = false;
+}
+
+async function envoyerSocial(f, b) {
+  const texte = f.elements.texte.value.trim();
+  if (!texte || b.disabled) return;
+  b.disabled = true;
+  await essayer(async () => {
+    const r = await outils.base.appelClient({ action: 'message_repondre', compagnie: S.compagnie.id, canal: f.dataset.social, contact: f.dataset.contact, texte });
+    if (!r.ok) return dire(r.erreur, 'error');
+    brouillon = '';
+    await relire(...tables); dessiner();
+    dire('Message envoyé ✓');
+  }, 'Le message n’a pas été confirmé. Regardez la conversation avant de réessayer.');
   b.disabled = false;
 }

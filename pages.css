@@ -375,3 +375,53 @@ html body .reg-menu button { display: grid; gap: .3rem; align-content: start; te
 html body .reg-menu button:hover, html body .reg-menu button:focus-visible { border-color: var(--or); }
 /* Réglages : mini aperçu du style de soumission choisi */
 .apercu-style { zoom: .42; max-height: 62rem; overflow: auto; border: 2px solid rgba(0,0,0,.1); border-radius: 24px; }
+.kx-urgent { color: #c0392b; }
+.kx-alerte { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .8rem 1rem; border: 2px solid #c0392b; border-radius: 14px; }
+/* Messages, façon Messenger : les conversations à gauche, la discussion et la saisie à droite */
+html body #p-courriels .kx-msg { display: grid; grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); gap: .8rem; height: calc(100dvh - 20rem); min-height: 24rem; }
+.kx-msg-gauche, .kx-msg-droite { min-width: 0; min-height: 0; border: 1px solid var(--border-strong); border-radius: 18px; }
+.kx-msg-gauche { overflow-y: auto; display: flex; flex-direction: column; gap: .5rem; padding: .6rem; }
+.kx-msg-gauche > * { flex: none; max-width: 100%; } .kx-msg-gauche .filtres { overflow-x: auto; margin: 0; }
+html body #p-courriels .kx-msg-gauche .kx-segments { max-width: none; width: max-content; }
+html body #p-courriels .kx-msg-gauche .kx-segments button { padding-inline: .6rem; font-size: .8rem; }
+html body #p-courriels .kx-msg-gauche .kx-mail-liste { border: 0; box-shadow: none; background: none; padding: 0; }
+html body #p-courriels .kx-msg-gauche [data-conv] { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: .6rem; align-items: center; text-align: left; width: 100%; }
+html body #p-courriels .kx-msg-gauche [data-conv] > i { grid-row: 1 / 3; } html body #p-courriels .kx-msg-gauche [data-conv] > span { grid-column: 2 / 4; grid-row: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body #p-courriels .kx-msg-gauche [data-conv] > b { grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body #p-courriels .kx-msg-gauche .kx-vite { display: none; }
+.kx-msg-droite { display: flex; flex-direction: column; overflow: hidden; }
+.kx-msg-vide { margin: auto; }
+.kx-msg-droite > .kx-composeur { overflow-y: auto; margin: 0; border: 0; }
+.kx-msg-tete { flex: none; display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; border-bottom: 1px solid var(--border-strong); }
+.kx-msg-tete > i { flex: none; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: rgba(127,127,127,.18); font-style: normal; font-weight: 600; font-size: .8rem; }
+.kx-msg-tete > div { flex: 1; min-width: 0; display: grid; } .kx-msg-tete b, .kx-msg-tete small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kx-msg-tete small { opacity: .65; }
+.kx-msg-tete > button, .kx-msg-tete > a { flex: none; display: grid; place-items: center; min-width: 2.2rem; height: 2.2rem; border-radius: 999px; border: 0; background: none; color: inherit; cursor: pointer; }
+.kx-msg-tete > button:hover, .kx-msg-tete > a:hover { background: rgba(127,127,127,.16); } .kx-msg-tete svg { width: 1.1rem; height: 1.1rem; }
+.kx-msg-tete [data-retour] { display: none; font-size: 1.6rem; } .kx-msg-tete .texte { padding-inline: .7rem; font-weight: 600; }
+.kx-msg-droite > .kx-alerte { flex: none; margin: .5rem .8rem 0; padding: .5rem .8rem; }
+.kx-bulles { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: .6rem; padding: .9rem; }
+.kx-bulles > article { flex: none; max-width: 78%; padding: .6rem .9rem; border-radius: 1.2rem; overflow-wrap: anywhere; }
+.kx-bulles > article p { margin: 0; white-space: pre-wrap; } .kx-bulles > article small { display: block; margin-top: .25rem; font-size: .7rem; opacity: .65; } .kx-bulles > article .objet { display: block; margin-bottom: .2rem; }
+.kx-bulles > article.recu { align-self: flex-start; background: rgba(127,127,127,.16); border-bottom-left-radius: .3rem; }
+.kx-bulles > article.envoye { align-self: flex-end; background: var(--or); color: var(--sur-or, #242426); border-bottom-right-radius: .3rem; }
+.kx-bulles > .kx-composeur { flex: none; }
+.kx-msg-droite > .kx-repondre { flex: none; display: flex; gap: .5rem; padding: .7rem .8rem; border-top: 1px solid var(--border-strong); }
+.kx-msg-bas { flex: none; display: flex; align-items: flex-end; gap: .5rem; padding: .7rem .8rem; margin: 0; border-top: 1px solid var(--border-strong); }
+html body #p-courriels .kx-msg-bas textarea { flex: 1; min-width: 0; min-height: 2.7rem; max-height: 8rem; border-radius: 1.4rem; padding: .6rem 1rem; resize: none; field-sizing: content; }
+@media (max-width: 760px) {
+  html body #p-courriels .kx-msg { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 18rem); }
+  .kx-msg.ouverte > .kx-msg-gauche, .kx-msg:not(.ouverte) > .kx-msg-droite { display: none; }
+  html body #p-courriels:has(.kx-msg.ouverte) .tete { display: none; }
+  html body #p-courriels .kx-msg.ouverte { height: calc(100dvh - 10rem); }
+  .kx-msg-tete [data-retour] { display: grid; } .kx-bulles > article { max-width: 88%; }
+}
+/* La provenance des messages, en haut de la boîte */
+.kx-msg-canaux { overflow-x: auto; margin-bottom: .6rem; max-width: 100%; }
+html body #p-courriels .kx-msg-canaux .kx-segments { max-width: none; width: max-content; }
+@media (max-width: 640px) { html body #p-courriels .kx-msg-canaux .kx-segments button { padding-inline: .65rem; font-size: .82rem; } }
+@media (max-width: 760px) { html body #p-courriels:has(.kx-msg.ouverte) .kx-msg-canaux { display: none; } }
+@media (max-width: 480px) { .kx-msg-tete { gap: .2rem; padding-inline: .5rem; } .kx-msg-tete > i { display: none; } .kx-msg-tete > button, .kx-msg-tete > a { min-width: 1.9rem; } }
+html body #p-courriels .kx-msg-bas textarea { scrollbar-width: none; }
+/* Non lus par plateforme */
+.kx-pastille { display: inline-block; min-width: 1.15rem; margin-left: .3rem; padding: 0 .3rem; border-radius: 999px; background: #d93a2b; color: #fff; font-size: .68rem; font-weight: 700; line-height: 1.15rem; text-align: center; }

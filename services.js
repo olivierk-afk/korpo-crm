@@ -117,7 +117,7 @@ function guideVirements(adresse) {
 }
 // ---------- Ma ligne téléphonique : celle que l'entreprise a déjà ----------
 function ligneHtml(t, message) {
-  const branchee = Boolean(t.par), envois = `<form data-textos class="champs">${message('manque', 'Texto automatique après un appel manqué')}${message('demande', 'Texto de confirmation après une demande web')}<p class="aide">{compagnie} et {prenom} se remplissent tout seuls. Gardez « ARRET » dans chaque texte : vos clients doivent pouvoir se désabonner.</p><button type="submit" class="ui-btn ui-btn-primary">Enregistrer</button></form>`;
+  const branchee = Boolean(t.par), envois = `<form data-textos class="champs">${message('manque', 'Texto automatique après un appel manqué')}${message('demande', 'Texto de confirmation après une demande web')}${message('creneaux', 'Proposer deux heures de visite à un nouveau client')}${message('rappel', 'Rappeler la visite la veille (le client répond C)')}<p class="aide">{compagnie}, {prenom}, {choix1}, {choix2} et {heure} se remplissent tout seuls. Gardez « ARRET » dans chaque texte : vos clients doivent pouvoir se désabonner.</p><button type="submit" class="ui-btn ui-btn-primary">Enregistrer</button></form>`;
   if (!branchee) return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Pour ceux qui ont une ligne d’affaires.', '', `<p class="aide">Vous n’avez rien à brancher pour écrire à un client : le CRM ouvre le texto déjà rédigé sur votre téléphone, avec votre numéro.</p>${t.offert ? `<p class="aide">Vous avez une ligne d’affaires (JustCall, Twilio, On/Off ou autre) ? Branchez-la : les textos reçus et les appels manqués arriveront tout seuls dans la fiche du client.</p><div class="kx-pipe-avenir">${b('ligne', 'Brancher ma ligne')}</div>` : ''}`);
   return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Votre ligne d’affaires est reliée.', `${e(t.chez)}${t.numero ? ` · ${e(t.numero)}` : ''}`, `<p class="aide">Les textos reçus${t.appels ? ' et les appels manqués' : ''} arrivent dans la fiche du client.${t.vers ? ` Les appels sonnent au ${e(t.vers)}.` : ''}${t.appels ? '' : ' Vos appels fonctionnent comme avant : le CRM ne voit pas ceux que vous manquez.'}${t.envoie ? '' : ' Pour écrire, le CRM ouvre le texto sur votre téléphone.'}</p>${t.envoie ? envois : ''}<div class="kx-pipe-avenir">${b('ligne', 'Changer de ligne')}${b('ligne-retirer', 'Débrancher')}</div>`);
 }
@@ -214,8 +214,8 @@ export function demarrerServices(fournis, zone) {
     ev.preventDefault(); ev.stopImmediatePropagation();
     if ('interac' in ev.target.dataset) { const adresse = ev.target.elements.interac_courriel.value.trim(); if (await essayer(() => garderConsignes({ courriel: adresse }))) dire('Courriel enregistré.'); return; }
     const d = new FormData(ev.target), t = {};
-    for (const k of ['manque', 'demande']) { t[k] = d.has(k); t[`${k}_texte`] = d.get(`${k}_texte`).trim(); }
-    if (['manque', 'demande'].some((k) => t[k] && !/ARR[EÊ]T/i.test(t[`${k}_texte`]))) return dire('Gardez « ARRET » dans chaque texte envoyé.', 'error');
+    for (const k of ['manque', 'demande', 'creneaux', 'rappel']) { t[k] = d.has(k); t[`${k}_texte`] = d.get(`${k}_texte`).trim(); }
+    if (['manque', 'demande', 'creneaux', 'rappel'].some((k) => t[k] && !/ARR[EÊ]T/i.test(t[`${k}_texte`]))) return dire('Gardez « ARRET » dans chaque texte envoyé.', 'error');
     if (await essayer(() => garderReglages({ textos: t }))) dire('Réglages enregistrés.');
   }, true);
 }

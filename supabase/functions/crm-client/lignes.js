@@ -10,8 +10,9 @@ import { nombre } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { TEXTOS } from '../../../doc/messages.js';
 import { abonne, garderBranchement, pareil, patron, signer } from './commun.js';
+import { inscrireTexto, proposerVisite, reponseVisite, URGENT } from './suivi.js';
 
-const garnir = (t, c, nom) => String(t).replaceAll('{compagnie}', c.nom).replaceAll('{prenom}', String(nom || '').split(' ')[0]).replace(/ +([,.])/g, '$1');
+const garnir = (t, c, nom, plus = {}) => Object.entries(plus).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), String(t)).replaceAll('{compagnie}', c.nom).replaceAll('{prenom}', String(nom || '').split(' ')[0]).replace(/ +([,.])/g, '$1');
 const FOURNISSEURS = { twilio: 'Twilio', justcall: 'JustCall', onoff: 'On/Off Business', autre: 'Autre application' };
 const e164 = (tel) => `+1${String(tel).replace(/\D/g, '').slice(-10)}`;
 // Le serveur n'écrit qu'aux adresses de Zapier et de Make, jamais à une adresse quelconque
@@ -36,14 +37,15 @@ export async function envoyerTexto(x, c, tel, texte) {
   exiger(!(await db.un('textos_refus', { compagnie_id: c.id, telephone: numero })), 'Cette personne ne veut plus recevoir de textos.');
   await limiter(`texto:${c.id}`, 200, 24, 'Limite de 200 textos par jour atteinte. Réessayez demain.');
   exiger(await x.essayer(async () => { await expedier(x, c, b, numero, texte); return true; }), `${FOURNISSEURS[b.donnees.par]} n’a pas accepté ce texto. Vérifiez votre compte chez eux, ou écrivez de votre téléphone.`, 502);
+  await inscrireTexto(x, c, { tel: numero, sens: 'envoye', texte });
   return true;
 }
 // Un message automatique ne bloque jamais ce qui l'a déclenché
-export async function textoAuto(x, c, genre, tel, nom) {
+export async function textoAuto(x, c, genre, tel, nom, plus) {
   const t = (await x.db.un('reglages', { compagnie_id: c.id }))?.textos || {};
   if (t[genre] !== true) return '';
   // Le nom de l'entreprise et le moyen d'arrêter restent toujours là, même si le texte a été réécrit
-  const ecrit = garnir(t[`${genre}_texte`] || TEXTOS[genre], c, nom), corps = ecrit.toLowerCase().includes(c.nom.toLowerCase()) ? ecrit : `${c.nom} : ${ecrit}`, fin = ' ARRET pour ne plus recevoir de textos.';
+  const ecrit = garnir(t[`${genre}_texte`] || TEXTOS[genre], c, nom, plus), corps = ecrit.toLowerCase().includes(c.nom.toLowerCase()) ? ecrit : `${c.nom} : ${ecrit}`, fin = ' ARRET pour ne plus recevoir de textos.';
   const texte = /\barr[eêÊ]t\b|\bstop\b/i.test(corps.slice(0, 480)) ? corps.slice(0, 480) : corps.slice(0, 480 - fin.length) + fin;
   try { await envoyerTexto(x, c, tel, texte); return texte; } catch (err) { console.warn(err.message); return ''; }
 }
@@ -147,15 +149,21 @@ async function texteRecu(x, c, { de, texte, images, nom }) {
   }
   if (refus && REPRISE.test(mots)) { await db.retirer('textos_refus', { compagnie_id: c.id, telephone: tel }); return `${c.nom} : c’est noté, vous recevrez de nouveau nos textos.`; }
   if ((!mots && !images) || !(await x.place(`recu:${c.id}`, 500, 24))) return '';
+  await inscrireTexto(x, c, { tel, sens: 'recu', texte: mots || '(Image reçue par texto)', nom });
+  const visite = await x.essayer(() => reponseVisite(x, c, tel, mots));
+  if (visite) { await inscrireTexto(x, c, { tel, sens: 'envoye', texte: visite }); return visite; }
   await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Texto', creation: 'Client ajouté par un texto reçu', garderFiche: true, ajout: { type: 'texto', recu: true, texte: [mots, images && '(Une image était jointe : elle est visible dans votre application de téléphone.)'].filter(Boolean).join('\n') }, objet: 'Texto de {nom}', intro: '{nom} vous a écrit par texto.' });
+  if (!URGENT.test(mots)) await x.essayer(() => proposerVisite(x, c, tel));
   return '';
 }
 // Une fiche et un texto au plus par personne, par 12 heures
 async function appelManque(x, c, { de, nom, note }) {
   const tel = x.enTelephone(de);
   if (!tel || !(await x.place(`manque:${(await x.sha256(`${c.id} ${tel}`)).slice(0, 32)}`, 1, 12))) return '';
+  await inscrireTexto(x, c, { tel, sens: 'recu', texte: 'Appel manqué', nom });
   const texto = await textoAuto(x, c, 'manque', tel, nom);
   await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Appel manqué', creation: 'Client ajouté par un appel manqué', garderFiche: true, ajout: { type: 'note', texte: `${note || 'Appel manqué.'}${texto ? `\nTexto envoyé : ${texto}` : ''}` }, objet: 'Appel manqué : {nom}', intro: '{nom} a appelé et personne n’a répondu.' });
+  await x.essayer(() => proposerVisite(x, c, tel));
   return texto;
 }
 async function twilioRecu(x, req, c, b) {
