@@ -7,7 +7,7 @@ const vu = (etape) => (S.preferences?.tableau?.faites || []).includes(etape) || 
 export function preparation() {
   const c = S.compagnie, r = S.reglages;
   return [
-    [Boolean(c.adresse && c.telephone), 'Vos coordonnées', 'Adresse, téléphone, licence RBQ et logo : ils s’impriment sur vos soumissions et vos factures.', 'Remplir', 'p-reglages'],
+    [Boolean(c.adresse && c.telephone), 'Vos coordonnées', 'Adresse, téléphone, licence RBQ et logo : ils s’impriment sur vos soumissions et vos factures.', 'Remplir', 'p-reglages|entreprise'],
     [(r.services || []).length > 0, 'Vos services', 'Partez d’une liste déjà prête ou écrivez les vôtres. Des modèles de soumission viennent avec.', 'Choisir mes services', 'p-reglages|offerts'],
     avecProduction() && [equipesMaison().length > 0 && S.taux.length > 0 || sousTraitants().length > 0, 'Votre équipe et les salaires', 'Ajoutez vos employés avec leur taux horaire. Le coût de la main-d’œuvre se calcule ensuite tout seul.', 'Ajouter mon équipe', 'p-equipe'],
     [vu('facturation'), 'Taxes et facturation', 'Inscrivez vos numéros de TPS et de TVQ, si vous en avez, et votre délai de paiement.', 'Régler', 'p-reglages|facturation'],

@@ -15,12 +15,29 @@ export { finirQb } from './quickbooks.js';
 export const tables = ['reglages'], fixe = true; // jamais redessiné tout seul : la saisie resterait en plan
 const zone = $('p-reglages');
 let viser = null; // la carte à montrer en arrivant : [onglet, formulaire]
-// Cinq onglets : tout reste dans la page, un seul groupe se montre
-const ONGLETS = [['entreprise', 'Entreprise'], ['argent', 'Argent'], ['avis', 'Notifications'], ['services', 'Intégrations'], ['abonnement', 'Abonnement']];
+// Une page d'accueil dit à quoi sert chaque section ; on en ouvre une à la fois, tout reste dans la page
+const SECTIONS = [
+  ['entreprise', 'Mon entreprise', 'Nom, adresse, téléphone, courriel et licence, imprimés sur vos documents.'],
+  ['apparence', 'Mon apparence', 'Logo, couleurs et style de vos soumissions et factures.'],
+  ['facturation', 'Factures et paiements', 'Taxes, délai de paiement, retenue, heures et comment vos clients vous paient.'],
+  ['argent', 'Objectifs et marges', 'Objectif de ventes, frais généraux, marge visée et commission.'],
+  ['calendrier', 'Congés et fermetures', 'Les journées que le calendrier saute quand vous planifiez une équipe.'],
+  ['avis', 'Notifications', 'Ce qui vous est envoyé par courriel et sur votre téléphone.'],
+  ['services', 'Connexions', 'Courriel, textos, paiements, comptabilité et formulaire de demande de votre site.'],
+  ['abonnement', 'Abonnement', 'Votre forfait et son paiement.']
+];
+const sections = () => SECTIONS.filter(([k]) => avecProduction() || !['facturation', 'calendrier'].includes(k));
+const sectionDe = (cle) => SECTIONS.find(([k]) => k === cle);
+function entete() {
+  const x = sectionDe(onglet);
+  zone.querySelector('.tete h1').textContent = x ? x[1] : 'Réglages';
+  zone.querySelector('.tete p').innerHTML = x ? `<button type="button" class="ui-btn ui-btn-ghost" data-reglage="accueil">← Tous les réglages</button> <span>${e(x[2])}</span>` : e(S.compagnie.nom);
+}
+const menuHtml = () => `<nav class="reg-menu" data-volet="accueil"${onglet === 'accueil' ? '' : ' hidden'} aria-label="Sections des réglages">${sections().map(([k, nom, aide]) => `<button type="button" class="ui-card" data-reglage="${k}"><b>${nom}</b><small>${aide}</small></button>`).join('')}<button type="button" class="ui-card" data-preparer><b>Services, prix et conditions</b><small>Ce qui remplit vos soumissions : services, modèles, produits et conditions à signer.</small></button></nav>`;
 // Tout ce qui sert à faire une soumission, au même endroit ; on y entre par la page « Soumissions »
-const PREPARER = [['mes-services', 'Mes services'], ['apparence', 'Mon apparence'], ['mes-conditions', 'Mes conditions']];
+const PREPARER = [['mes-services', 'Mes services'], ['mes-conditions', 'Mes conditions']];
 const enPreparation = () => PREPARER.some(([k]) => k === onglet);
-let outils = {}, services = null, onglet = 'entreprise';
+let outils = {}, services = null, onglet = 'accueil';
 const volet = (nom, ...piles) => `<div class="${piles.length > 1 ? 'deux-colonnes egales' : 'pile etroite'}" data-volet="${nom}"${nom === onglet ? '' : ' hidden'}>${piles.length > 1 ? piles.map((p) => `<div class="pile">${p}</div>`).join('') : piles[0]}</div>`;
 const champ = (nom, titre, valeur, type = 'text', aide = '', plus = '') => `<label>${titre}<input name="${nom}" type="${type}" value="${e(valeur ?? '')}"${type === 'number' ? ' min="0" step="any" inputmode="decimal"' : ' maxlength="200"'}${plus}>${aide ? `<small>${aide}</small>` : ''}</label>`;
 const photo = (nom, titre, valeur, aide) => `<div class="choix-image" data-image="${nom}"><input type="hidden" name="${nom}" value="${e(image(valeur))}"><span class="vue">${image(valeur) ? `<img src="${e(image(valeur))}" alt="">` : ''}</span><label>${titre}<input type="file" accept="image/png,image/jpeg,image/webp"><small>${aide}</small></label>${image(valeur) ? `<button type="button" class="ui-btn ui-btn-ghost" data-vider="${nom}">Retirer</button>` : ''}</div>`;
@@ -75,13 +92,16 @@ function verificationHtml(c) {
 export function dessiner() {
   const c = S.compagnie, r = S.reglages, prod = avecProduction(), peut = S.profil.role === 'proprietaire' ? '' : ' disabled';
   services ??= structuredClone(servicesValides(r.services));
-  peindre(zone, `<div class="tete"><div><h1>${enPreparation() ? 'Mes modèles et prix' : 'Réglages'}</h1><p>${enPreparation() ? '<button type="button" class="ui-btn ui-btn-ghost" data-page="p-soumissions">← Retour aux soumissions</button> <button type="button" class="ui-btn ui-btn-primary" data-page="p-soumissions" data-id="nouvelle">+ Nouvelle soumission</button>' : e(c.nom)}</p></div>${onglets(enPreparation() ? PREPARER : ONGLETS, onglet, 'data-reglage')}</div>
-    ${volet('entreprise', `${verificationHtml(c)}<form class="ui-card champs" data-form="compagnie"><h2 class="ui-title">Entreprise</h2><fieldset${peut}><p class="aide">Ces informations s’impriment sur vos soumissions et vos factures.</p>${champ('nom', 'Nom', c.nom, 'text', '', c.verifie_le ? ' required readonly' : ' required')}${champ('adresse', 'Adresse', c.adresse)}<div class="rang-champs">${champ('telephone', 'Téléphone', c.telephone, 'tel')}${champ('courriel', 'Courriel', c.courriel, 'email')}</div><div class="rang-champs">${champ('site', 'Site web', c.site)}${champ('rbq', 'Licence RBQ', c.rbq, 'text', '', c.verifie_le ? ' readonly' : '')}</div>${bouton}</fieldset></form>`, `${prod ? congesHtml(r.conges) : ''}`)}
+  peindre(zone, `<div class="tete"><div><h1>${enPreparation() ? 'Mes modèles et prix' : ''}</h1><p>${enPreparation() ? '<button type="button" class="ui-btn ui-btn-ghost" data-page="p-soumissions">← Retour aux soumissions</button> <button type="button" class="ui-btn ui-btn-primary" data-page="p-soumissions" data-id="nouvelle">+ Nouvelle soumission</button>' : ''}</p></div>${enPreparation() ? onglets(PREPARER, onglet, 'data-reglage') : ''}</div>
+    ${menuHtml()}
+    ${volet('entreprise', `${verificationHtml(c)}<form class="ui-card champs" data-form="compagnie"><h2 class="ui-title">Entreprise</h2><fieldset${peut}><p class="aide">Ces informations s’impriment sur vos soumissions et vos factures.</p>${champ('nom', 'Nom', c.nom, 'text', '', c.verifie_le ? ' required readonly' : ' required')}${champ('adresse', 'Adresse', c.adresse)}<div class="rang-champs">${champ('telephone', 'Téléphone', c.telephone, 'tel')}${champ('courriel', 'Courriel', c.courriel, 'email')}</div><div class="rang-champs">${champ('site', 'Site web', c.site)}${champ('rbq', 'Licence RBQ', c.rbq, 'text', '', c.verifie_le ? ' readonly' : '')}</div>${bouton}</fieldset></form>`
+    )}${prod ? volet('calendrier', congesHtml(r.conges)) : ''}
     ${volet('mes-services', `<form class="ui-card champs" data-form="services"><h2 class="ui-title">Services offerts</h2><p class="aide">Touchez un service pour écrire sa description, ses matériaux et son prix. Vos soumissions se remplissent et calculent la marge avec ces chiffres.</p><div id="services">${services.map((s, i) => `<div class="ligne-service"><input value="${e(s.nom)}" maxlength="60" data-i="${i}" aria-label="Nom du service"><button type="button" class="fiche-service" data-fiche="${i}"><b>Détails</b><small>${e(resumeService(s.cle))}</small></button><button type="button" class="x" data-retirer="${i}" aria-label="Retirer ${e(s.nom)}">✕</button></div>`).join('') || '<p class="aide">Aucun service pour le moment.</p>'}</div>${listePrete()}<div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-outline" id="service-plus">+ Service</button><button type="submit" class="ui-btn ui-btn-primary" id="services-garder">Enregistrer</button></div></form>`, modelesHtml(r.modeles) + produitsHtml())}
     ${volet('apparence', apparenceHtml(c, r, peut))}
     ${volet('mes-conditions', soumissionsHtml(r))}
-    ${volet('argent', `<form class="ui-card champs" data-form="objectifs"><h2 class="ui-title">Objectifs${prod ? ' et frais' : ''}</h2>${champ('objectif_ventes', 'Objectif de ventes par mois ($)', nombre(r.objectif_ventes) || '', 'number')}${prod ? `${champ('frais_generaux', 'Frais généraux par mois ($)', nombre(r.frais_generaux) || '', 'number', 'Ce que vous payez même sans chantier : loyer, camions, assurances, bureau, téléphone, publicité, votre salaire.')}<div class="rang-champs">${champ('marge_cible', 'Marge brute visée (%)', nombre(r.marge_cible) || '', 'number')}${champ('commission', 'Commission de vente (%)', nombre(r.commission) || '', 'number')}</div>${champ('marge_minimum', 'Rentabilité minimum d’une soumission (%)', nombre(r.marge_minimum) || '', 'number', 'Votre vendeur est averti s’il descend sous ce chiffre. Il peut quand même envoyer. Laissez vide pour aucun minimum.')}<p class="aide" data-part></p>` : ''}${peut ? '<p class="aide">Seul le propriétaire change ces chiffres.</p>' : bouton}</form>`, prod ? `<form class="ui-card champs" data-form="conditions"><h2 class="ui-title">Facturation et heures</h2><div class="rang-champs">${champ('no_tps', 'N° de TPS', r.no_tps)}${champ('no_tvq', 'N° de TVQ', r.no_tvq)}</div>${champ('delai_paiement', 'Délai de paiement (jours)', r.delai_paiement ?? 30, 'number')}<div class="rang-champs">${champ('retenue', 'Retenue sur les factures (%)', nombre(r.retenue) || '', 'number', 'Seulement si vos contrats en prévoient une.')}${champ('charges', 'Charges de l’employeur (%)', nombre(r.charges) || '', 'number', 'Proposées pour chaque nouvel employé. À valider avec votre comptable.')}</div>${champ('heures_semaine', 'Signaler au-delà de (heures par semaine)', nombre(r.heures_semaine) || 40, 'number')}<label>Comment vous payer<textarea name="paiement_texte" rows="2" maxlength="500" placeholder="Virement à…, chèque au nom de…"${peut}>${e(r.paiement_texte || '')}</textarea><small>${peut ? 'Seul le propriétaire peut le changer.' : 'Imprimé sur vos factures. Un courriel vous avertit à chaque changement.'}</small></label>${bouton}</form>` : '')}
+    ${volet('argent', `<form class="ui-card champs" data-form="objectifs"><h2 class="ui-title">Objectifs${prod ? ' et frais' : ''}</h2>${champ('objectif_ventes', 'Objectif de ventes par mois ($)', nombre(r.objectif_ventes) || '', 'number')}${prod ? `${champ('frais_generaux', 'Frais généraux par mois ($)', nombre(r.frais_generaux) || '', 'number', 'Ce que vous payez même sans chantier : loyer, camions, assurances, bureau, téléphone, publicité, votre salaire.')}<div class="rang-champs">${champ('marge_cible', 'Marge brute visée (%)', nombre(r.marge_cible) || '', 'number')}${champ('commission', 'Commission de vente (%)', nombre(r.commission) || '', 'number')}</div>${champ('marge_minimum', 'Rentabilité minimum d’une soumission (%)', nombre(r.marge_minimum) || '', 'number', 'Votre vendeur est averti s’il descend sous ce chiffre. Il peut quand même envoyer. Laissez vide pour aucun minimum.')}<p class="aide" data-part></p>` : ''}${peut ? '<p class="aide">Seul le propriétaire change ces chiffres.</p>' : bouton}</form>`)}${prod ? volet('facturation', `<form class="ui-card champs" data-form="conditions"><h2 class="ui-title">Facturation et heures</h2><div class="rang-champs">${champ('no_tps', 'N° de TPS', r.no_tps)}${champ('no_tvq', 'N° de TVQ', r.no_tvq)}</div>${champ('delai_paiement', 'Délai de paiement (jours)', r.delai_paiement ?? 30, 'number')}<div class="rang-champs">${champ('retenue', 'Retenue sur les factures (%)', nombre(r.retenue) || '', 'number', 'Seulement si vos contrats en prévoient une.')}${champ('charges', 'Charges de l’employeur (%)', nombre(r.charges) || '', 'number', 'Proposées pour chaque nouvel employé. À valider avec votre comptable.')}</div>${champ('heures_semaine', 'Signaler au-delà de (heures par semaine)', nombre(r.heures_semaine) || 40, 'number')}<label>Comment vous payer<textarea name="paiement_texte" rows="2" maxlength="500" placeholder="Virement à…, chèque au nom de…"${peut}>${e(r.paiement_texte || '')}</textarea><small>${peut ? 'Seul le propriétaire peut le changer.' : 'Imprimé sur vos factures. Un courriel vous avertit à chaque changement.'}</small></label>${bouton}</form>`) : ''}
     ${volet('avis', `<form class="ui-card champs" data-form="avis"><h2 class="ui-title">Notifications</h2><p class="aide">Tout s’affiche dans la cloche, en haut du CRM. Cochez seulement ce que vous voulez recevoir aussi par courriel.</p>${AVIS.map(([k, n]) => `<label class="case"><input type="checkbox" name="avis" value="${k}"${avisChoisis(r).includes(k) ? ' checked' : ''}> ${n}</label>`).join('')}<p class="aide">Les courriels de sécurité partent toujours, par exemple si vos consignes de paiement changent.</p>${bouton}</form>` + `<section class="ui-card champs"><h2 class="ui-title">Sur votre téléphone</h2><p class="aide">Soyez averti même quand le CRM est fermé, dès qu’un client signe, paie, écrit ou demande un prix. Chaque personne l’active sur son appareil.</p><button type="button" class="ui-btn ui-btn-outline" data-telephone>${ico('cloche')}Alertes sur cet appareil</button></section>`)}${volet('services', servicesHtml() + formulaireWeb())}${volet('abonnement', abonnementCarte())}`);
+  if (!enPreparation()) entete();
   apercu(); part(); lireServices(zone);
   // Préparer une soumission fait partie des soumissions : le menu y reste
   if (enPreparation() && !zone.hidden) for (const x of document.querySelectorAll('#desktop-sidebar-nav [data-page]')) x.classList.toggle('on', x.dataset.page === 'p-soumissions');
@@ -168,8 +188,8 @@ const envois = {
     outils.habiller();
   }
 };
-const CARTES = { offerts: ['mes-services', 'services'], facturation: ['argent', 'conditions'], textes: ['mes-conditions', 'soumissions'] };
-export function ouvrir(id) { services = null; viser = CARTES[id] || null; if (viser) [onglet] = viser; else if ([...ONGLETS, ...PREPARER].some(([c]) => c === id)) onglet = id; else if (enPreparation()) onglet = 'entreprise'; }
+const CARTES = { offerts: ['mes-services', 'services'], facturation: ['facturation', 'conditions'], textes: ['mes-conditions', 'soumissions'] };
+export function ouvrir(id) { services = null; viser = CARTES[id] || null; if (viser) [onglet] = viser; else if ([...SECTIONS, ...PREPARER].some(([c]) => c === id)) onglet = id; else onglet = 'accueil'; }
 export function demarrer(fournis) {
   outils = fournis;
   demarrerServices(fournis, zone);
@@ -191,10 +211,12 @@ export function demarrer(fournis) {
   zone.addEventListener('input', (ev) => { if (ev.target.dataset.i) services[ev.target.dataset.i].nom = ev.target.value; else if (ev.target.closest('[data-form=apparence]')) apercu(); else part(); });
   zone.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
+    if (b?.hasAttribute('data-preparer')) { ouvrir('mes-services'); dessiner(); return scrollTo(0, 0); }
     if (b?.dataset.reglage) {
       onglet = b.dataset.reglage;
       for (const x of zone.querySelectorAll('[data-volet]')) x.hidden = x.dataset.volet !== onglet;
-      for (const x of zone.querySelectorAll('[data-reglage]')) x.setAttribute('aria-selected', x === b);
+      if (enPreparation()) for (const x of zone.querySelectorAll('[role=tab]')) x.setAttribute('aria-selected', x === b);
+      else entete();
       return scrollTo(0, 0);
     }
     if (b?.dataset.copier) {
