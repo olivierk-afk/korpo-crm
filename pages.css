@@ -346,3 +346,16 @@ html body .marque-site .adopter { min-height: 3rem; border-radius: 999px; backgr
 }
 #ajout-modele { width: auto; max-width: 14rem; }
 #soum-fiche .titre-ligne > .kx-pipe-avenir { flex-wrap: nowrap; }
+/* Calendrier sur cellulaire : le mois entier tient à l'écran */
+@media (max-width: 640px) {
+  .mois-grille { padding: .35rem !important; }
+  .mois-grille .mois-sem { grid-template-rows: 1.25rem repeat(4, .9rem) minmax(.2rem, auto); gap: 1px 2px; }
+  .mois-grille .mois-jour { min-height: 0; padding: .15rem .1rem; border-radius: .4rem; text-align: center; justify-items: center; }
+  .mois-grille .mois-jour b { font-size: .72rem; }
+  .mois-grille .mois-jour small { display: none; }
+  .mois-grille .mois-barre { margin: 0 1px; padding: 0 .12rem; border-left-width: 2px; border-radius: .2rem; font-size: .56rem; line-height: .9rem; text-overflow: clip; }
+}
+@media (max-width: 640px) {
+  .cal-filtres { display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .cal-filtres label { flex: none; white-space: nowrap; font-size: .74rem; }
+}

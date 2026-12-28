@@ -117,7 +117,7 @@ function bacAPlanifier() {
 export function dessiner() {
   const jours = semaineDe(jour);
   peindre(zone, `<div class="tete"><div><h1>Calendrier</h1><p>${vue === 'jour' ? dateLongue(jour) : vue === 'mois' ? midi(jour).toLocaleDateString('fr-CA', { month: 'long', year: 'numeric' }) : `${dateCourte(jours[0])} au ${dateCourte(jours[6])}`}</p></div>
-      ${onglets([['jour', 'Jour'], ['semaine', 'Semaine'], ['equipes', 'Équipes'], ['mois', 'Mois']], vue, 'data-vue')}<div class="pas"><button type="button" class="rond" data-pas="-1" aria-label="Précédent">${ico('gauche')}</button><button type="button" class="ui-btn ui-btn-outline" data-pas="0">Aujourd’hui</button><button type="button" class="rond" data-pas="1" aria-label="Suivant">${ico('droite')}</button></div>
+      ${onglets([['jour', 'Jour'], ['semaine', 'Semaine'], ['mois', 'Mois'], ['equipes', 'Équipes']], vue, 'data-vue')}<div class="pas"><button type="button" class="rond" data-pas="-1" aria-label="Précédent">${ico('gauche')}</button><button type="button" class="ui-btn ui-btn-outline" data-pas="0">Aujourd’hui</button><button type="button" class="rond" data-pas="1" aria-label="Suivant">${ico('droite')}</button></div>
       ${estEquipe() ? '' : '<button type="button" class="ui-btn ui-btn-primary" data-ajouter>+ À l’horaire</button>'}</div>
     ${filtres()}${vue === 'mois' ? mois() : vue === 'equipes' ? semaine() : horaire()}${bacAPlanifier()}`);
   lireMeteo();
