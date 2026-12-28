@@ -12,6 +12,9 @@ export const PAYANTS = ['membre', 'vendeur'];
 export const limiteEquipe = (c) => (!c.abonnement || c.abonnement === 'offert' ? Infinity : (c.abonnement !== 'essai' && forfaitDe(c.forfait)?.max) || FORFAITS.at(-1).max);
 // Le plus petit forfait qui contient l'équipe ; null : plus de 50, sur demande
 export const forfaitPour = (n) => FORFAITS.find((f) => n <= f.max) || null;
-// Par année : 11 mois payés pour 12
-export const prixAnnuel = (f) => f.prix * 11;
-export const prixDe = (f, rythme) => (rythme === 'an' ? prixAnnuel(f) : f.prix);
+// Tarif partenaire (entreprise qui prend un représentant) : seul le plus petit forfait change. Korpo seul pose la marque
+export const PARTENAIRE = 99;
+export const prixMois = (f, partenaire) => (partenaire && f.cle === 'petit' ? PARTENAIRE : f.prix);
+// Par année, payée en un seul coup : 11 mois pour 12. Par mois, aucun rabais
+export const prixAnnuel = (f, partenaire) => prixMois(f, partenaire) * 11;
+export const prixDe = (f, rythme, partenaire) => (rythme === 'an' ? prixAnnuel(f, partenaire) : prixMois(f, partenaire));

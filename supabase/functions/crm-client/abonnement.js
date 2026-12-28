@@ -9,11 +9,11 @@ const taille = async (x, c) => Math.max(1, (await x.db.tous('membres', { compagn
 
 export async function etatAbonnement(x, c) {
   const stripe = stripePour(x, c.id);
-  return { etat: c.abonnement || 'offert', fin: c.essai_fin || null, forfait: c.forfait || null, taille: await taille(x, c), offert: Boolean(stripe), essai: Boolean(stripe && x.deps.config?.stripe_essai), gerable: Boolean(stripe && c.stripe_abonnement) };
+  return { etat: c.abonnement || 'offert', fin: c.essai_fin || null, forfait: c.forfait || null, partenaire: Boolean(c.partenaire), taille: await taille(x, c), offert: Boolean(stripe), essai: Boolean(stripe && x.deps.config?.stripe_essai), gerable: Boolean(stripe && c.stripe_abonnement) };
 }
 
-async function prixStripe(stripe, f, rythme) {
-  const an = rythme === 'an', cents = Math.round(prixDe(f, rythme) * 100), cle = `crm_${f.cle}_${f.max}_${an ? 'an_' : ''}${cents}`, deja = (await stripe('GET', `prices?${new URLSearchParams({ 'lookup_keys[]': cle, active: 'true', limit: '1' })}`)).data?.[0];
+async function prixStripe(stripe, f, rythme, partenaire) {
+  const an = rythme === 'an', cents = Math.round(prixDe(f, rythme, partenaire) * 100), cle = `crm_${f.cle}_${f.max}_${an ? 'an_' : ''}${cents}`, deja = (await stripe('GET', `prices?${new URLSearchParams({ 'lookup_keys[]': cle, active: 'true', limit: '1' })}`)).data?.[0];
   if (deja) return deja.id;
   // « exclusive » : les taxes s'ajoutent au prix affiché. Le code de taxe est celui d'un logiciel en ligne pour entreprise
   return (await stripe('POST', 'prices', { currency: 'cad', unit_amount: cents, recurring: { interval: an ? 'year' : 'month' }, tax_behavior: 'exclusive', lookup_key: cle, metadata: { forfait: f.cle }, product_data: { name: `Korpo CRM, ${f.nom}${an ? ', par année' : ''}`, tax_code: 'txcd_10103001' } }, { cle: `prix-${cle}` })).id;
@@ -66,7 +66,7 @@ export const ACTIONS_ABONNEMENT = {
     // Un essai entamé se termine : la carte n'est facturée qu'à la fin (Stripe exige au moins deux jours)
     const reste = c.abonnement === 'essai' && c.essai_fin ? Math.ceil((new Date(`${c.essai_fin}T23:59:59Z`) - x.maintenant) / 864e5) : 0;
     const s = await stripe('POST', 'checkout/sessions', {
-      mode: 'subscription', line_items: [{ price: await prixStripe(stripe, f, corps.rythme), quantity: 1 }], customer: client, client_reference_id: c.id, metadata: { compagnie: c.id },
+      mode: 'subscription', line_items: [{ price: await prixStripe(stripe, f, corps.rythme, c.partenaire), quantity: 1 }], customer: client, client_reference_id: c.id, metadata: { compagnie: c.id },
       automatic_tax: { enabled: true }, billing_address_collection: 'required', customer_update: { address: 'auto', name: 'auto' },
       subscription_data: { metadata: { compagnie: c.id }, ...(reste >= 2 ? { trial_period_days: reste } : {}) }, locale: 'fr-CA', success_url: `${x.site}/?retour=abonnement`, cancel_url: `${x.site}/#/reglages/abonnement`
     });
@@ -86,7 +86,7 @@ export const ACTIONS_ABONNEMENT = {
     x.exiger(corps.forfait, 'Choisissez un forfait.');
     const f = await choisir(x, c, corps.forfait), s = await stripe('GET', `subscriptions/${c.stripe_abonnement}`), ligne = s.items?.data?.[0];
     x.exiger(ligne && EN_ORDRE.includes(s.status), 'Votre abonnement a besoin d’une carte valide avant de changer de forfait.', 409);
-    if (ligne.price?.metadata?.forfait !== f.cle) await noter(x, c, await stripe('POST', `subscriptions/${s.id}`, { items: [{ id: ligne.id, price: await prixStripe(stripe, f, rythmeDe(s)) }], proration_behavior: rythmeDe(s) === 'an' ? 'always_invoice' : 'create_prorations' })); // par année, la prochaine facture est trop loin : la différence se règle tout de suite
+    if (ligne.price?.metadata?.forfait !== f.cle) await noter(x, c, await stripe('POST', `subscriptions/${s.id}`, { items: [{ id: ligne.id, price: await prixStripe(stripe, f, rythmeDe(s), c.partenaire) }], proration_behavior: rythmeDe(s) === 'an' ? 'always_invoice' : 'create_prorations' })); // par année, la prochaine facture est trop loin : la différence se règle tout de suite
     else await noter(x, c, s);
     return x.bien({ forfait: f.cle });
   },
