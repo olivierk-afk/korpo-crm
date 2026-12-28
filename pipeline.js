@@ -752,10 +752,8 @@ function fiche(id, etapeVoulue) {
   }
   const champ = (nom, titre, type = 'text', plus = '') => `<label>${titre}<input name="${nom}" type="${type}" value="${e(l[nom] || '')}" ${plus}></label>`;
   const liste = (nom, titre, choix, vide) => `<label>${titre}<select name="${nom}"><option value="">${vide}</option>${choix.map((s) => `<option${s === l[nom] ? ' selected' : ''}>${e(s)}</option>`).join('')}</select></label>`;
-  const depart = l.id ? '' : `${OFFRE.length ? `<fieldset class="kx-pipe-etapes"><legend>Services qui l’intéressent</legend>${OFFRE.map(([c, n]) => `<label><input type="checkbox" name="services" value="${c}"><span>${e(n)}</span></label>`).join('')}</fieldset>` : ''}
-    <fieldset class="kx-pipe-etapes"><legend>Étape</legend>
-      ${COLONNES.filter(([c]) => c !== 'service' || !avecProduction()).map(([c, n]) => `<label><input type="radio" name="etape" value="${c}"${c === etape ? ' checked' : ''}><span>${e(n)}</span></label>`).join('')}</fieldset>
-    <div>${liste('activite', 'Prochaine activité', ACTIVITES, 'Relance')}${choix('date', 'relance_le', 'Prévue le', l.relance_le || '')}</div>`;
+  // Un nouveau client : l'essentiel seulement, le reste se remplit dans sa fiche
+  const depart = l.id ? '' : `<input type="hidden" name="etape" value="${e(etape)}">`;
   f.innerHTML = `<form class="kx-pipe-fiche" autocomplete="off">
     <header><h3>${l.id ? 'Modifier les coordonnées' : 'Nouveau client'}</h3><button type="button" data-fermer aria-label="Fermer">✕</button></header>
     ${champ('entreprise', 'Nom du client', 'text', 'required maxlength="160"')}
@@ -764,10 +762,10 @@ function fiche(id, etapeVoulue) {
     <div><label>Service demandé<select name="publicite"><option value="">Aucun en particulier</option>${OFFRE.map(([c, n]) => `<option value="${c}"${c === l.publicite ? ' selected' : ''}>${e(n)}</option>`).join('')}</select></label>${liste('source', 'Comment vous a-t-il connu ?', SOURCES, '—')}</div>
     ${l.id ? '' : '<label>Note<textarea name="note" rows="2" maxlength="1000"></textarea></label>'}
     <label class="case"><input name="consentement" type="checkbox"${l.consentement ? ' checked' : ''}> Accepte de recevoir mes courriels et mes textos</label>
-    <details class="plus-loin"${l.id || etapeVoulue ? ' open' : ''}><summary>Plus de détails</summary>
+    ${l.id ? `<details class="plus-loin" open><summary>Plus de détails</summary>
     <div>${champ('contact', 'Personne à contacter')}${membres.length > 1 ? liste('responsable', 'Vendeur responsable', membres, '—') : ''}</div>
     <div>${champ('valeur', 'Montant estimé ($)', 'number', 'min="0" step="1" inputmode="numeric"')}${champ('mensuel', 'Contrat par mois ($)', 'number', 'min="0" step="1" inputmode="numeric"')}</div>
-    ${depart}</details>
+    </details>` : depart}
     <button type="submit">Enregistrer</button>
   </form>`;
   // Seuls ✕ et Échap ferment : un clic à côté ne doit pas effacer la saisie

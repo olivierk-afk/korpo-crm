@@ -57,6 +57,7 @@ const vitrine = (c) => Object.fromEntries(['nom', 'logo', 'photo', 'adresse', 't
 const coordonneesClient = async (genre, d, db) => (genre === 'extra' ? (await db.un('chantiers', { id: d.chantier_id }))?.client : d.client) || {};
 
 // ---------- Courriels ----------
+const base64 = (t) => btoa(Array.from(new TextEncoder().encode(t), (o) => String.fromCharCode(o)).join(''));
 const courrielHtml = (c, message, lien, bouton, plus) => gabarit(vitrine(c), message, lien, bouton, plus);
 const pageSignee = (titre, c, corps) => { const v = vitrine(c); return `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${e(titre)}</title><style>body{max-width:820px;margin:24px auto;padding:0 16px;background:#f1f0ea}@media print{body{margin:0;background:#fff}}${styleDocument(v.couleur, v.accent, encre(v.couleur), encre(v.accent))}</style>${corps}</html>`; };
 
@@ -112,11 +113,11 @@ export async function traiter(corps, deps) {
   const plusTard = (travail) => (deps.plusTard ? deps.plusTard(() => essayer(travail)) : essayer(travail));
   const x = { db, deps, membre, site, plusTard, maintenant, le, auj, bien, exiger, limiter, place, modifier, essayer, poster, prevenir: alerter, creerLead, ligne, texte, courrielValide, enTelephone, sha256, hasard, jourIci, courrielHtml };
 
-  // Un document au client : du Gmail de la personne s'il est relié, sinon de l'adresse du CRM. Les réponses lui reviennent dans les deux cas.
+  // Un courriel au client part de la boîte de l'entreprise, jamais de l'adresse du CRM : sans boîte reliée, rien ne part.
+  const parBoite = deps.envoiBoite || envoyerGmail;
   const auClient = async (c, par, to, subject, message, lien, bouton, fiche = null) => {
-    const html = courrielHtml(c, message, lien, bouton, { fiche, repondre: true }), voie = await essayer(() => envoyerGmail(x, c, par, { de: c.nom, to, subject, html, texte: courrielTexte(message, lien, bouton, fiche) }));
-    if (voie === 'gmail') return { voie };
-    return (await essayer(() => poster({ de: c.nom, to, repondreA: par, subject, html }))) ? { voie: 'crm', perdu: voie === 'perdu' } : null;
+    const html = courrielHtml(c, message, lien, bouton, { fiche, repondre: true }), voie = await essayer(() => parBoite(x, c, par, { de: c.nom, to, subject, html, texte: courrielTexte(message, lien, bouton, fiche) }));
+    return { voie };
   };
 
   try {
@@ -146,10 +147,12 @@ export async function traiter(corps, deps) {
       const champs = g.envoi(le), avant = Object.fromEntries(Object.keys(champs).map((k) => [k, d[k] ?? null]));
       if (premier) exiger(await db.maj(g.table, d.id, champs, { statut: g.depart }), 'Ce document vient de changer. Rechargez la page.', 409);
       const lien = await nouveauLien(corps.genre, d, adresse, membre);
-      const parti = seul ? {} : await auClient(c, membre, adresse, essai ? `[Essai] ${objet}` : objet, message, lien, g.bouton, fiche);
-      if (!parti) {
+      // Un essai va à la personne elle-même : il peut partir du CRM, aucun client ne le voit
+      const parti = seul ? {} : essai ? ((await essayer(() => poster({ de: c.nom, to: adresse, repondreA: membre, subject: `[Essai] ${objet}`, html: courrielHtml(c, message, lien, g.bouton, { fiche, repondre: true }) }))) ? { voie: 'crm' } : { voie: 'panne' }) : await auClient(c, membre, adresse, objet, message, lien, g.bouton, fiche);
+      if (!seul && !['gmail', 'crm'].includes(parti?.voie)) {
         if (premier) await db.maj(g.table, d.id, avant);
-        throw new Refus('Le courriel n’a pas pu partir. Rien n’a été envoyé.', 502);
+        if (parti?.voie === 'panne') throw new Refus('Le courriel n’a pas pu partir. Rien n’a été envoyé.', 502);
+        throw new Refus(`${parti?.voie === 'perdu' ? 'Votre Gmail s’est déconnecté. Reconnectez-le' : 'Connectez votre courriel'} dans Réglages, Options, pour envoyer. En attendant, utilisez « Obtenir un lien ». Rien n’a été envoyé.`, 409);
       }
       const type = corps.reponse ? 'reponse' : seul ? 'lien' : premier ? 'envoi' : 'relance';
       await suivre(corps.genre, d, type, type === 'reponse' ? message : adresse, moi.nom || membre);
@@ -175,7 +178,7 @@ export async function traiter(corps, deps) {
           const moi = await db.un('membres', { compagnie_id: c.id, courriel: envoi.par });
           const lien = await nouveauLien('soumission', s, envoi.courriel, envoi.par);
           const m = courrielPropose('soumission', 'relance', s, { nom: s.client?.nom, moi: moi?.nom, compagnie: c.nom });
-          if (await auClient(c, envoi.par, envoi.courriel, m.objet, `${m.message}\n\nPour ne plus recevoir de rappels, répondez simplement STOP.`, lien, DOCS.soumission.bouton, await DOCS.soumission.fiche(s, db, auj))) { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
+          if ((await auClient(c, envoi.par, envoi.courriel, m.objet, `${m.message}\n\nPour ne plus recevoir de rappels, répondez simplement STOP.`, lien, DOCS.soumission.bouton, await DOCS.soumission.fiche(s, db, auj)))?.voie === 'gmail') { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
         });
       }
       return bien({ parties, quickbooks: await essayer(() => suivreQuickBooks(x)) });
@@ -286,7 +289,7 @@ export async function traiter(corps, deps) {
 
       const copie = (preuve) => (soumission ? soumissionHtml({ ...contenu, statut: 'acceptee', options_choisies: choisies, signature }, vitrine(c), { preuve, interac: r?.interac_courriel }) : extraHtml({ ...contenu, signature }, vitrine(c), { ...contenu, preuve })), fichier = (preuve) => [{ filename: soumission ? `soumission-${d.numero}-signee.html` : 'extra-signe.html', contenu: pageSignee(`${titre}, signée`, c, copie(preuve)) }];
       const chez = [lien.courriel, client.courriel].find((x) => courrielValide(x || '')), adresseClient = chez && (await essayer(() => nouveauLien(lien.genre, d, chez, lien.par)));
-      const envoyes = chez && (await essayer(() => poster({ de: c.nom, to: chez, repondreA: bureau, subject: `${titre} : votre copie signée`, html: courrielHtml(c, `Merci ${nom},\n\nVotre accord est enregistré. Total : ${argentCents(t.total)}, taxes comprises.${t.depot ? `\n\nDépôt à la signature : ${argentCents(t.depot)}.${r?.paiement_texte ? `\n${r.paiement_texte}` : ''}` : ''}\n\nVotre copie signée est jointe. Vous pouvez aussi la revoir en ligne.`, adresseClient || `${site}/client.html#${jeton}`, g.bouton), attachments: fichier(false) })));
+      const envoyes = chez && (await essayer(() => parBoite(x, c, lien.par, { de: c.nom, to: chez, subject: `${titre} : votre copie signée`, html: courrielHtml(c, `Merci ${nom},\n\nVotre accord est enregistré. Total : ${argentCents(t.total)}, taxes comprises.${t.depot ? `\n\nDépôt à la signature : ${argentCents(t.depot)}.${r?.paiement_texte ? `\n${r.paiement_texte}` : ''}` : ''}\n\nVotre copie signée est jointe. Vous pouvez aussi la revoir en ligne.`, adresseClient || `${site}/client.html#${jeton}`, g.bouton), texte: `Votre accord est enregistré. Total : ${argentCents(t.total)}, taxes comprises. Votre copie signée est jointe.`, pieces: fichier(false).map((f) => ({ type: 'text/html', nom: f.filename, base64: base64(f.contenu) })) }))) === 'gmail';
       await prevenir('vente', `Signé : ${titre} · ${nomClient}`, `${nom} vient de signer.\n\nTotal : ${argentCents(t.total)}, taxes comprises (${argentCents(t.net)} avant taxes).${t.depot ? `\nDépôt attendu : ${argentCents(t.depot)}.` : ''}`, { tous: true, attachments: fichier(true) });
       return bien({ courriel: Boolean(envoyes) });
     }
