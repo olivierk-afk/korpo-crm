@@ -1,5 +1,5 @@
 // Soumissions : liste, préparation avec le coûtant interne, envoi au client, suivi, vente.
-import { erreurCourriel, erreurTelephone, cent, nombre, argent, argentCents, STATUTS, EN_ATTENTE, totauxSoumission, coutantSoumission, coutantPrevu, parSt, HEURES_JOUR, prixPourMarge, margeDe, pourcent, heuresTexte, somme, ymd, plusJours, dateCourte } from './calcul.js';
+import { erreurCourriel, erreurTelephone, cent, nombre, argent, argentCents, STATUTS, EN_ATTENTE, totauxSoumission, coutantSoumission, coutantPrevu, parSt, HEURES_JOUR, prixPourMarge, margeDe, pourcent, heuresTexte, somme, ymd, plusJours, dateCourte , sansNumeros, AVIS_SANS_TAXES } from './calcul.js';
 import { soumissionHtml, lignesVues, decidee, STYLES } from './doc/documents.js';
 import { $, e, dire, image, imageEnTexte, essayer, coordonneesBonnes, confirmer, formulaire, fenetre, enTete, champAdresse, choix, ico, kpi, legender, vide, boutonRetour } from './outils.js';
 import { S, relire, garder, garderSi, retirer, creerNumerote, garderReglages, avecProduction, estVendeur, estPatron, planifie, leadDe, soumissionDe, equipesMaison, sousTraitants } from './donnees.js';
@@ -16,7 +16,7 @@ const FILTRES = [['toutes', 'Toutes', () => true], ['brouillon', 'À envoyer', (
 const TEINTE = { acceptee: 'bon', vendue: 'bon', refusee: 'grave', annulee: 'grave', envoyee: 'attention', ouverte: 'attention', lue: 'attention' };
 const pastille = (x) => `<span class="etat ${TEINTE[x.statut] || ''}">${STATUTS[x.statut] || e(x.statut)}</span>`;
 const fige = () => s.statut !== 'brouillon', chantierLie = () => S.chantiers.find((c) => c.soumission_id === s.id);
-const incluses = () => lignesVues(s, cochees), totaux = () => totauxSoumission(s, incluses());
+const incluses = () => lignesVues(s, cochees), totaux = () => { if (!s.statut || s.statut === 'brouillon') s.sans_taxes = sansNumeros(S.reglages); return totauxSoumission(s, incluses()); };
 const change = () => { modifie = true; dessinerEnregistrer(); if (!fige()) dessinerApercu(); };
 export const quitter = async () => !modifie || ((await confirmer('Quitter sans enregistrer ?', 'Les changements faits à cette soumission seront perdus.', 'Quitter')) && !(modifie = false));
 
@@ -188,8 +188,8 @@ function calculer() {
     if (m) m.textContent = c.total && prix && !(p.compte && !parSt(l) && !nombre(l.heures)) ? `Marge ${pourcent(margeDe(prix, c.total + prix * com / 100))}` : '';
   });
   const t = totaux(), rang = (a, b, c = '') => `<div class="rang ${c}"><span>${a}</span><b>${b}</b></div>`;
-  $('totaux').innerHTML = `${!decidee(s) && s.lignes.some((l) => l.optionnel) ? `<p>${cochees.length ? 'Avec les options cochées dans l’aperçu' : 'Sans les options'}</p>` : ''}${rang('Sous-total', argentCents(t.sous))}${t.rabais ? rang('Rabais', '− ' + argentCents(t.rabais)) : ''}${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'gros')}${t.depot ? rang('Dépôt à la signature', argentCents(t.depot)) : ''}`;
-  if ($('fin-total')) $('fin-total').textContent = `Total avec taxes : ${argentCents(t.total)}${t.depot ? `, dépôt de ${argentCents(t.depot)} à la signature` : ''}`;
+  $('totaux').innerHTML = `${!decidee(s) && s.lignes.some((l) => l.optionnel) ? `<p>${cochees.length ? 'Avec les options cochées dans l’aperçu' : 'Sans les options'}</p>` : ''}${rang('Sous-total', argentCents(t.sous))}${t.rabais ? rang('Rabais', '− ' + argentCents(t.rabais)) : ''}${s.sans_taxes ? '' : rang('TPS (5 %)', argentCents(t.tps)) + rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'gros')}${t.depot ? rang('Dépôt à la signature', argentCents(t.depot)) : ''}${s.sans_taxes ? `<p>${AVIS_SANS_TAXES}</p>` : ''}`;
+  if ($('fin-total')) $('fin-total').textContent = `${s.sans_taxes ? 'Total sans taxes' : 'Total avec taxes'} : ${argentCents(t.total)}${t.depot ? `, dépôt de ${argentCents(t.depot)} à la signature` : ''}`;
   dessinerCoutant(t, p, rang);
   dessinerApercu();
 }

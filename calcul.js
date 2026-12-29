@@ -25,7 +25,11 @@ export const heuresTexte = (h) => `${(Math.round(h * 10) / 10).toLocaleString('f
 // ---------- Soumissions ----------
 export const STATUTS = { brouillon: 'Brouillon', envoyee: 'Envoyée', ouverte: 'Ouverte', lue: 'Lue', acceptee: 'Acceptée', vendue: 'Vendue', refusee: 'Refusée', annulee: 'Annulée' };
 export const EN_ATTENTE = ['envoyee', 'ouverte', 'lue']; // chez le client, sans réponse
-export function taxes(net) {
+// Aucun numéro de TPS ni de TVQ inscrit : aucune taxe. Le choix est gardé sur chaque document (« sans_taxes »)
+export const sansNumeros = (r) => !r?.no_tps && !r?.no_tvq;
+export const AVIS_SANS_TAXES = 'Aucune taxe sur ce document : aucun numéro de TPS ou de TVQ n’est inscrit.';
+export function taxes(net, sans = false) {
+  if (sans) return { tps: 0, tvq: 0, total: cent(net) };
   const tps = cent(net * 0.05), tvq = cent(net * 0.09975);
   return { tps, tvq, total: cent(net + tps + tvq) };
 }
@@ -34,7 +38,7 @@ export const lignesRetenues = (s) => (s.lignes || []).filter((l, k) => !l.option
 export function totauxSoumission(s, lignes = lignesRetenues(s)) {
   // La somme des lignes comme le client les voit, chacune au cent
   const sous = cent(somme(lignes, (l) => cent(nombre(l.quantite) * nombre(l.prix))));
-  const rabais = Math.min(sous, nombre(s.rabais)), net = cent(sous - rabais), t = taxes(net);
+  const rabais = Math.min(sous, nombre(s.rabais)), net = cent(sous - rabais), t = taxes(net, s.sans_taxes);
   return { sous, rabais, net, ...t, depot: cent(t.total * Math.min(100, nombre(s.depot_pct)) / 100) };
 }
 // Une coordonnée vide est permise ; inventée ou incomplète, non. Rend le message à afficher, ou ''.
@@ -197,7 +201,7 @@ export const TYPES_FACTURE = { depot: 'Dépôt', progressive: 'Facture progressi
 export const ETATS_FACTURE = { brouillon: 'Brouillon', envoyee: 'À recevoir', partielle: 'Payée en partie', retard: 'En retard', payee: 'Payée', annulee: 'Annulée' };
 export function totauxFacture(f) {
   const sous = cent(somme(f.lignes || [], 'montant')), retenue = cent(sous * Math.min(100, nombre(f.retenue_pct)) / 100), net = cent(sous - retenue);
-  return { sous, retenue, net, ...taxes(net) };
+  return { sous, retenue, net, ...taxes(net, f.sans_taxes) };
 }
 // Le montant avant taxes d'un dépôt reçu taxes comprises. Jamais plus que ce qui a été reçu : au pire, un ou deux cents de moins.
 export function netDe(total) {

@@ -17,7 +17,7 @@ const couverture = (c, { debut, fin, pastille, pour, avant = 'Préparé pour' })
 
 const travaux = (lignes) => `<div class="d-prix">${lignes.map((l) => `<div><b>${e(l.nom)}</b>${l.description ? `<p>${e(l.description)}</p>` : ''}<span>${l.inclus && !cent(l.quantite * l.prix) ? 'Inclus' : argentCents(cent(l.quantite * l.prix))}</span>${Number(l.quantite) === 1 ? '' : `<small>${compte(l.quantite)} × ${argentCents(l.prix)}</small>`}</div>`).join('')}</div>`;
 const rang = (nom, valeur, classe = '') => `<div class="${classe}"><span>${nom}</span><span>${valeur}</span></div>`;
-const totaux = (t) => `<div class="d-totaux">${rang('Sous-total', argentCents(t.sous ?? t.net))}${t.rabais ? rang('Rabais', `− ${argentCents(t.rabais)}`) : ''}${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}${rang('Total', argentCents(t.total), 'd-total')}${t.depot ? rang('Dépôt à la signature', argentCents(t.depot), 'd-depot') : ''}</div>`;
+const totaux = (t) => `<div class="d-totaux">${rang('Sous-total', argentCents(t.sous ?? t.net))}${t.rabais ? rang('Rabais', `− ${argentCents(t.rabais)}`) : ''}${t.tps || t.tvq ? `${rang('TPS (5 %)', argentCents(t.tps))}${rang('TVQ (9,975 %)', argentCents(t.tvq))}` : ''}${rang('Total', argentCents(t.total), 'd-total')}${t.depot ? rang('Dépôt à la signature', argentCents(t.depot), 'd-depot') : ''}</div>`;
 
 // preuve : adresse IP, appareil et empreinte, pour l'entreprise seulement ; jamais dans la copie du client
 function signee(g, verbe, preuve) {
@@ -58,13 +58,13 @@ export function soumissionHtml(s, c, { cochees = [], preuve = false, interac = '
 
 // Un extra ajouté à la suite de la soumission : sa propre section, sa propre signature
 function partieExtra(x, preuve) {
-  const t = taxes(cent(x.montant));
+  const t = taxes(cent(x.montant), x.sans_taxes);
   return `${section('clair', `${titre('Extra', x.signature || x.accepte_par ? 'ajouté au contrat.' : 'à signer.')}${travaux([{ nom: x.titre, description: x.description, quantite: 1, prix: x.montant }])}${totaux({ net: cent(x.montant), ...t })}<p class="d-aide">Ce montant s’ajoute au contrat. Le reste du contrat ne change pas.${!x.signature && x.accepte_par ? ` Accepté par ${e(x.accepte_par)}.` : ''}</p>`)}${signee(x.signature, 'cet extra', preuve)}`;
 }
 
 // Un extra : le changement au contrat, son prix, et ce qu'il change
 export function extraHtml(x, c, { chantier = {}, client = {}, preuve = false, soumission = null, autres = [] } = {}) {
-  const t = taxes(cent(x.montant));
+  const t = taxes(cent(x.montant), x.sans_taxes);
   // Avec une soumission : un seul dossier, et l'extra du jour tout en bas, près de la signature
   if (soumission) return soumissionHtml({ ...soumission, extras: [...autres, x] }, c, { preuve }).replace(/(<article[^>]*>)/, (a) => `${a}${x.signature ? '' : section('creme', '<p><b>Un extra est à signer, au bas de ce document.</b> Votre soumission signée ne change pas.</p>')}`);
   return `<article class="doc">${couverture(c, { debut: 'Un changement', fin: x.signature ? 'approuvé.' : 'à approuver.', pastille: `Chantier n° ${chantier.numero}`, pour: client.nom })}

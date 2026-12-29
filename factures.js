@@ -1,5 +1,5 @@
 // Factures : dépôt, avancement, solde, retenue ; paiements ; comptes à recevoir ; impression.
-import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, estDepot, estRabaisAccorde } from './calcul.js';
+import { ymd, plusJours, dateCourte, midi, argent, argentCents, nombre, cent, somme, TYPES_FACTURE, ETATS_FACTURE, etatFacture, totauxSoumission, totauxFacture, lignesFinales, ajusterDeductions, estDepot, estRabaisAccorde , sansNumeros } from './calcul.js';
 import { $, e, dire, confirmer, essayer, formulaire, replier, peindre, vide, kpi, barre, boutonRetour } from './outils.js';
 import { S, garder, retirer, relire, creerNumerote, chantierDe, soumissionDe, factureDe, nomChantier, bilan, argentDe, dans, provisoire } from './donnees.js';
 import { factureHtml, dateEcrite } from './doc/documents.js';
@@ -91,7 +91,7 @@ const retenueDe = (c) => nombre(dans('budgets', 'chantier_id', c.id)[0]?.retenue
 export function apercuSolde(c, depotPaye, recu) {
   const d = depotDe(c), sans = factureDuChantier(c)?.id, lignes = lignesFinales({ contrat: nombre(dans('budgets', 'chantier_id', c.id)[0]?.contrat), soumission: soumissionDe(c.soumission_id), extras: dans('extras', 'chantier_id', c.id), factures: dans('factures', 'chantier_id', c.id).filter((f) => f.id !== sans && !(depotPaye === false && !d.paye && f.id === d.f?.id)), payee: (f) => etatDe(f).etat === 'payee' || (depotPaye && f.id === d.f?.id) });
   // Le dépôt sans facture à lui est un paiement : on le soustrait après les taxes, au montant exact reçu
-  return { lignes, verse: d.f ? 0 : d.paye || (depotPaye ? nombre(recu) : 0), ...totauxFacture({ lignes, retenue_pct: retenueDe(c) }) };
+  return { lignes, verse: d.f ? 0 : d.paye || (depotPaye ? nombre(recu) : 0), ...totauxFacture({ lignes, retenue_pct: retenueDe(c), sans_taxes: sansNumeros(S.reglages) }) };
 }
 // Le dépôt ne crée pas de facture à lui : il s’inscrit comme paiement sur la facture finale, gardée en préparation
 export async function factureDuDepot(c) {
@@ -138,7 +138,7 @@ export function recevoirDepot(c, apres) {
   const d = depotDe(c), reste = cent(d.montant - d.paye);
   formulaire({ titre: 'Dépôt reçu', bouton: 'Inscrire le dépôt', aide: 'Il sera déduit tout seul de la facture finale.', champs: [[{ type: 'nombre', nom: 'montant', titre: 'Montant reçu, taxes comprises ($)', valeur: reste || '', requis: true }, champsDepot(ymd())[0]], champsDepot(ymd())[1]],
     envoyer: async (v) => {
-      const fin = finaleEnPreparation(c), max = d.f ? reste : fin ? etatDe(fin).solde : cent(totauxFacture({ lignes: lignesSolde(c), retenue_pct: retenueDe(c) }).total);
+      const fin = finaleEnPreparation(c), max = d.f ? reste : fin ? etatDe(fin).solde : cent(totauxFacture({ lignes: lignesSolde(c), retenue_pct: retenueDe(c), sans_taxes: sansNumeros(S.reglages) }).total);
       if (!nombre(v.montant) || v.montant > max + 0.005) { dire(`Le dépôt doit être entre 0,01 $ et ${argentCents(max)}.`, 'error'); return false; }
       await inscrireDepot(c, { montant: v.montant, le: v.depot_le, moyen: v.depot_moyen });
       dire('Dépôt inscrit. Il sera déduit de la facture finale.'); apres?.();
@@ -222,7 +222,7 @@ async function rienOublie(f) {
 }
 // Le rabais s’ajoute en ligne sur la même facture : les travaux et les extras signés restent affichés tels quels
 function rabais(f) {
-  const t = etatDe(f), travaux = cent(somme((f.lignes || []).filter((l) => l.montant > 0), 'montant')), facteur = totauxFacture({ lignes: [{ montant: 1000 }] }).total / 1000;
+  const t = etatDe(f), travaux = cent(somme((f.lignes || []).filter((l) => l.montant > 0), 'montant')), facteur = totauxFacture({ lignes: [{ montant: 1000 }], sans_taxes: f.sans_taxes }).total / 1000;
   formulaire({ titre: `Rabais sur la facture n° ${f.numero}`, bouton: 'Accorder le rabais', aide: `Solde à payer : ${argentCents(t.solde)}. La facture garde son numéro ; renvoyez-la ensuite au client.`,
     champs: [[{ type: 'nombre', nom: 'valeur', titre: 'Rabais', requis: true }, { type: 'pastilles', nom: 'unite', titre: 'En', options: [['avant', '$ avant taxes'], ['avec', '$ taxes comprises'], ['pct', '% des travaux']], valeur: 'avant' }], { nom: 'raison', titre: 'Raison, visible par le client', exemple: 'Entente à la fin des travaux' }],
     envoyer: async (v) => {

@@ -43,7 +43,7 @@ const DOCS = {
   extra: {
     table: 'extras', nom: (d) => `Extra : ${d.titre}`, bouton: 'Voir le changement', depart: ['propose'], ouverts: ['propose'], refuse: 'refuse', page: 'chantiers',
     premier: (d) => !d.envoye_le, envoi: (le) => ({ envoye_le: le }), motif: (d) => (nombre(d.montant) > 0 ? '' : 'Le prix doit être plus grand que zéro.'),
-    fiche: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { titre: d.titre, etiquette: 'Prix du changement', montant: argentCents(taxes(cent(Number(d.montant))).total), sous: 'taxes comprises', lignes: [c?.nom && ['Chantier', c.nom]].filter(Boolean) }; },
+    fiche: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { titre: d.titre, etiquette: 'Prix du changement', montant: argentCents(taxes(cent(Number(d.montant)), d.sans_taxes).total), sous: 'taxes comprises', lignes: [c?.nom && ['Chantier', c.nom]].filter(Boolean) }; },
     contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); const s = c?.soumission_id ? await db.un('soumissions', { id: c.soumission_id }) : null; return { soumission: s && decidee(s) ? { ...(await DOCS.soumission.contenu(s)), statut: s.statut, options_choisies: s.options_choisies || [], signature: vue(s.signature) } : null, autres: await extrasAcceptes(db, d.chantier_id, d.id), titre: d.titre, description: d.description || '', montant: cent(Number(d.montant)), chantier: { numero: c?.numero, nom: c?.nom || '' }, client: { nom: c?.client?.nom || '' } }; }
   },
   facture: {
@@ -287,7 +287,7 @@ export async function traiter(corps, deps) {
       // Les options et les montants sont refaits ici : ce que la page affiche ne compte pas
       const choisies = soumission ? [...new Set(Array.isArray(corps.options) ? corps.options : [])].sort((a, b) => a - b) : [];
       exiger(choisies.every((k) => Number.isInteger(k) && d.lignes[k]?.optionnel), 'Une option n’existe plus. Rechargez la page.', 409);
-      const t = soumission ? totauxSoumission({ ...d, options_choisies: choisies }) : { net: cent(Number(d.montant)), ...taxes(cent(Number(d.montant))), depot: 0 };
+      const t = soumission ? totauxSoumission({ ...d, options_choisies: choisies }) : { net: cent(Number(d.montant)), ...taxes(cent(Number(d.montant)), d.sans_taxes), depot: 0 };
       exiger(t.net > 0, 'Choisissez au moins une option.');
       const signature = { nom, image: dessin, date: le, ip: deps.ip || 'inconnue', agent: String(deps.agent || '').slice(0, 300), net: t.net, total: t.total, depot: t.depot };
       signature.empreinte = await sha256(JSON.stringify([lien.genre, d.id, contenu, choisies, signature]));

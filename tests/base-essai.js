@@ -19,6 +19,7 @@ export function baseEssai(genre) {
   const mettre = (t, x) => { const l = { id: x.id || id(t), compagnie_id: 'c1', ...x }; T[t].push(l); return l; };
   const compagnie = { id: 'c1', nom: 'Toitures Essai', couleur: '#26364a', accent: '#f2b04a', adresse: '1, rue Fictive, Longueuil', telephone: '450 555-0100', courriel: 'info@exemple.test', rbq: '0000-0000-00', production: true };
   const reglages = { compagnie_id: 'c1', avis_courriel: ['vente', 'chantier', 'facture', 'demande', 'question', 'refus', 'virement'], script: '', services: genre === 'vide' ? [] : [{ cle: 'plat', nom: 'Toit plat' }, { cle: 'pente', nom: 'Toit en pente' }, { cle: 'entretien', nom: 'Entretien et réparation' }] };
+  if (genre !== 'vide') Object.assign(reglages, { no_tps: '123456789 RT0001', no_tvq: '1234567890 TQ0001' });
   mettre('membres', { courriel: 'a@exemple.test', nom: 'Alex Essai', role: 'proprietaire', objectif: 0 });
 
   const lead = (id, entreprise, etape, plus = {}) => mettre('leads', { id, entreprise, etape, contact: entreprise, telephone: `450 555-01${deux(id)}`, courriel: `client${id}@exemple.test`, source: 'Site web', relance_le: null, relance_heure: '', activite: '', valeur: Number(id) * 1500, mensuel: 0, perdu_raison: '', consentement: true, ne_pas_appeler: false, publicite: '', services: [], services_vendus: [], adresse: '', lat: null, lng: null, responsable: 'Alex Essai', etape_depuis: il_y_a(2), cree_le: il_y_a(3), maj_le: il_y_a(1), historique: [], ...plus });
@@ -283,6 +284,9 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
       const x = deVendeur(t, x0); if (role() === 'membre' && (t === 'taux' || (t === 'articles' && (x.cout || x.heures || x.materiaux?.length)))) throw refus('42501', 'Seul le propriétaire');
       permis(t); ecrire(t); limites(t, x);
       if ((t === 'suivis' && x.type !== 'repondu') || ['quickbooks', 'virements', 'boites', 'appareils'].includes(t)) throw refus('42501', 'refusé'); // les autres suivis viennent du serveur
+      // Comme le déclencheur de la base : tant que le document n'est pas parti, il suit les numéros inscrits
+      const taxable = ['soumissions', 'factures', 'extras'].includes(t), ancien = taxable && T[t].find((y) => y.id === x.id);
+      if (taxable) x.sans_taxes = !ancien || (t === 'extras' ? !ancien.envoye_le && ancien.statut !== 'accepte' : ancien.statut === 'brouillon') ? !reglages.no_tps && !reglages.no_tvq : Boolean(ancien.sans_taxes);
       if (x.id && T[t].some((y) => y.id === x.id)) { const l = T[t].find((y) => y.id === x.id); return copie(Object.assign(l, copie(x))); }
       if (x.numero && T[t].some((y) => y.numero === x.numero)) throw refus('23505', 'numéro pris');
       if (t === 'heures' && !x.fin && T.heures.some((h) => h.employe_id === x.employe_id && !h.fin)) throw refus('23505', 'déjà pointé');

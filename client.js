@@ -16,7 +16,7 @@ let D, cochees = [], surveille = false;
 const NOMS = { soumission: (d) => `Soumission n° ${d.numero}`, extra: (d) => d.titre, facture: (d) => `Facture n° ${d.numero}` };
 const nom = () => NOMS[D.genre](D.document);
 const accepte = () => decidee(D.document) || D.document.statut === 'accepte';
-const montants = () => (D.genre === 'soumission' ? totauxSoumission(D.document, lignesVues(D.document, cochees)) : D.genre === 'extra' ? { net: cent(D.document.montant), depot: 0, ...taxes(cent(D.document.montant)) } : { total: D.etat.solde });
+const montants = () => (D.genre === 'soumission' ? totauxSoumission(D.document, lignesVues(D.document, cochees)) : D.genre === 'extra' ? { net: cent(D.document.montant), depot: 0, ...taxes(cent(D.document.montant), D.document.sans_taxes) } : { total: D.etat.solde });
 function documentHtml() {
   const { genre, document: d, compagnie: c, reglages, etat } = D;
   return genre === 'soumission' ? soumissionHtml(d, c, { cochees, interac: reglages?.interac_courriel }) : genre === 'extra' ? extraHtml(d, c, d) : factureHtml(d, etat, c, { reglages, chantier: d.chantier });
