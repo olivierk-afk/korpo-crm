@@ -139,18 +139,19 @@ export async function traiter(corps, deps) {
       // Avant la vérification : seulement à soi-même, pour voir le résultat
       const essai = !verifie(x, c);
       exiger(!essai || (corps.lienSeul !== true && ligne(corps.courriel, 160).toLowerCase() === membre), `${AVANT} En attendant, envoyez le document à votre propre courriel (${membre}) pour voir le résultat.`, 403);
-      const premier = g.premier(d), ouvert = g.ouverts.includes(d.statut), seul = corps.lienSeul === true, adresse = ligne(corps.courriel, 160).toLowerCase();
+      // Un aperçu montre la page sans rien envoyer : ni statut, ni compte d'envoi, ni trace
+      const apercu = corps.apercu === true, premier = g.premier(d) && !apercu, ouvert = g.ouverts.includes(d.statut), seul = apercu || corps.lienSeul === true, adresse = ligne(corps.courriel, 160).toLowerCase();
       const motif = premier || (ouvert && !seul && !corps.reponse) ? g.motif(d, auj) : '';
       exiger(!motif, motif);
       const objet = ligne(corps.objet, 150), message = texte(corps.message, 3000);
       exiger(seul || courrielValide(adresse), 'Courriel invalide.');
       exiger(seul || (objet && message), 'Écrivez un objet et un message.');
-      await compterEnvoi(x, c);
+      if (!apercu) await compterEnvoi(x, c);
       const fiche = seul || corps.reponse ? null : await g.fiche(d, db, auj);
       // Marqué avant l'envoi, puis remis comme avant si le courriel ne part pas
       const champs = g.envoi(le), avant = Object.fromEntries(Object.keys(champs).map((k) => [k, d[k] ?? null]));
       if (premier) exiger(await db.maj(g.table, d.id, champs, { statut: g.depart }), 'Ce document vient de changer. Rechargez la page.', 409);
-      const lien = await nouveauLien(corps.genre, d, adresse, membre);
+      const lien = await nouveauLien(corps.genre, d, apercu ? 'apercu' : adresse, membre);
       // Un essai va à la personne elle-même : il peut partir du CRM, aucun client ne le voit
       const parti = seul ? {} : essai ? ((await essayer(() => poster({ de: c.nom, to: adresse, repondreA: membre, subject: `[Essai] ${objet}`, html: courrielHtml(c, message, lien, g.bouton, { fiche, repondre: true }) }))) ? { voie: 'crm' } : { voie: 'panne' }) : await auClient(c, membre, adresse, objet, message, lien, g.bouton, fiche);
       if (!seul && !['gmail', 'crm'].includes(parti?.voie)) {
@@ -159,7 +160,7 @@ export async function traiter(corps, deps) {
         throw new Refus(`${parti?.voie === 'perdu' ? 'Votre Gmail s’est déconnecté. Reconnectez-le' : 'Connectez votre courriel'} dans la page Automatisations, pour envoyer. En attendant, utilisez « Obtenir un lien ». Rien n’a été envoyé.`, 409);
       }
       const type = corps.reponse ? 'reponse' : seul ? 'lien' : premier ? 'envoi' : 'relance';
-      await suivre(corps.genre, d, type, type === 'reponse' ? message : adresse, moi.nom || membre);
+      if (!apercu) await suivre(corps.genre, d, type, type === 'reponse' ? message : adresse, moi.nom || membre);
       return bien({ lien, ...parti });
     }
 
@@ -226,7 +227,7 @@ export async function traiter(corps, deps) {
     exiger(d && d.compagnie_id === lien.compagnie_id && c && c.actif !== false, PERIME, 404);
     const maison = { compagnie: vitrine(c) }, essai = !verifie(x, c);
     exiger(d.statut !== 'annulee', 'Ce document a été annulé par l’entreprise.', 410, maison);
-    exiger(d.statut !== 'brouillon', 'L’entreprise est en train de modifier ce document. Réessayez un peu plus tard.', 409, maison);
+    exiger(d.statut !== 'brouillon' || (action === 'ouvrir' && corps.apercu === true && lien.courriel === 'apercu'), 'L’entreprise est en train de modifier ce document. Réessayez un peu plus tard.', 409, maison);
     const contenu = await g.contenu(d, db), version = await sha256(JSON.stringify([lien.genre, d.id, contenu])), ouvert = g.ouverts.includes(d.statut), echue = Boolean(ouvert && contenu.valide_jusqua && contenu.valide_jusqua < auj);
     const client = await coordonneesClient(lien.genre, d, db), nomClient = client.nom || 'Votre client';
 
@@ -236,8 +237,10 @@ export async function traiter(corps, deps) {
         if (lien.genre === 'facture' && !d.vue_le && (await db.maj('factures', d.id, { vue_le: le }, { vue_le: null }))) await suivre('facture', d, 'ouverture', '', nomClient);
       }
       const s = d.signature, chantier = lien.genre === 'soumission' && decidee(d) ? await db.un('chantiers', { soumission_id: d.id }) : null, dates = chantier ? await db.tous('affectations', { chantier_id: chantier.id }) : [];
+      // Une facture reprend les conditions que le client a signées, sinon celles de l'entreprise
+      const vendue = lien.genre === 'facture' && d.chantier_id ? await db.un('soumissions', { id: (await db.un('chantiers', { id: d.chantier_id }))?.soumission_id || '00000000-0000-0000-0000-000000000000' }) : null;
       return bien({ genre: lien.genre, ...maison, essai, version, echue, ouvert, document: { ...contenu, statut: d.statut, options_choisies: d.options_choisies || null, signature: s ? { nom: s.nom, image: s.image, date: s.date } : null },
-        reglages: { no_tps: r?.no_tps || '', no_tvq: r?.no_tvq || '', paiement_texte: essai ? '' : r?.paiement_texte || '', interac_courriel: essai ? '' : r?.interac_courriel || '' },
+        reglages: { conditions: lien.genre === 'facture' ? vendue?.conditions || r?.conditions || '' : '', no_tps: r?.no_tps || '', no_tvq: r?.no_tvq || '', paiement_texte: essai ? '' : r?.paiement_texte || '', interac_courriel: essai ? '' : r?.interac_courriel || '' },
         ...(lien.genre === 'facture' ? { etat: { ...etatFacture(d, await db.tous('paiements', { facture_id: d.id }), auj), enLigne: await paiementOffert(x, c) } } : {}),
         ...(chantier && chantier.statut !== 'annule' ? { chantier: { statut: chantier.statut, debut: dates.map((a) => a.debut).sort()[0] || null, fin: dates.map((a) => a.fin).sort().at(-1) || null } } : {}),
         echanges: (await db.tous('suivis', { genre: lien.genre, cible: d.id })).filter((x) => ['question', 'reponse'].includes(x.type)).sort((a, b) => (a.le < b.le ? -1 : 1)).map((x) => ({ type: x.type, texte: x.texte, par: x.par, le: x.le })) });

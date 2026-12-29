@@ -134,7 +134,7 @@ const tracesSoumission = (l) => soumissionsDe(l).flatMap((x) => [{ le: x.cree_le
 function blocSoumissions(l) {
   const toutes = soumissionsDe(l);
   return `<section class="kx-pipe-bloc kx-pipe-entente"><h3>Soumissions</h3>
-    ${toutes.map((x) => `<div ${zoneEnvoi('soumission', x.id)}><button type="button" class="doc-lien" data-soumission="${e(x.id)}"><b>N° ${e(x.numero)} · ${argentCents(totauxSoumission(x).total)}</b><small>${[STATUTS[x.statut] || e(x.statut), e(resumeSuivi('soumission', x))].filter(Boolean).join(' · ')}</small></button>${boiteQuestion(questionOuverte('soumission', x.id))}${x.statut === 'brouillon' ? '' : '<button type="button" class="ui-btn ui-btn-ghost" data-envoi="lien">Voir le document du client</button>'}</div>`).join('') || '<p>Aucune soumission pour ce client.</p>'}
+    ${toutes.map((x) => `<div ${zoneEnvoi('soumission', x.id)}><button type="button" class="doc-lien" data-soumission="${e(x.id)}"><b>N° ${e(x.numero)} · ${argentCents(totauxSoumission(x).total)}</b><small>${[STATUTS[x.statut] || e(x.statut), e(resumeSuivi('soumission', x))].filter(Boolean).join(' · ')}</small></button>${boiteQuestion(questionOuverte('soumission', x.id))}<button type="button" class="ui-btn ui-btn-ghost" data-envoi="voir">Voir la page du client</button></div>`).join('') || '<p>Aucune soumission pour ce client.</p>'}
     <div class="kx-pipe-avenir"><button type="button" data-soumission="nouvelle">+ Préparer une soumission</button></div></section>`;
 }
 
@@ -249,7 +249,7 @@ export function ecrire(l, genre) {
   const contenu = (c) => { const m = liste.find((x) => x.cle === c); return { modele: c, objet: m ? remplir(m.objet, l) : '', texte: remplir((m ? m.texte : 'Bonjour {prenom},\n\n') + (sms || m?.propre ? '' : SIGNATURE), l) }; };
   const depuis = brouillons[cle] || contenu(suivant);
   const f = fenetre(`<form class="kx-message" autocomplete="off" novalidate>
-    <header><button type="button" data-fermer aria-label="Fermer">✕</button><h3>${sms ? 'Nouveau texto' : 'Nouveau courriel'}</h3></header>
+    <header><h3>${sms ? 'Nouveau texto' : 'Nouveau courriel'}</h3><button type="button" data-fermer aria-label="Fermer">✕</button></header>
     <div class="corps">
       <div class="ligne"><span>À</span>${sms ? `<b>${e(l.contact || l.entreprise)}</b><small>${e(l.telephone)}</small>` : l.courriel ? `<b>${e(l.contact || l.entreprise)}</b><small>${e(l.courriel)}</small>` : '<input name="adresse" type="email" inputmode="email" maxlength="160" placeholder="Courriel du client" aria-label="Courriel du client">'}</div>
       ${direct ? `<div class="ligne"><span>De</span><small>${e(sms ? S.branchements.textos.numero || compagnie.nom : gmail.adresse)}</small></div>` : ''}
@@ -919,7 +919,7 @@ export async function annulerVente(id, ref, texte) {
 // Un fait important s'ajoute au dossier du client
 export async function coordonnerLead(id, contact) {
   if (!leads.some((l) => l.id === id)) await lire();
-  const champs = Object.fromEntries(Object.entries(contact).filter(([, v]) => v));
+  const champs = Object.fromEntries(Object.entries(contact).filter(([, v]) => v || v === 0));
   if (leads.some((l) => l.id === id)) await enregistrer(id, champs);
 }
 export async function noterLead(id, texte) { if (!leads.some((l) => l.id === id)) await lire(); const l = leads.find((x) => x.id === id); if (l) await enregistrer(id, { historique: trace(l, texte) }); }

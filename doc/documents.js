@@ -84,7 +84,8 @@ export function factureHtml(f, t, c, { reglages: r = {}, chantier = null } = {})
   return `<article class="doc">${couverture(c, { debut, fin, pastille: `Facture n° ${f.numero}`, pour: [f.client?.nom, f.client?.adresse].filter(Boolean).join(', '), avant: 'Facturé à' })}
     ${virement(r.interac_courriel, f.type === 'depot' ? 'Dépôt à payer' : 'Montant à payer', t.paye ? t.solde : t.total, `Facture ${f.numero}`)}
     ${section('creme', `${titre(quoi, suite)}${travaux(vues)}${total}${f.note ? `<div class="d-note">${enHtml(f.note)}</div>` : ''}`)}
-    ${section('clair', `${titre('Paiement', 'et détails.')}<div class="d-regles">${regles.map(([n, x]) => `<div><h3>${n}</h3><p>${e(x)}</p></div>`).join('')}</div>`)}</article>`;
+    ${section('clair', `${titre('Paiement', 'et détails.')}<div class="d-regles">${regles.map(([n, x]) => `<div><h3>${n}</h3><p>${e(x)}</p></div>`).join('')}</div>`)}
+    ${r.conditions ? section('clair', `${titre('Conditions', 'générales.')}<div class="d-colonnes d-conditions">${enHtml(r.conditions)}</div>`) : ''}</article>`;
 }
 
 // Le style de l'entente, aux couleurs de l'entreprise

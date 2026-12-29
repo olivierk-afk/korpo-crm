@@ -341,6 +341,7 @@ export function nouveauChantier(depart = {}) {
       [optionsEquipes().length && { type: 'liste', nom: 'equipe', titre: 'Équipe', options: optionsEquipes(), vide: 'À choisir plus tard' }, { type: 'date', nom: 'debut', titre: 'Début', valeur: depart.debut || '', vide: true }, { type: 'nombre', nom: 'jours', titre: 'Jours de travail', min: 1, pas: 1, valeur: dureeSuggeree(depart.budget?.heures) }], BOITE],
     pret: (f) => suivreMarge(f, () => { const v = Object.fromEntries(new FormData(f)); return { chantier: { statut: 'a_planifier' }, budget: { ...budgetVide(), ...depart.budget, contrat: nombre(v.contrat) }, affectations: v.equipe ? [horaire({ ...v, equipe_id: v.equipe, debut: v.debut || ymd() })] : [] }; }),
     envoyer: async (v) => {
+      if (!joignable(v)) { dire('Il faut l’adresse des travaux et un cellulaire ou un courriel.', 'error'); return false; }
       const cree = await creerNumerote('chantiers', { nom: v.nom, client: { nom: v.client, telephone: v.telephone, courriel: v.courriel }, adresse: v.adresse, lat: v.lat, lng: v.lng, service: v.service || '', statut: v.debut ? 'planifie' : 'a_planifier', lead_id: depart.lead_id || null, soumission_id: depart.soumission_id || null, taches: depart.taches || [], notes: [], avancement: 0 }, 2000);
       await garder('budgets', { ...budgetVide(), ...depart.budget, contrat: nombre(v.contrat), chantier_id: cree.id });
       if (v.debut) await garder('affectations', { chantier_id: cree.id, equipe_id: v.equipe || null, debut: v.debut, fin: ouvrable(v.debut, Math.max(1, Math.round(v.jours || 1)) - 1, false), heure_debut: '', heure_fin: '', fin_semaine: false, note: '' });
@@ -370,9 +371,36 @@ async function allerPlanifier(c, debut, { equipe_id, jours } = {}) {
 const creations = new Map();
 const uneFois = (cle, faire) => { if (!creations.has(cle)) creations.set(cle, faire().finally(() => creations.delete(cle))); return creations.get(cle); };
 const obtenir = (s) => uneFois(`soumission:${s.id}`, () => creerDepuis(s));
-export const chantierDepuisSoumission = async (s) => { const { c, depart } = await obtenir(s); return allerPlanifier(c, depart?.debut, depart); };
+// Pas de chantier sans adresse ni moyen de joindre le client : on les demande, puis on continue
+const joignable = (c) => Boolean(String(c.adresse || '').trim() && (tel(c.telephone) || String(c.courriel || '').trim()));
+const completer_ = (client, lead) => ({ ...client, ...Object.fromEntries(['telephone', 'courriel', 'adresse'].filter((k) => !client?.[k] && lead?.[k]).map((k) => [k, lead[k]])) });
+function demanderClient(client, lead_id, suite) {
+  return formulaire({ titre: 'Avant de créer le chantier', bouton: 'Enregistrer et continuer', aide: 'Il faut l’adresse des travaux et un cellulaire ou un courriel.',
+    champs: [{ type: 'adresse', nom: 'adresse', valeur: client }, { nom: 'telephone', titre: 'Cellulaire', type: 'tel', valeur: client.telephone }, { nom: 'courriel', titre: 'Courriel', type: 'email', valeur: client.courriel }],
+    envoyer: async (v) => {
+      const neuf = { ...client, adresse: String(v.adresse || '').trim(), telephone: String(v.telephone || '').trim(), courriel: String(v.courriel || '').trim(), lat: v.lat ?? null, lng: v.lng ?? null };
+      if (!joignable(neuf)) { dire('Inscrivez l’adresse et un cellulaire ou un courriel.', 'error'); return false; }
+      if (lead_id) await outils.coordonnerLead(lead_id, { adresse: neuf.adresse, telephone: neuf.telephone, courriel: neuf.courriel, lat: neuf.lat, lng: neuf.lng });
+      setTimeout(() => essayer(() => suite(neuf)));
+    } });
+}
+export async function chantierDepuisSoumission(s) {
+  await relire('chantiers', 'leads');
+  const lead = s.lead_id && leadDe(s.lead_id), client = completer_(s.client || {}, lead), complete = { ...s, client };
+  if (!S.chantiers.some((c) => c.soumission_id === s.id) && !joignable(client)) return demanderClient(client, lead?.id, (neuf) => chantierDepuisSoumission({ ...s, client: neuf }));
+  const { c, depart } = await obtenir(complete);
+  return allerPlanifier(c, depart?.debut, depart);
+}
 // Pour le dépôt : le chantier existe, « À planifier », sans changer de page
-export const assurerChantier = async (s) => (await obtenir(s)).c;
+// Le dépôt crée aussi le chantier : mêmes renseignements exigés, et fermer la fenêtre n'en crée aucun
+export async function assurerChantier(s) {
+  await relire('chantiers', 'leads');
+  const lead = s.lead_id && leadDe(s.lead_id), client = completer_(s.client || {}, lead);
+  if (S.chantiers.some((c) => c.soumission_id === s.id) || joignable(client)) return (await obtenir({ ...s, client })).c;
+  const neuf = await new Promise((resolve) => demanderClient(client, lead?.id, resolve).addEventListener('close', () => setTimeout(() => resolve(null), 100)));
+  if (!neuf) throw Object.assign(new Error('Aucun chantier créé : il faut l’adresse et un cellulaire ou un courriel.'), { code: 'P0001' });
+  return (await obtenir({ ...s, client: neuf })).c;
+}
 async function creerDepuis(s) {
   await relire('chantiers', 'budgets');
   const deja = S.chantiers.find((c) => c.soumission_id === s.id);
@@ -393,7 +421,10 @@ export async function planifierLead(id, sansSoumission = false) {
   if (deja) return allerPlanifier(deja);
   const s = !sansSoumission && S.soumissions.filter((x) => x.lead_id === id && x.statut !== 'refusee' && (x.lignes || []).length).sort((a, b) => ['acceptee', 'vendue'].includes(b.statut) - ['acceptee', 'vendue'].includes(a.statut) || b.numero - a.numero)[0];
   if (s) return ['acceptee', 'vendue'].includes(s.statut) ? chantierDepuisSoumission(s) : outils.vendreSoumission(s.id, () => planifierLead(id, true));
-  await uneFois(`lead:${id}`, () => creerPuisPlanifier({ lead_id: id, nom: lead.entreprise, client: { nom: lead.entreprise, telephone: lead.telephone, courriel: lead.courriel, adresse: lead.adresse, lat: lead.lat, lng: lead.lng }, service: lead.services_vendus?.[0] || lead.services?.[0], budget: { contrat: nombre(lead.valeur) } }));
+  const creerLead = (client) => uneFois(`lead:${id}`, () => creerPuisPlanifier({ lead_id: id, nom: lead.entreprise, client: { nom: lead.entreprise, telephone: lead.telephone, courriel: lead.courriel, adresse: lead.adresse, lat: lead.lat, lng: lead.lng }, service: lead.services_vendus?.[0] || lead.services?.[0], budget: { contrat: nombre(lead.valeur) }, ...(client ? { client: { nom: lead.entreprise, ...client } } : {}) }));
+  const actuel = { telephone: lead.telephone, courriel: lead.courriel, adresse: lead.adresse, lat: lead.lat, lng: lead.lng };
+  if (!joignable(actuel)) return demanderClient(actuel, id, creerLead);
+  await creerLead();
 }
 function modifier(c) {
   formulaire({ titre: 'Modifier le chantier', champs: [{ nom: 'nom', titre: 'Nom du chantier', valeur: c.nom, requis: true }, [{ nom: 'client', titre: 'Client', valeur: c.client?.nom }, { nom: 'telephone', titre: 'Téléphone', type: 'tel', valeur: c.client?.telephone }], { nom: 'courriel', titre: 'Courriel', type: 'email', valeur: c.client?.courriel }, { type: 'adresse', nom: 'adresse', valeur: c }, optionsServices().length && { type: 'liste', nom: 'service', titre: 'Service', options: optionsServices(), vide: true, valeur: c.service }],

@@ -64,6 +64,15 @@ export function envoyer(genre, id, type = 'envoi') {
       : type === 'envoi' ? ['Obtenir plutôt un lien, pour un texto', () => lien(genre, id)] : null
   });
 }
+// La page du client telle qu'elle est en ce moment, brouillon compris : rien n'est envoyé ni noté
+export async function voirPage(genre, id) {
+  const w = window.open('about:blank', '_blank');
+  const r = await outils.base.appelClient({ action: 'envoyer', genre, id, lienSeul: true, apercu: true });
+  if (!r.ok) { w?.close(); return dire(r.erreur, 'error'); }
+  const page = r.lien.replace('client.html#', 'client.html?apercu#');
+  if (!w) return location.assign(page);
+  w.opener = null; w.location.href = page;
+}
 export async function lien(genre, id) {
   const r = await outils.base.appelClient({ action: 'envoyer', genre, id, lienSeul: true });
   if (!r.ok) { dire(r.erreur, 'error'); return false; }
@@ -82,6 +91,6 @@ export function demarrerEnvois(fournis) {
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-envoi]'), doc = b?.closest('[data-doc]');
     if (!doc) return;
-    if (b.dataset.envoi === 'lien') essayer(() => lien(doc.dataset.doc, doc.dataset.docId)); else envoyer(doc.dataset.doc, doc.dataset.docId, b.dataset.envoi);
+    if (b.dataset.envoi === 'voir') essayer(() => voirPage(doc.dataset.doc, doc.dataset.docId)); else if (b.dataset.envoi === 'lien') essayer(() => lien(doc.dataset.doc, doc.dataset.docId)); else envoyer(doc.dataset.doc, doc.dataset.docId, b.dataset.envoi);
   });
 }
