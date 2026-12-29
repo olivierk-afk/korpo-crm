@@ -2,8 +2,8 @@
 // Valeur par colonne, prochaine activité sur chaque carte, barre d'étapes dans la
 // fiche, « Perdu » avec sa raison. Les données passent toutes par base.js.
 import { argent, argentCents, totauxSoumission, totauxFacture, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead, annulerVente as sansVente, ancienClient } from './calcul.js';
-import { $, e, choix, champAdresse, dire as toast, essayer, coordonneesBonnes, fenetre, ico, tel as chiffres, boutonRetour, listesFiltre } from './outils.js';
-import { S, relire, fichiers, avecProduction, estVendeur, planifie } from './donnees.js';
+import { $, e, choix, champAdresse, dire as toast, essayer, coordonneesBonnes, fenetre, confirmer, ico, tel as chiffres, boutonRetour, listesFiltre } from './outils.js';
+import { S, relire, retirer, fichiers, avecProduction, estVendeur, planifie } from './donnees.js';
 import { SUR_PLACE } from './doc/messages.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, traces, zoneEnvoi } from './envois.js';
 
@@ -513,6 +513,7 @@ function page(l) {
       <div><h2>${e(l.entreprise)}</h2><p>${perdu ? `<i class="bulle-perdu">Perdu</i> ${e(l.perdu_raison || 'Raison non précisée')}` : `Clients → ${e(nomEtape(l.etape))}`}</p></div>
       ${l.etape === 'service' ? `<strong class="gagne">${ancienClient(l) ? 'Ancien client' : 'Gagné'}</strong>${planifie() && (!ancienClient(l) || outils.chantierDuLead(l.id)) ? `<button type="button" class="ui-btn ui-btn-primary" data-chantier>${outils.chantierDuLead(l.id) ? 'Voir le chantier' : 'Planifier le chantier'}</button>` : ''}` : '<button type="button" class="gagne" data-gagne>Gagné</button>'}
       ${perdu ? '' : '<button type="button" class="perdre" data-perdre>Perdu</button>'}
+      ${effacable(l) ? '<button type="button" class="perdre" data-effacer>Supprimer</button>' : ''}
     </div>
     <nav class="kx-pipe-barre" aria-label="Étapes">${COLONNES.map(([c, n], i) => {
       const passe = c in durees || c === l.etape;
@@ -561,6 +562,18 @@ async function montrerPhotos() {
     try { if (!garde || garde.fin < Date.now()) liensPhotos.set(c, { url: await fichiers.lien(c), fin: Date.now() + 50 * 6e4 }); } catch { img.alt = 'Photo illisible pour le moment'; continue; }
     img.src = img.parentElement.href = liensPhotos.get(c).url;
   }
+}
+// Une fiche se supprime seulement si rien n'est engagé : ni signature, ni chantier (donc ni facture, ni paiement)
+const effacable = (l) => {
+  const siennes = soumissions.filter((s) => s.lead_id === l.id);
+  return !estVendeur() && !siennes.some((s) => ['acceptee', 'vendue'].includes(s.statut)) && !(S.chantiers || []).some((c) => c.lead_id === l.id || siennes.some((s) => s.id === c.soumission_id));
+};
+async function effacer(l) {
+  if (!effacable(l) || !(await confirmer('Supprimer cette fiche ?', `La fiche « ${l.entreprise} », ses notes et son historique seront effacés pour de bon. Ses soumissions non signées et ses courriels restent, sans fiche.`))) return;
+  await essayer(async () => {
+    await retirer('leads', l.id);
+    leads = leads.filter((x) => x.id !== l.id); ouvert = null; outils.adresse('tab-pipeline', null); dessiner(); toast('Fiche supprimée.');
+  });
 }
 function dessiner() {
   const client = ouvert && leads.find((x) => String(x.id) === ouvert);
@@ -686,6 +699,7 @@ function actionPage(ev) {
   if (b.dataset.soumission) return b.dataset.soumission === 'nouvelle' ? outils.preparerSoumission(l) : outils.ouvrirSoumission(b.dataset.soumission);
   if (b.dataset.onglet) { onglet = b.dataset.onglet; return dessiner(); }
   if (b.dataset.filtre) { filtre = b.dataset.filtre; return dessiner(); }
+  if ('effacer' in b.dataset) return effacer(l);
   if ('perdre' in b.dataset) return ouvrir(l.id, true);
   const etape = 'gagne' in b.dataset ? 'service' : b.dataset.aller;
   if (etape && etape !== l.etape) { perte = false; return uneFois(() => changerEtape(l, etape)); }
