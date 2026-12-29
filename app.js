@@ -333,7 +333,7 @@ async function apresOuverture() {
   try { const r = await appeler({ action: 'branchements' }); if (r.ok) S.branchements = r; } catch (x) { console.warn(x); }
   telephone.rappeler();
   if (q.get('state')?.startsWith('qb-')) await reglages.finirQb(q.get('code'), q.get('state'), q.get('realmId')); else if (q.get('state')?.startsWith('gm-')) await reglages.finirGmail(q.get('code'), q.get('state')); else if (q.has('code') && q.has('state')) await reglages.finirMeta(q.get('code'), q.get('state'));
-  if (q.has('state')) aller('automatisations');
+  if (q.has('state')) aller('automatisations', 'comptes');
   if (estVendeur()) { dessinerCompte(); if (!enSaisie()) rafraichir(); return; }
   if (qbBranche() && !enSaisie()) rafraichir();
   const a = S.compagnie.abonnement, reste = S.compagnie.essai_fin ? Math.round((new Date(`${S.compagnie.essai_fin}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5) : 0, bouton = '<button type="button" data-page="p-reglages" data-id="abonnement">Voir l’abonnement</button>';

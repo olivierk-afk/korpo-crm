@@ -22,10 +22,10 @@ const carteMessages = (cle, titre, meta, b) => {
 const ABONNEMENTS = { offert: 'Inclus', essai: 'Essai gratuit', actif: 'Actif', retard: 'Paiement en retard', fini: 'Terminé' };
 
 const attendre = '<p class="aide">Lecture…</p>';
-export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Options</h2><p class="aide">Rien n’est obligatoire ici : le CRM fonctionne déjà. Touchez une option quand vous en avez besoin.</p><div>${etat ? contenu() : attendre}</div></section>${formulaireWeb()}`;
+export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Options</h2><p class="aide">Rien n’est obligatoire ici : le CRM fonctionne déjà. Touchez une option quand vous en avez besoin.</p><div>${etat ? contenu() : attendre}</div></section>`;
 const SOURCES_WEB = [['', 'Site web'], ['meta', 'Publicité Meta'], ['google', 'Publicité Google'], ['reference', 'Référence'], ['porte', 'Porte-à-porte']];
 const adresseWeb = (plus) => `${new URL('demande.html', location.href).href.split(/[?#]/)[0]}?c=${S.compagnie.id}${plus}`;
-const formulaireWeb = () => `<section class="ui-card champs" id="formulaire-web"><h2 class="ui-title">Formulaire de demande</h2><p class="aide">Chaque demande arrive dans la page « Clients », avec une alerte. Utilisez un lien par source : vos statistiques diront ce qui rapporte.</p>
+export const formulaireWeb = () => `<section class="ui-card champs" id="formulaire-web"><h2 class="ui-title">Formulaire de demande</h2><p class="aide">Chaque demande arrive dans la page « Clients », avec une alerte. Utilisez un lien par source : vos statistiques diront ce qui rapporte.</p>
     <label>D’où vient le client<select>${SOURCES_WEB.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label><label>Lien à partager<input readonly value="${e(adresseWeb(''))}"></label>
     <div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-primary" data-copier="lien">Copier le lien</button><button type="button" class="ui-btn ui-btn-outline" data-copier="code">Copier le code pour mon site</button><a class="ui-btn ui-btn-ghost" href="${e(adresseWeb(''))}" target="_blank" rel="noopener">Voir le formulaire</a></div></section>`;
 
@@ -130,7 +130,7 @@ function guideVirements(adresse) {
 function ligneHtml(t) {
   const branchee = Boolean(t.par);
   if (!branchee) return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Pour ceux qui ont une ligne d’affaires.', '', `<p class="aide">Vous n’avez rien à brancher pour écrire à un client : le CRM ouvre le texto déjà rédigé sur votre téléphone, avec votre numéro.</p>${t.offert ? `<p class="aide">Vous avez une ligne d’affaires (JustCall, Twilio, On/Off ou autre) ? Branchez-la : les textos reçus et les appels manqués arriveront tout seuls dans la fiche du client.</p><div class="kx-pipe-avenir">${b('ligne', 'Brancher ma ligne')}</div>` : ''}`);
-  return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Votre ligne d’affaires est reliée.', `${e(t.chez)}${t.numero ? ` · ${e(t.numero)}` : ''}`, `<p class="aide">Les textos reçus${t.appels ? ' et les appels manqués' : ''} arrivent dans la fiche du client.${t.vers ? ` Les appels sonnent au ${e(t.vers)}.` : ''}${t.appels ? '' : ' Vos appels fonctionnent comme avant : le CRM ne voit pas ceux que vous manquez.'}${t.envoie ? '' : ' Pour écrire, le CRM ouvre le texto sur votre téléphone.'}</p>${t.envoie ? '<p class="aide">Les textos automatiques se cochent en haut de la page.</p>' : ''}<div class="kx-pipe-avenir">${b('ligne', 'Changer de ligne')}${b('ligne-retirer', 'Débrancher')}</div>`);
+  return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Votre ligne d’affaires est reliée.', `${e(t.chez)}${t.numero ? ` · ${e(t.numero)}` : ''}`, `<p class="aide">Les textos reçus${t.appels ? ' et les appels manqués' : ''} arrivent dans la fiche du client.${t.vers ? ` Les appels sonnent au ${e(t.vers)}.` : ''}${t.appels ? '' : ' Vos appels fonctionnent comme avant : le CRM ne voit pas ceux que vous manquez.'}${t.envoie ? '' : ' Pour écrire, le CRM ouvre le texto sur votre téléphone.'}</p>${t.envoie ? '<p class="aide">Les textos automatiques se cochent dans « Envois ».</p>' : ''}<div class="kx-pipe-avenir">${b('ligne', 'Changer de ligne')}${b('ligne-retirer', 'Débrancher')}</div>`);
 }
 const GUIDES = {
   twilio: ['Twilio', 'Ouvrez console.twilio.com. Vos deux clés sont sur la première page, sous « Account Info ».', [{ nom: 'sid', titre: 'Account SID', requis: true, exemple: 'AC…' }, { nom: 'jeton', titre: 'Auth Token', type: 'password', requis: true }]],
@@ -172,7 +172,8 @@ export async function lireServices(zone) {
   try { const r = await appeler({ action: 'branchements' }); if (!r.ok) throw new Error(r.erreur); etat = S.branchements = r; } catch (x) { console.warn(x); if (!etat) { for (const p of zone.querySelectorAll('#branchements > div > .aide, #abonnement-crm .aide')) p.textContent = 'Ces réglages ne peuvent pas être lus en ce moment. Réessayez dans un instant.'; } return; }
   redessiner();
 }
-const marquer = () => document.querySelectorAll('[data-besoin]').forEach((x) => { x.hidden = Boolean(x.dataset.besoin === 'gmail' ? etat.gmail?.actif : etat.textos?.par); });
+// « Pas encore actif » : seulement sur un envoi coché dont le compte n’est pas branché
+export const marquer = () => etat && document.querySelectorAll('[data-besoin]').forEach((x) => { x.hidden = !x.closest('.ui-card').querySelector('[type=checkbox]').checked || Boolean(x.dataset.besoin === 'gmail' ? etat.gmail?.actif : etat.textos?.par); });
 const redessiner = () => { marquer(); for (const [id, html] of [['#branchements', contenu], ['#abonnement-crm', () => abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement)]]) { const x = document.querySelector(`${id} > div`); if (x && (!x.contains(document.activeElement) || document.activeElement.matches('summary'))) x.innerHTML = html(); } };
 const partir = (u) => (window.ouvrirPaiement || ((x) => location.assign(x)))(u);
 

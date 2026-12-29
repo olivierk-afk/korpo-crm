@@ -1,12 +1,18 @@
 // Page « Automatisations » : ce que le CRM envoie tout seul, un interrupteur par envoi.
-import { e, dire, essayer } from './outils.js';
+import { e, dire, essayer, onglets } from './outils.js';
 import { S, garderReglages, avecProduction } from './donnees.js';
 import { TEXTOS } from './doc/messages.js';
-import { servicesHtml, lireServices, demarrerServices } from './services.js';
+import { servicesHtml, lireServices, demarrerServices, marquer, formulaireWeb } from './services.js';
 
 const zone = document.getElementById('p-automatisations');
-const COURRIEL = 'Part par courriel, de votre adresse. Reliez votre courriel plus bas.';
-const TEXTO = 'Part par texto. Demande votre ligne d’affaires, branchée plus bas.';
+let onglet = 'envois';
+const montrer = () => {
+  zone.querySelectorAll('[data-volet]').forEach((v) => { v.hidden = v.dataset.volet !== onglet; });
+  zone.querySelectorAll('[data-onglet]').forEach((b) => b.setAttribute('aria-selected', b.dataset.onglet === onglet));
+};
+export function ouvrir(id) { onglet = id === 'comptes' ? 'comptes' : 'envois'; montrer(); }
+const COURRIEL = 'Part par courriel, de votre adresse. Reliez votre courriel dans « Mes comptes ».';
+const TEXTO = 'Part par texto. Demande votre ligne d’affaires, branchée dans « Mes comptes ».';
 
 const textos = () => S.reglages.textos || {};
 // Caché tant qu’on ne sait pas si le compte est branché (services.js le montre ou le cache)
@@ -21,7 +27,8 @@ export function rendre() {
   if (zone.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
   const r = S.reglages, prod = avecProduction();
   zone.innerHTML = `<div class="tete"><div><h1>Automatisations</h1><p>Cochez ce que le CRM fait à votre place.</p></div></div>
-    <form data-auto class="champs">
+    ${onglets([['envois', 'Envois'], ['comptes', 'Mes comptes']], onglet, 'data-onglet')}
+    <div data-volet="envois"><form data-auto class="champs">
       <h2 class="ui-title">Nouveaux clients</h2>
       ${texto('manque', 'Répondre à un appel manqué', 'Dès qu’un appel est manqué.')}
       ${texto('demande', 'Confirmer une demande web', 'Dès qu’une demande arrive.')}
@@ -35,17 +42,21 @@ export function rendre() {
     `<label>Votre lien d’avis Google<input type="url" name="avis_lien" value="${e(r.avis_lien || '')}" placeholder="https://g.page/r/…"></label>`)}` : ''}
       <p class="aide">Gardez « ARRET » dans chaque texto : vos clients doivent pouvoir se désabonner. Si un client répond STOP, « ne pas appeler » se coche sur sa fiche et les envois arrêtent.</p>
       <button type="submit" class="ui-btn ui-btn-primary">Enregistrer</button>
-    </form>
-    ${servicesHtml()}`;
+    </form></div>
+    <div data-volet="comptes">${servicesHtml()}${formulaireWeb()}</div>`;
+  montrer();
   lireServices(zone);
 }
 
 export function demarrer(outils) {
   zone.addEventListener('click', (ev) => {
-    const o = ev.target.closest('[data-aller]') && zone.querySelector(`[data-option="${ev.target.closest('[data-aller]').dataset.aller}"]`);
+    const t = ev.target.closest('[data-onglet]'), a = ev.target.closest('[data-aller]');
+    if (t || a) { onglet = t ? t.dataset.onglet : 'comptes'; montrer(); }
+    const o = a && zone.querySelector(`[data-option="${a.dataset.aller}"]`);
     if (o) { o.open = true; o.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
   });
   demarrerServices(outils, zone);
+  zone.addEventListener('change', marquer);
   zone.addEventListener('submit', async (ev) => {
     if (!('auto' in ev.target.dataset)) return;
     ev.preventDefault();

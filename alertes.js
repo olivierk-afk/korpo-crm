@@ -60,7 +60,7 @@ export function alertes(maintenant = new Date()) {
   const brouillons = S.factures.filter((f) => f.statut === 'brouillon' && !provisoire(f));
   if (brouillons.length) ajouter(48, 'dollar', `${s(brouillons.length, 'facture')} à envoyer`, argentCents(somme(brouillons, (f) => totauxFacture(f).total)), ['p-factures'], undefined, undefined,  brouillons.map((f) => f.cree_le).sort()[0]);
   for (const x of new Map(refusQb().map((y) => [y.facture_id, y])).values()) { const f = S.factures.find((y) => y.id === x.facture_id); if (f) ajouter(64, 'lien', `QuickBooks a refusé : facture n° ${f.numero}`, x.erreur, ['facture', f.id]); }
-  if (S.branchements?.quickbooks?.probleme) ajouter(66, 'lien', 'QuickBooks', S.branchements.quickbooks.message, ['p-automatisations']);
+  if (S.branchements?.quickbooks?.probleme) ajouter(66, 'lien', 'QuickBooks', S.branchements.quickbooks.message, ['p-automatisations', 'comptes']);
   if (S.reglages.avis_lien) for (const c of S.chantiers) if (c.statut === 'termine' && !c.avis_le && c.fin_reelle && ecartJours(c.fin_reelle, auj) <= 21) ajouter(34, 'etoile', `Demandez un avis : ${nomChantier(c)}`, c.client?.nom || '', ['chantier', c.id], undefined, undefined, c.fin_reelle);
   for (const x of a.aFacturer) if (x.c.statut === 'termine') ajouter(68, 'dollar', `${nomChantier(x.c)} : terminé, à facturer`, `${argent(x.montant)} avant taxes`, ['chantier', x.c.id], undefined, undefined,  x.c.fin_reelle);
   return l.sort((x, y) => y.poids - x.poids);
