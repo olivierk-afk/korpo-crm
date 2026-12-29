@@ -9,8 +9,10 @@ const COURRIEL = 'Part par courriel, de votre adresse. Reliez votre courriel plu
 const TEXTO = 'Part par texto. Demande votre ligne d’affaires, branchée plus bas.';
 
 const textos = () => S.reglages.textos || {};
+// Caché tant qu’on ne sait pas si le compte est branché (services.js le montre ou le cache)
+const pasActif = (besoin) => `<p class="aide mal" data-besoin="${besoin}" hidden><b>Pas encore actif : branchez votre ${besoin === 'gmail' ? 'courriel' : 'ligne de texto'}.</b> <button type="button" class="ui-btn ui-btn-outline" data-aller="${besoin}">Brancher</button></p>`;
 function interrupteur(nom, titre, quand, note, actif, plus = '') {
-  return `<div class="ui-card champs"><label class="case"><input type="checkbox" name="${nom}"${actif ? ' checked' : ''}> <b>${titre}</b></label><p class="aide">${quand} ${note}</p>${plus}</div>`;
+  return `<div class="ui-card champs"><label class="case"><input type="checkbox" name="${nom}"${actif ? ' checked' : ''}> <b>${titre}</b></label><p class="aide">${quand} ${note}</p>${pasActif(note === TEXTO ? 'ligne' : 'gmail')}${plus}</div>`;
 }
 const texto = (cle, titre, quand) => interrupteur(cle, titre, quand, TEXTO, textos()[cle],
   `<details><summary>Voir le texte envoyé</summary><textarea name="${cle}_texte" rows="3" maxlength="480" aria-label="Texte : ${titre}">${e(textos()[`${cle}_texte`] || TEXTOS[cle])}</textarea></details>`);
@@ -39,6 +41,10 @@ export function rendre() {
 }
 
 export function demarrer(outils) {
+  zone.addEventListener('click', (ev) => {
+    const o = ev.target.closest('[data-aller]') && zone.querySelector(`[data-option="${ev.target.closest('[data-aller]').dataset.aller}"]`);
+    if (o) { o.open = true; o.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  });
   demarrerServices(outils, zone);
   zone.addEventListener('submit', async (ev) => {
     if (!('auto' in ev.target.dataset)) return;

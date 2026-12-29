@@ -172,7 +172,8 @@ export async function lireServices(zone) {
   try { const r = await appeler({ action: 'branchements' }); if (!r.ok) throw new Error(r.erreur); etat = S.branchements = r; } catch (x) { console.warn(x); if (!etat) { for (const p of zone.querySelectorAll('#branchements > div > .aide, #abonnement-crm .aide')) p.textContent = 'Ces réglages ne peuvent pas être lus en ce moment. Réessayez dans un instant.'; } return; }
   redessiner();
 }
-const redessiner = () => { for (const [id, html] of [['#branchements', contenu], ['#abonnement-crm', () => abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement)]]) { const x = document.querySelector(`${id} > div`); if (x && (!x.contains(document.activeElement) || document.activeElement.matches('summary'))) x.innerHTML = html(); } };
+const marquer = () => document.querySelectorAll('[data-besoin]').forEach((x) => { x.hidden = Boolean(x.dataset.besoin === 'gmail' ? etat.gmail?.actif : etat.textos?.par); });
+const redessiner = () => { marquer(); for (const [id, html] of [['#branchements', contenu], ['#abonnement-crm', () => abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement)]]) { const x = document.querySelector(`${id} > div`); if (x && (!x.contains(document.activeElement) || document.activeElement.matches('summary'))) x.innerHTML = html(); } };
 const partir = (u) => (window.ouvrirPaiement || ((x) => location.assign(x)))(u);
 
 export async function finirMeta(code, jeton) {
