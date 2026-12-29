@@ -41,10 +41,11 @@ function detailsHtml(a) {
     ${a.gerable ? '<p class="aide">Pour voir vos reçus, changer de carte ou annuler, ouvrez la gestion de l’abonnement avec le bouton ci-dessus. Vos données restent à vous.</p>' : ''}`;
 }
 function contenu() {
-  const { stripe, textos, meta, lead, quickbooks, virements, gmail } = etat, prod = avecProduction(), bientot = [];
+  const { stripe, textos, meta, lead, quickbooks, virements, gmail, courriels } = etat, prod = avecProduction(), bientot = [];
   const siOffert = (offert, nom, html) => { if (offert) return html(); bientot.push(nom); return ''; };
   const liste = [
     siOffert(gmail?.offert, 'l’envoi avec votre Gmail', () => gmailHtml(gmail)),
+    courriels && transfertHtml(courriels),
     prod && (demandeDepot() || virements?.offert) && interacHtml(virements),
     prod && siOffert(stripe.offert, 'le paiement des factures par carte', () => option('carte', 'Être payé par carte', 'Un bouton « Payer par carte » apparaît sur vos factures.', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', stripe.etat === 'actif' ? '<p class="aide">L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">Le paiement passe par Stripe, une entreprise spécialisée. L’argent va dans votre propre compte. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`, stripe.etat === 'incomplet')),
     ligneHtml(textos),
@@ -89,6 +90,14 @@ function changerForfait({ rythme, prix, carte, prochaine }) {
       dire(`Votre forfait est maintenant : ${forfaitDe(r.forfait).nom}.`); await lireServices(outils.zone);
     } });
 }
+// ---------- Les courriels des clients, transférés de leur boîte ----------
+const etapes = (nom, l) => `<h4>${nom}</h4><ol class="etapes-simples">${l.map((t) => `<li>${t}</li>`).join('')}</ol>`;
+function transfertHtml(adresse) {
+  return option('transfert', 'Recevoir les courriels de mes clients', 'Même quand ils vous écrivent directement.', '', `<p class="aide">À faire une seule fois, idéalement sur un ordinateur. Le CRM garde seulement les courriels des personnes qui ont une fiche client.</p><label>Votre adresse de transfert<input readonly value="${e(adresse)}" data-transfert></label>
+    ${etapes('Hotmail ou Outlook', ['Ouvrez Outlook sur le web, la roue dentée, « Courrier », puis « Transfert ».', 'Activez le transfert et collez l’adresse ci-dessus.', 'Cochez « Conserver une copie des messages transférés », puis enregistrez.'])}
+    ${etapes('Gmail', ['La roue dentée, « Voir tous les paramètres », puis « Transfert et POP/IMAP ».', '« Ajouter une adresse de transfert » : collez l’adresse ci-dessus.', 'Google envoie un courriel de confirmation : ouvrez-le dans « Courriels » du CRM et suivez-le.', 'Revenez dans Gmail, choisissez « Transférer une copie » et gardez l’original, puis enregistrez.'])}`);
+}
+
 // ---------- Mon Gmail : chacun relie le sien ----------
 function gmailHtml(g) {
   const perdu = g.adresse && !g.actif;

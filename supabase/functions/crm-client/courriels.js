@@ -58,14 +58,20 @@ export async function recevoirReponses(x, d) {
     if (!c || c.actif === false || (await x.db.un('courriels', { compagnie_id: c.id, ref: d.email_id }))) continue;
     if (!(await x.place(`courriels:${c.id}`, 200, 1))) return false;
     const m = await x.deps.lireCourriel(d.email_id), de = expediteur(m.from);
+    // Transféré par la boîte de l'entreprise : notre adresse n'est pas parmi les destinataires écrits
+    const transfere = ![d.to, d.cc].flat().flatMap(adresses).includes(`reponses-${cle}${fin}`);
     if (!de || de.endsWith(fin)) continue;
     const fiches = (await x.db.tous('leads', { compagnie_id: c.id })).filter((y) => String(y.courriel || '').trim().toLowerCase() === de), l = fiches[0];
+    // D'une boîte transférée, on garde seulement les clients : le reste, et nos propres copies, ne concerne pas le CRM
+    if (transfere && !l) continue;
     const objet = x.ligne(m.subject, 200) || '(sans objet)', texte = enTexte(m).slice(0, 8000), qui = l ? l.entreprise || l.contact : de;
     const pieces = (Array.isArray(m.attachments) ? m.attachments : []).slice(0, 20).map((p) => ({ id: String(p.id), nom: x.ligne(p.filename, 120) || 'fichier', taille: Number(p.size) || 0 }));
     await x.db.inserer('courriels', { html: '', pieces, compagnie_id: c.id, lead_id: l?.id || null, sens: 'recu', de, a: `reponses-${cle}${fin}`, objet, texte, cc: adresses([d.cc].flat().join(' ')).join(', ').slice(0, 500), lu: false, archive: false, ref: d.email_id, cree_le: x.le });
-    if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: qui, type: 'courriel', texte: `Réponse reçue${m.authentication?.dmarc === 'pass' ? '' : ' (expéditeur non vérifié)'} : ${objet}\n${texte.slice(0, 600)}` }] }));
+    if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: qui, type: 'courriel', texte: `${transfere ? 'Courriel reçu' : 'Réponse reçue'}${m.authentication?.dmarc === 'pass' ? '' : ' (expéditeur non vérifié)'} : ${objet}\n${texte.slice(0, 600)}` }] }));
     // La première ligne écrite par la personne, pas le message cité en dessous
     if (MOT_STOP.test(texte.split('\n').find((y) => y.trim()) || '')) await cocherStop(x, fiches, qui);
+    // Un courriel transféré est déjà dans leur boîte : seulement l'alerte, sinon la copie tournerait en rond
+    if (transfere) { await x.surTelephones(c, null, `Courriel de ${qui} : ${objet}`, texte.slice(0, 300), '#/courriels'); continue; }
     await x.prevenir(c, null, `Réponse de ${qui} : ${objet}`, `${texte.slice(0, 3000)}${pieces.length ? `\n\nPièces jointes (à ouvrir dans le CRM) : ${pieces.map((p) => p.nom).join(', ')}` : ''}`, '#/courriels', de);
   }
   return true;

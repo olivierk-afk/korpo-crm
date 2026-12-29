@@ -105,11 +105,11 @@ function horaire() {
 function mois() {
   const premier = `${jour.slice(0, 7)}-01`, debut = debutSemaine(premier), auj = ymd(), semaines = Array.from({ length: 6 }, (_, s) => Array.from({ length: 7 }, (_, k) => plusJours(debut, s * 7 + k))).filter((s) => s[0].slice(0, 7) <= jour.slice(0, 7));
   // Une barre par chantier et par semaine, de son premier à son dernier jour
-  const barres = (s) => [...affichees().filter((a) => a.fin >= s[0] && a.debut <= s[6]).flatMap((a) => morceaux(a, s).map((m) => ({ ...m, c: equipeDe(a.equipe_id)?.couleur || '#9c998f', t: titreDe(a) }))), ...s.flatMap((x, k) => rdvLe(x).map((l) => ({ de: k, long: 1, c: '#3b6fd4', t: nomRdv(l) })))].sort((x, y) => x.de - y.de || y.long - x.long);
+  const barres = (s) => [...affichees().filter((a) => a.fin >= s[0] && a.debut <= s[6]).flatMap((a) => joursDe(a).flatMap((j, n, tous) => (s.includes(j) ? [{ de: s.indexOf(j), long: 1, a, c: equipeDe(a.equipe_id)?.couleur || '#9c998f', t: tous.length > 1 ? `${titreDe(a)} · jour ${n + 1} sur ${tous.length}` : titreDe(a) }] : []))), ...s.flatMap((x, k) => rdvLe(x).map((l) => ({ de: k, long: 1, c: '#3b6fd4', t: nomRdv(l), rdv: l.id })))].sort((x, y) => x.de - y.de || String(x.a?.debut || '~').localeCompare(String(y.a?.debut || '~')));
   // Chaque barre prend la première ligne libre de la semaine ; quatre lignes visibles, le reste se compte
   const ranger = (l) => { l.forEach((m, k) => { const pris = new Set(l.slice(0, k).filter((x) => x.de < m.de + m.long && m.de < x.de + x.long).map((x) => x.rang)); m.rang = 0; while (pris.has(m.rang)) m.rang += 1; }); return l; };
   const du = (l, k) => l.filter((m) => k >= m.de && k < m.de + m.long);
-  return `<section class="ui-card mois-grille">${['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'].map((d) => `<b class="mois-nom">${d}</b>`).join('')}${semaines.map((s) => { const l = ranger(barres(s)); return `<div class="mois-sem">${s.map((x, k) => `<button type="button" class="mois-jour${x.slice(0, 7) !== jour.slice(0, 7) ? ' hors' : ''}${x === auj ? ' auj' : ''}" style="grid-column:${k + 1}" data-semaine="${x}" aria-label="${dateLongue(x)}${conge(x) ? `, ${e(conge(x))}` : ''} : ${du(l, k).length} à l’horaire"><b>${midi(x).getDate()}${conge(x) ? `<small class="nom-conge">${e(conge(x))}</small>` : ''}</b>${du(l, k).some((m) => m.rang > 3) ? `<em>+ ${du(l, k).filter((m) => m.rang > 3).length}</em>` : ''}</button>`).join('')}${l.filter((m) => m.rang < 4).map((m) => `<span class="mois-barre" style="grid-row:${m.rang + 2};grid-column:${m.de + 1}/span ${m.long};--c:${e(m.c)}">${e(m.t)}</span>`).join('')}</div>`; }).join('')}</section>`;
+  return `<section class="ui-card mois-grille">${['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'].map((d) => `<b class="mois-nom">${d}</b>`).join('')}${semaines.map((s) => { const l = ranger(barres(s)); return `<div class="mois-sem">${s.map((x, k) => `<button type="button" class="mois-jour${x.slice(0, 7) !== jour.slice(0, 7) ? ' hors' : ''}${x === auj ? ' auj' : ''}" style="grid-column:${k + 1}" data-semaine="${x}" aria-label="${dateLongue(x)}${conge(x) ? `, ${e(conge(x))}` : ''} : ${du(l, k).length} à l’horaire"><b>${midi(x).getDate()}${conge(x) ? `<small class="nom-conge">${e(conge(x))}</small>` : ''}</b>${du(l, k).some((m) => m.rang > 3) ? `<em>+ ${du(l, k).filter((m) => m.rang > 3).length}</em>` : ''}</button>`).join('')}${l.filter((m) => m.rang < 4).map((m) => `<button type="button" class="mois-barre" ${m.a ? `data-mois="${e(m.a.id)}"` : `data-rdv-fiche="${e(m.rdv)}"`} title="${e(m.t)}" style="grid-row:${m.rang + 2};grid-column:${m.de + 1}/span ${m.long};--c:${e(m.c)}">${e(m.t)}</button>`).join('')}</div>`; }).join('')}</section>`;
 }
 function bacAPlanifier() {
   const l = S.chantiers.filter((c) => c.statut === 'a_planifier');
@@ -241,6 +241,9 @@ export function demarrer(fournis) {
     if (d.jour) { jour = d.jour; vue = 'jour'; return dessiner(); }
     if (d.semaine) { jour = d.semaine; vue = 'semaine'; return dessiner(); }
     if (d.pluie) return pluie(d.pluie);
+    // Un projet du mois mène à la fiche du client ; sans fiche, à son résumé
+    if (d.rdvFiche) return estEquipe() ? voirRdv(d.rdvFiche) : outils.aller('tab-pipeline', d.rdvFiche);
+    if (d.mois) { const c = chantierDe(S.affectations.find((a) => a.id === d.mois)?.chantier_id), fiche = !estEquipe() && c?.lead_id && (S.leads || []).find((l) => l.id === c.lead_id); return fiche ? outils.aller('tab-pipeline', fiche.id) : voirAffectation(d.mois); }
     if (d.rdv) return voirRdv(d.rdv);
     if (d.affectation) return voirAffectation(d.affectation);
     if (d.chantier) return planifier(d.chantier);

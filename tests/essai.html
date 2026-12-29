@@ -822,6 +822,25 @@ async function activites() {
   { const x = T.leads.find((y) => y.compagnie_id === 'c1' && !['service', 'perdu'].includes(y.etape) && !T.chantiers.some((c) => c.lead_id === y.id) && !T.soumissions.some((s) => s.lead_id === y.id)); Object.assign(x, { adresse: '', telephone: '', courriel: '', etape: 'nego' }); const n = T.chantiers.length;
     await aller('tableau', 300); await aller('pipeline/' + x.id, 900); const bt = [...$('pipe-page').querySelectorAll('button')].find((b) => /gagné/i.test(b.textContent)); bt?.click(); await attendre(900); for (let k = 0; k < 2 && !/Avant de créer/.test(d.querySelector('dialog[open]')?.textContent || ''); k += 1) { d.querySelector('dialog[open] form')?.requestSubmit(); await attendre(900); }
     verifier(/Avant de créer le chantier/.test(d.body.textContent) && T.chantiers.length === n, 'sans adresse ni coordonnées : demandées avant le chantier', JSON.stringify([Boolean(bt), d.querySelector('dialog[open]')?.textContent.slice(0, 80)])); d.querySelectorAll('dialog[open]').forEach((z) => z.close()); }
+  // Un courriel transféré : gardé seulement s'il vient d'un client, et jamais recopié vers sa boîte
+  { await aller('automatisations/comptes', 900); const champ = $('p-automatisations').querySelector('[data-transfert]'), vers = champ?.value || '', l = T.leads.find((y) => y.compagnie_id === 'c1'); Object.assign(l, { courriel: 'client.direct@exemple.test' });
+    const n = () => (T.courriels || []).filter((x) => x.sens === 'recu').length, avant = n(), partis = () => (etat.courriels || []).length, p = partis();
+    await etat.recevoirCourriel({ vers, pour: 'moi@boite.test', de: 'Inconnu <inconnu@exemple.test>', objet: 'Pub', texte: 'x' }); const apresInconnu = n();
+    await etat.recevoirCourriel({ vers, pour: 'moi@boite.test', de: 'Client <client.direct@exemple.test>', objet: 'Ma toiture', texte: 'Bonjour' }); await attendre(400);
+    const r = (T.courriels || []).at(-1); verifier(vers && apresInconnu === avant && n() === avant + 1 && r.lead_id === l.id && partis() === p, 'courriel transféré : seuls les clients, sans copie renvoyée', JSON.stringify([vers, avant, apresInconnu, n(), p, partis()])); }
+  // Dans la vue Mois, cliquer un projet ouvre la fiche du client, pas la semaine
+  { const l = T.leads.find((y) => y.compagnie_id === 'c1'), ch = T.chantiers.find((c) => c.compagnie_id === 'c1' && c.statut !== 'annule'); ch.lead_id = l.id; const jour = new Date().toISOString().slice(0, 10); T.affectations.push({ id: 'amois', compagnie_id: 'c1', chantier_id: ch.id, equipe_id: null, debut: jour, fin: new Date(Date.now() + 2 * 864e5).toISOString().slice(0, 10), heure_debut: '', heure_fin: '', fin_semaine: true, note: '' });
+    await aller('tableau', 300); await aller('calendrier', 900); [...$('p-calendrier').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Mois')?.click(); await attendre(700); const bt = $('p-calendrier').querySelector('[data-mois=amois]'); bt?.click(); await attendre(900);
+    verifier(bt && /jour 1 sur 3|jour \d sur 3/.test(bt.textContent) && d.location.hash.includes(l.id), 'mois : une case par jour, et le projet ouvre la fiche du client', JSON.stringify([Boolean(bt), d.location.hash])); }
+  // « Voir le document du client » ouvre la page interactive, pas une fenêtre de lien
+  { const f0 = T.factures.find((x) => x.compagnie_id === 'c1'); Object.assign(f0, { statut: 'envoyee' }); (T.suivis ||= []).push({ id: 'svoir', compagnie_id: 'c1', genre: 'facture', cible: f0.id, type: 'envoi', texte: '', par: 'Essai', le: new Date().toISOString() });
+    await aller('tableau', 300); await aller('factures/' + f0.id, 900); let page = ''; const w = d.defaultView, o = w.open; w.open = () => ({ location: { set href(v) { page = v; } }, close() {} });
+    const bt = [...$('p-factures').querySelectorAll('button')].find((b) => /Voir le document du client/.test(b.textContent)); bt?.click(); await attendre(1200); w.open = o;
+    verifier(/client\.html\?apercu#/.test(page) && !d.querySelector('dialog[open]'), 'facture : le document du client s’ouvre directement', JSON.stringify([Boolean(bt), page, $('toast-container')?.textContent])); }
+  // La barre d'avancement suit les tâches cochées
+  { const ch = T.chantiers.filter((c) => c.compagnie_id === 'c1' && c.statut !== 'annule')[2]; Object.assign(ch, { statut: 'en_cours', avancement: 0, taches: ['a', 'b', 'c', 'd'].map((x) => ({ id: 't' + x, texte: 'Tâche ' + x, fait: false })) });
+    await aller('tableau', 300); await aller('chantiers/' + ch.id, 900); $('p-chantiers').querySelector('[data-tache=ta]')?.click(); await attendre(900); const n = () => T.chantiers.find((c) => c.id === ch.id).avancement; const apres = n(); $('p-chantiers').querySelector('[data-tache-retirer=tb]')?.click(); await attendre(900);
+    verifier(apres === 25 && n() === 33 && !$('p-chantiers').querySelector('[data-avancement]'), 'la barre suit les tâches cochées', JSON.stringify([apres, n()])); }
 }
 async function automatisations() {
   partie = 'Automatisations : '; await charger('toiture', '#/automatisations'); await attendre(600);
@@ -855,7 +874,7 @@ async function courriels() {
   // La réponse d'un client arrive à l'adresse du CRM
   await etat.canal({ canal: 'courriel', brut: '{}' }).catch(() => {});
   const cle = 'a'.repeat(24); T.branchements.push({ id: 'b-courriels', compagnie_id: 'c1', genre: 'courriels', cle, actif: true, donnees: {} });
-  const envoyer2 = (plus) => etat.recevoirCourriel({ vers: `reponses-${cle}@depots.exemple.test`, de: `Client <${l.courriel.toUpperCase()}>`, objet: 'Re : votre soumission', texte: 'Bonjour, on peut se parler <b>jeudi</b> ?', ...plus });
+  const envoyer2 = (plus) => etat.recevoirCourriel({ vers: `reponses-${cle}@depots.exemple.test`, pour: `reponses-${cle}@depots.exemple.test`, de: `Client <${l.courriel.toUpperCase()}>`, objet: 'Re : votre soumission', texte: 'Bonjour, on peut se parler <b>jeudi</b> ?', ...plus });
   let r = await envoyer2({ id: 'courriel-abc12345' }); const m = () => T.courriels.filter((x) => x.sens === 'recu');
   verifier(m().length === 1 && m()[0].lead_id === l.id && m()[0].lu === false, 'la réponse est rangée chez le bon client, non lue', [r, T.courriels]);
   await envoyer2({ id: 'courriel-abc12345' }); verifier(m().length === 1, 'le même courriel n’est pas inscrit deux fois');

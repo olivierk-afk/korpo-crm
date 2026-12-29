@@ -7,7 +7,7 @@ import { METIERS, departMetier } from '../../../metiers.js';
 import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement.js';
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
 import { ACTIONS_GMAIL, etatGmail } from './gmail.js';
-import { ACTIONS_COURRIELS } from './courriels.js';
+import { ACTIONS_COURRIELS, adresseReponses } from './courriels.js';
 import { ACTIONS_MESSAGES, recevoirMessages } from './messages.js';
 import { ACTIONS_TELEPHONE, etatTelephone } from './telephone.js';
 import { ACTIONS_VERIFICATION, verifie, plafond } from './verification.js';
@@ -48,6 +48,7 @@ export const ACTIONS = {
       stripe: { offert: Boolean(stripePour(x, c.id)), etat: !g('stripe') ? 'absent' : g('stripe').actif ? 'actif' : 'incomplet' }, textos: etatLigne(x, g('textos')),
       meta: { offert: Boolean(deps.meta), messages: Boolean(deps.config?.meta_messages), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')), gmail: await etatGmail(x, c), telephone: etatTelephone(x),
       abonnement: await etatAbonnement(x, c),
+      courriels: await adresseReponses(x, c),
       verification: { requise: !verifie(x, c), limite: Boolean(x.deps.config?.verification) && plafond(x, c) < 200 }
     });
   },
