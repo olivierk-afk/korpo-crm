@@ -102,13 +102,14 @@ export function baseEssai(genre) {
   };
   const role = () => T.membres.find((m) => m.courriel === courriel)?.role, BUREAU = ['leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'membres', 'suivis', 'quickbooks', 'virements'];
   // Le vendeur : mêmes règles que « crm_ventes_lire » et « crm_ventes_garder » de la base
-  const DU_VENDEUR = ['membres', 'leads', 'soumissions', 'articles', 'suivis', 'equipes', 'employes', 'chantiers', 'affectations'], INTERNE = ['cout', 'heures', 'cout_st', 'majoration', 'qui', 'st_id'];
+  const DU_VENDEUR = ['membres', 'courriels', 'leads', 'soumissions', 'articles', 'suivis', 'equipes', 'employes', 'chantiers', 'affectations'], INTERNE = ['cout', 'heures', 'cout_st', 'majoration', 'qui', 'st_id'];
   const sans = (l, cles) => Object.fromEntries(Object.entries(l).filter(([k]) => !cles.includes(k))), sansCouts = (lignes, src) => (lignes || []).map((l, i) => ({ ...sans(l, [...INTERNE, 'src']), src: `${src}:${i}` }));
   const avecCouts = (lignes) => lignes.map((l) => { const [g, i, k] = String(l.src || '').split(':'), vu = g === 'a' ? T.articles.find((a) => a.id === i) : g === 'm' ? reglages.modeles?.find((m) => m.cle === i)?.lignes[k] : g === 's' ? T.soumissions.find((x) => x.id === i)?.lignes[k] : null; return { ...sans(l, [...INTERNE, 'src']), ...Object.fromEntries(INTERNE.filter((c) => vu?.[c] !== undefined).map((c) => [c, vu[c]])) }; });
   const vueVendeur = (t, x) => (role() !== 'vendeur' ? x : t === 'soumissions' ? { ...x, lignes: sansCouts(x.lignes, `s:${x.id}`) } : t === 'articles' ? { ...sans(x, ['cout', 'heures', 'materiaux']), src: `a:${x.id}` } : x);
   const deVendeur = (t, x) => (role() === 'vendeur' && t === 'soumissions' && x.lignes ? { ...x, lignes: avecCouts(x.lignes) } : x);
   const permis = (t) => { if (role() === 'vendeur' && !DU_VENDEUR.includes(t)) throw refus('42501', 'refusé'); if (['liens', 'essais'].includes(t) || (role() === 'equipe' && BUREAU.includes(t))) throw refus('42501', 'refusé'); };
   const visible = (t, x) => {
+    if (role() === 'vendeur' && t === 'courriels') return Boolean(x.lead_id);
     if (role() !== 'equipe' || !['heures', 'depenses'].includes(t)) return true;
     const m = T.employes.find((y) => y.courriel === courriel);
     return t === 'depenses' ? x.par === courriel : !x.fin || x.employe_id === m?.id || Boolean(m?.chef && T.employes.find((y) => y.id === x.employe_id)?.equipe_id === m.equipe_id);

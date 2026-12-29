@@ -1,6 +1,6 @@
 // Réglages : l’abonnement au CRM, et les options facultatives (Interac, carte, textos, QuickBooks, Facebook, autre outil).
 import { e, dire, essayer, formulaire, confirmer, fenetre, enTete } from './outils.js';
-import { S, garderConsignes, garderReglages, avecProduction, demandeDepot } from './donnees.js';
+import { S, estVendeur, garderConsignes, garderReglages, avecProduction, demandeDepot } from './donnees.js';
 import { dateCourte, ymd } from './calcul.js';
 import { GESTES_QB, blocReglages } from './quickbooks.js';
 import { FORFAITS, forfaitDe, forfaitPour, prixDe } from './forfaits.js';
@@ -51,7 +51,7 @@ function contenu() {
   const courrier = [
     siOffert(gmail?.offert, 'l’envoi avec votre Gmail', () => gmailHtml(gmail?.fournisseur === 'outlook' ? { offert: true, adresse: '', actif: false } : gmail)),
     gmail?.outlook && outlookHtml(gmail),
-    courriels && transfertHtml(courriels),
+    courriels && transfertHtml(courriels, etat.transfert_tout),
   ], argent = [
     prod && (demandeDepot() || virements?.offert) && interacHtml(virements),
     prod && siOffert(stripe.offert, 'le paiement des factures par carte', () => option('carte', 'Être payé par carte', 'Un bouton « Payer par carte » apparaît sur vos factures.', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', stripe.etat === 'actif' ? '<p class="aide">L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">Le paiement passe par Stripe, une entreprise spécialisée. L’argent va dans votre propre compte. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`, stripe.etat === 'incomplet')),
@@ -101,8 +101,8 @@ function changerForfait({ rythme, prix, carte, prochaine }) {
 }
 // ---------- Les courriels des clients, transférés de leur boîte ----------
 const etapes = (nom, l) => `<h4>${nom}</h4><ol class="etapes-simples">${l.map((t) => `<li>${t}</li>`).join('')}</ol>`;
-function transfertHtml(adresse) {
-  return option('transfert', 'Recevoir les courriels de mes clients', 'Même quand ils vous écrivent directement.', '', `<p class="aide">À faire une seule fois, idéalement sur un ordinateur. Le CRM garde seulement les courriels des personnes qui ont une fiche client.</p><label>Votre adresse de transfert<input readonly value="${e(adresse)}" data-transfert></label>
+function transfertHtml(adresse, tout) {
+  return option('transfert', 'Recevoir les courriels de mes clients', 'Même quand ils vous écrivent directement.', '', `<p class="aide">À faire une seule fois, idéalement sur un ordinateur. Le CRM garde les courriels des personnes qui ont une fiche client.</p>${caseTout('transfert', tout)}<label>Votre adresse de transfert<input readonly value="${e(adresse)}" data-transfert></label>
     ${etapes('Hotmail ou Outlook', ['Ouvrez Outlook sur le web, la roue dentée, « Courrier », puis « Transfert ».', 'Activez le transfert et collez l’adresse ci-dessus.', 'Cochez « Conserver une copie des messages transférés », puis enregistrez.'])}
     ${etapes('Gmail', ['La roue dentée, « Voir tous les paramètres », puis « Transfert et POP/IMAP ».', '« Ajouter une adresse de transfert » : collez l’adresse ci-dessus.', 'Google envoie un courriel de confirmation : ouvrez-le dans « Courriels » du CRM et suivez-le.', 'Revenez dans Gmail, choisissez « Transférer une copie » et gardez l’original, puis enregistrez.'])}`);
 }
@@ -209,10 +209,12 @@ export async function finirMeta(code, jeton) {
   formulaire({ titre: 'Quelle page brancher ?', bouton: 'Brancher', champs: [{ type: 'liste', nom: 'page', titre: 'Page Facebook', options: r.pages.map((p) => [p.id, p.nom]) }], envoyer: async (v) => { const x = await appeler({ action: 'meta_page', page: v.page }); if (!x.ok) { dire(x.erreur, 'error'); return false; } dire(`Page « ${x.page} » branchée.`); } });
 }
 // ---------- Outlook et Hotmail : envoyer, et recevoir les courriels des clients ----------
+// Les vendeurs ne voient que leurs clients : la case est pour le bureau
+const caseTout = (voie, coche) => (estVendeur() ? '' : `<label class="case"><input type="checkbox" data-tout="${voie}"${coche ? ' checked' : ''}> Garder aussi les courriels des personnes sans fiche (boîte de l’entreprise, comme info@)</label>`);
 function outlookHtml(g) {
   const mien = g.fournisseur === 'outlook' && g.adresse, actif = mien && g.actif, perdu = mien && !g.actif;
   return option('outlook', 'Mon Outlook ou Hotmail', 'Envoyez de votre adresse et recevez ici les courriels de vos clients.', actif ? e(g.adresse) : perdu ? 'À reconnecter' : '', actif
-    ? `<p class="aide">Vos courriels partent de <b>${e(g.adresse)}</b>. Les nouveaux messages de vos clients apparaissent dans « Courriels » en quelques minutes.</p><div class="kx-pipe-avenir">${b('outlook', 'Changer d’adresse', false, true)}${b('gmail-retirer', 'Déconnecter', false, true)}</div>`
+    ? `<p class="aide">Vos courriels partent de <b>${e(g.adresse)}</b>. Les nouveaux messages apparaissent dans « Courriels » en quelques minutes.</p>${caseTout('outlook', g.tout)}<div class="kx-pipe-avenir">${b('outlook', 'Changer d’adresse', false, true)}${b('gmail-retirer', 'Déconnecter', false, true)}</div>`
     : `<p class="aide">${perdu ? `Microsoft a coupé la connexion avec <b>${e(g.adresse)}</b>. ` : ''}Choisissez votre compte Microsoft, puis acceptez. Le CRM envoie pour vous et lit votre boîte de réception pour garder <b>seulement les courriels de vos clients</b>. Rien n’est modifié dans votre boîte.</p><div class="kx-pipe-avenir">${b('outlook', perdu ? 'Reconnecter' : 'Brancher', true, true)}${perdu ? b('gmail-retirer', 'Ne plus utiliser Outlook', false, true) : ''}</div>`, Boolean(perdu));
 }
 const GESTES = {
@@ -245,6 +247,16 @@ const GESTES = {
 export function demarrerServices(fournis, zone) {
   outils = { ...fournis, zone };
   zone.addEventListener('toggle', (ev) => { const o = ev.target.dataset?.option; if (o) ouvertes[ev.target.open ? 'add' : 'delete'](o); }, true);
+  zone.addEventListener('change', (ev) => {
+    const voie = ev.target.dataset?.tout;
+    if (!voie) return;
+    essayer(async () => {
+      const tout = ev.target.checked, r = await appeler({ action: `${voie}_tout`, tout });
+      if (!r.ok) { ev.target.checked = !tout; return dire(r.erreur, 'error'); }
+      etat = S.branchements = { ...etat, ...(voie === 'outlook' ? { gmail: { ...etat.gmail, tout } } : { transfert_tout: tout }) };
+      dire(tout ? 'Tous les courriels entreront dans le CRM.' : 'Seuls les courriels de vos clients entreront dans le CRM.');
+    });
+  });
   zone.addEventListener('change', (ev) => { const web = ev.target.closest('#formulaire-web'); if (web) { const l = adresseWeb(ev.target.value ? `&source=${ev.target.value}` : ''); web.querySelector('input').value = l; web.querySelector('a').href = l; } });
   zone.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-copier]');

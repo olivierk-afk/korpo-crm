@@ -51,6 +51,7 @@ export const ACTIONS = {
       meta: { offert: Boolean(deps.meta), messages: Boolean(deps.config?.meta_messages), page: g('meta')?.actif ? g('meta').donnees.page : '' }, lead: { existe: Boolean(g('lead')) }, quickbooks: etatQuickBooks(x, g('quickbooks')), virements: etatVirements(x, g('virements')), gmail: await etatGmail(x, c), telephone: etatTelephone(x),
       abonnement: await etatAbonnement(x, c),
       courriels: await adresseReponses(x, c),
+      transfert_tout: (await x.db.un('branchements', { compagnie_id: c.id, genre: 'courriels' }))?.donnees?.tout === true,
       verification: { requise: !verifie(x, c), limite: Boolean(x.deps.config?.verification) && plafond(x, c) < 200 }
     });
   },
@@ -200,6 +201,10 @@ export const ACTIONS = {
       await x.db.maj('inscriptions', i.id, { utilise_le: null });
       throw err;
     }
+    // Le guide de départ, à la création de l'entreprise ; un courriel en panne ne bloque pas l'inscription
+    await x.essayer(() => x.poster({ de: 'Korpo CRM', to: d.courriel, subject: 'Bienvenue : votre guide de départ', html: x.courrielHtml({ nom: 'Korpo CRM', couleur: '#242426', accent: '#ffd65a' },
+      `Bonjour ${d.nom || ''},\n\nVotre compte pour « ${d.entreprise} » est créé. Ce guide vous montre, étape par étape, comment préparer votre entreprise et accueillir votre équipe. Transmettez-le à vos employés.`,
+      'https://crm.korposolutions.com/guide-depart.pdf', 'Ouvrir le guide') }));
     return x.bien({ courriel: d.courriel, existant: compte === 'existe' });
   }
 };

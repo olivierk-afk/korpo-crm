@@ -56,11 +56,11 @@ async function relever(x, b) {
     jusqua = m.receivedDateTime || jusqua;
     const de = String(m.from?.emailAddress?.address || '').trim().toLowerCase(), fiches = de && de !== b.adresse ? leads.filter((y) => String(y.courriel || '').trim().toLowerCase() === de) : [], l = fiches[0];
     const ref = `ol:${m.id}`;
-    if (!l || (await x.db.un('courriels', { compagnie_id: c.id, ref }))) continue;
-    const objet = x.ligne(m.subject, 200) || '(sans objet)', texte = String(m.body?.content || '').replace(/\r/g, '').slice(0, 8000), qui = l.entreprise || l.contact || de;
-    await x.db.inserer('courriels', { html: '', pieces: [], compagnie_id: c.id, lead_id: l.id, sens: 'recu', de, a: b.adresse, cc: (m.ccRecipients || []).map((y) => y.emailAddress?.address).filter(Boolean).join(', ').slice(0, 500), objet, texte: m.hasAttachments ? `${texte}\n\n(Pièce jointe : ouvrez ce courriel dans Outlook.)` : texte, lu: false, archive: false, ref, par: '', cree_le: x.le });
-    await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: qui, type: 'courriel', texte: `Courriel reçu : ${objet}\n${texte.slice(0, 600)}` }] }));
-    if (MOT_STOP.test(texte.split('\n').find((y) => y.trim()) || '')) await cocherStop(x, fiches, qui);
+    if (!de || de === b.adresse || de === x.deps.config?.expediteur || (!l && !b.tout) || (await x.db.un('courriels', { compagnie_id: c.id, ref }))) continue;
+    const objet = x.ligne(m.subject, 200) || '(sans objet)', texte = String(m.body?.content || '').replace(/\r/g, '').slice(0, 8000), qui = l?.entreprise || l?.contact || x.ligne(m.from?.emailAddress?.name, 120) || de;
+    await x.db.inserer('courriels', { html: '', pieces: [], compagnie_id: c.id, lead_id: l?.id || null, sens: 'recu', de, a: b.adresse, cc: (m.ccRecipients || []).map((y) => y.emailAddress?.address).filter(Boolean).join(', ').slice(0, 500), objet, texte: m.hasAttachments ? `${texte}\n\n(Pièce jointe : ouvrez ce courriel dans Outlook.)` : texte, lu: false, archive: false, ref, par: '', cree_le: x.le });
+    if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: qui, type: 'courriel', texte: `Courriel reçu : ${objet}\n${texte.slice(0, 600)}` }] }));
+    if (l && MOT_STOP.test(texte.split('\n').find((y) => y.trim()) || '')) await cocherStop(x, fiches, qui);
     // Il est déjà dans leur boîte : seulement l'alerte
     await x.surTelephones(c, null, `Courriel de ${qui} : ${objet}`, texte.slice(0, 300), '#/courriels');
     n += 1;
@@ -93,6 +93,20 @@ export const ACTIONS_OUTLOOK = {
     // On lit à partir de maintenant : les anciens courriels restent dans Outlook
     await db.maj('boites', b.id, { fournisseur: 'outlook', adresse, actif: true, lu_le: x.le, jeton: await deps.coffre.fermer(r.refresh_token), acces: await deps.coffre.fermer(r.access_token), acces_fin: bientot(r.expires_in) });
     return x.bien({ adresse });
+  },
+  // La boîte de l'entreprise (info@) peut tout faire entrer ; une boîte personnelle, seulement les clients
+  outlook_tout: async (x, corps) => {
+    const { c, m } = await membreDe(x, corps.compagnie, true), b = await boiteDe(x, c.id, x.membre);
+    x.exiger(m.role !== 'vendeur' && b?.fournisseur === 'outlook', 'Ce réglage n’est pas disponible.', 403);
+    await x.db.maj('boites', b.id, { tout: corps.tout === true });
+    return x.bien();
+  },
+  // Le même choix pour les courriels transférés, réglé pour toute l'entreprise
+  transfert_tout: async (x, corps) => {
+    const { c, m } = await membreDe(x, corps.compagnie, true), b = await x.db.un('branchements', { compagnie_id: c.id, genre: 'courriels' });
+    x.exiger(m.role !== 'vendeur' && b, 'Ce réglage n’est pas disponible.', 403);
+    await x.db.maj('branchements', b.id, { donnees: { ...b.donnees, tout: corps.tout === true } });
+    return x.bien();
   },
   // L'horloge du serveur relève toutes les boîtes ; la page Courriels, seulement celle de la personne
   courriels_relever: async (x, corps) => {

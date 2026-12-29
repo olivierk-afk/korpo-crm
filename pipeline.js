@@ -746,8 +746,8 @@ function demanderSuite(id, modifier) {
 }
 
 // La fenêtre : créer un lead, ou corriger ses coordonnées
-function fiche(id, etapeVoulue) {
-  const l = leads.find((x) => String(x.id) === String(id)) || { etape: 'nouveau', source: '', historique: [] };
+function fiche(id, etapeVoulue, depart0) {
+  const l = leads.find((x) => String(x.id) === String(id)) || { etape: 'nouveau', source: '', historique: [], ...depart0 };
   const etape = etapeVoulue || l.etape, membres = S.membres.map((m) => m.nom).filter(Boolean);
   let f = $('pipe-modal');
   if (!f) {
@@ -880,7 +880,7 @@ export function demarrerPipeline(fournis) {
 }
 
 // ---------- Pour les autres pages ----------
-export const nouveauLead = () => fiche();
+export const nouveauLead = (depart) => fiche(null, null, depart);
 export const etapesPipeline = () => ETAPES;
 export const activiteDe = activite;
 export const aFaireLead = aFaire;

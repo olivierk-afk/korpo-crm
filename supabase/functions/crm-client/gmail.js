@@ -81,7 +81,7 @@ export async function envoyerGmail(x, c, par, m) {
 }
 export async function etatGmail(x, c) {
   const g = offert(x, c.id), o = outlookOffert(x), b = g || o ? await boiteDe(x, c.id, x.membre) : null, fournisseur = b?.fournisseur || 'gmail';
-  return { offert: g, outlook: o, fournisseur, adresse: b?.adresse || '', actif: b?.actif === true && (fournisseur === 'outlook' ? o : g) };
+  return { offert: g, outlook: o, fournisseur, tout: b?.tout === true, adresse: b?.adresse || '', actif: b?.actif === true && (fournisseur === 'outlook' ? o : g) };
 }
 
 export const ACTIONS_GMAIL = {

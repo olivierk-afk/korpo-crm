@@ -34,7 +34,10 @@ const moment = (m) => {
 };
 function conversations() {
   const c = new Map();
-  for (const m of [...S.courriels].sort((a, b) => String(a.cree_le).localeCompare(String(b.cree_le)))) {
+  for (let m of [...S.courriels].sort((a, b) => String(a.cree_le).localeCompare(String(b.cree_le)))) {
+    // Un courriel arrivé avant la fiche la rejoint dès qu'elle existe
+    const lie = !m.lead_id && !social(m) && (S.leads || []).find((y) => String(y.courriel || '').trim().toLowerCase() === (m.sens === 'recu' ? m.de : m.a));
+    if (lie) m = { ...m, lead_id: lie.id };
     const cle = m.lead_id || (social(m) ? `${m.canal}:${m.contact}` : m.sens === 'recu' ? m.de : m.a);
     if (!c.has(cle)) c.set(cle, []);
     c.get(cle).push(m);
@@ -129,7 +132,7 @@ function conversation([cle, ms]) {
   const action = (quoi, titre, signe) => `<button type="button" data-ranger="${quoi}" title="${titre}" aria-label="${titre}">${signe}</button>`;
   return `<header class="kx-msg-tete"><button type="button" data-retour aria-label="Retour">‹</button><i>${e(initiales(nom))}</i>
       <div><b>${e(nom)}</b><small>${social(dernier) ? e(dernier.objet) : e(adresse)}${l?.adresse ? ` · ${e(l.adresse)}` : ''}</small></div>
-      ${numero ? `<a href="tel:${e(String(numero).replace(/[^\d+]/g, ''))}" title="Appeler" aria-label="Appeler">${ico('telephone')}</a>` : ''}${l ? `<button type="button" class="texte" data-fiche="${e(l.id)}">Fiche</button>` : social(dernier) && !estVendeur() ? '<button type="button" class="texte" data-client>+ Client</button>' : ''}
+      ${numero ? `<a href="tel:${e(String(numero).replace(/[^\d+]/g, ''))}" title="Appeler" aria-label="Appeler">${ico('telephone')}</a>` : ''}${l ? `<button type="button" class="texte" data-fiche="${e(l.id)}">Fiche</button>` : social(dernier) && !estVendeur() ? '<button type="button" class="texte" data-client>+ Client</button>' : !estVendeur() ? '<button type="button" class="texte" data-nouvelle-fiche>+ Client</button>' : ''}
       ${action(range ? 'sortir' : 'archiver', range ? 'Sortir des archives' : 'Archiver', ico(range ? 'boite' : 'archive'))}${action('non_lu', 'Marquer non lu', '●')}${action('supprimer', 'Supprimer', ico('poubelle'))}</header>
     ${attend(ms) ? '<p class="kx-alerte"><b>Demande une personne.</b> Aucune réponse automatique n’a été envoyée.</p>' : ''}
     ${!l && nouveauClient && social(dernier) ? formClient(ms, nom) : ''}
@@ -238,6 +241,7 @@ async function clic(ev) {
   if ('retour' in d) { ouverte = null; redige = null; return dessiner(); }
   if ('annuler' in d) { redige = null; return dessiner(); }
   if ('client' in d) { nouveauClient = !nouveauClient; return dessiner(); }
+  if ('nouvelleFiche' in d) { const de = dernier.sens === 'recu' ? dernier.de : dernier.a; return outils.nouveauLead({ courriel: de }); }
   if (d.fiche) return outils.ouvrirClient(d.fiche);
   if (d.voisin) { const l = visibles(), c = l[l.findIndex(([k]) => k === ouverte) + Number(d.voisin)]; return c && ouvrir(c[0]); }
   if (d.deplier) { if (!deplies.delete(d.deplier)) deplies.add(d.deplier); return dessiner(); }

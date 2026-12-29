@@ -63,7 +63,7 @@ export async function recevoirReponses(x, d) {
     if (!de || de.endsWith(fin)) continue;
     const fiches = (await x.db.tous('leads', { compagnie_id: c.id })).filter((y) => String(y.courriel || '').trim().toLowerCase() === de), l = fiches[0];
     // D'une boîte transférée, on garde seulement les clients : le reste, et nos propres copies, ne concerne pas le CRM
-    if (transfere && !l) continue;
+    if (transfere && (de === x.deps.config?.expediteur || (!l && !b.donnees?.tout))) continue;
     const objet = x.ligne(m.subject, 200) || '(sans objet)', texte = enTexte(m).slice(0, 8000), qui = l ? l.entreprise || l.contact : de;
     const pieces = (Array.isArray(m.attachments) ? m.attachments : []).slice(0, 20).map((p) => ({ id: String(p.id), nom: x.ligne(p.filename, 120) || 'fichier', taille: Number(p.size) || 0 }));
     await x.db.inserer('courriels', { html: '', pieces, compagnie_id: c.id, lead_id: l?.id || null, sens: 'recu', de, a: `reponses-${cle}${fin}`, objet, texte, cc: adresses([d.cc].flat().join(' ')).join(', ').slice(0, 500), lu: false, archive: false, ref: d.email_id, cree_le: x.le });
