@@ -10,7 +10,7 @@ const montrer = () => {
   zone.querySelectorAll('[data-volet]').forEach((v) => { v.hidden = v.dataset.volet !== onglet; });
   zone.querySelectorAll('[data-onglet]').forEach((b) => b.setAttribute('aria-selected', b.dataset.onglet === onglet));
 };
-export function ouvrir(id) { onglet = id === 'comptes' ? 'comptes' : 'envois'; montrer(); }
+export function ouvrir(id) { onglet = ['comptes', 'formulaire'].includes(id) ? id : 'envois'; montrer(); }
 const COURRIEL = 'Part par courriel, de votre adresse. Reliez votre courriel dans « Mes comptes ».';
 const TEXTO = 'Part par texto. Demande votre ligne d’affaires, branchée dans « Mes comptes ».';
 
@@ -27,7 +27,7 @@ export function rendre() {
   if (zone.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
   const r = S.reglages, prod = avecProduction();
   zone.innerHTML = `<div class="tete"><div><h1>Automatisations</h1><p>Cochez ce que le CRM fait à votre place.</p></div></div>
-    ${onglets([['envois', 'Envois'], ['comptes', 'Mes comptes']], onglet, 'data-onglet')}
+    ${onglets([['envois', 'Envois'], ['comptes', 'Mes comptes'], ['formulaire', 'Formulaire']], onglet, 'data-onglet')}
     <div data-volet="envois"><form data-auto class="champs">
       <h2 class="ui-title">Nouveaux clients</h2>
       ${texto('manque', 'Répondre à un appel manqué', 'Dès qu’un appel est manqué.')}
@@ -43,7 +43,8 @@ export function rendre() {
       <p class="aide">Gardez « ARRET » dans chaque texto : vos clients doivent pouvoir se désabonner. Si un client répond STOP, « ne pas appeler » se coche sur sa fiche et les envois arrêtent.</p>
       <button type="submit" class="ui-btn ui-btn-primary">Enregistrer</button>
     </form></div>
-    <div data-volet="comptes">${servicesHtml()}${formulaireWeb()}</div>`;
+    <div data-volet="comptes">${servicesHtml()}</div>
+    <div data-volet="formulaire">${formulaireWeb()}</div>`;
   montrer();
   lireServices(zone);
 }
