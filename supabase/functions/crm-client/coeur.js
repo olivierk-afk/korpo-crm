@@ -6,11 +6,13 @@ import { echapper as e } from '../../../doc/texte.js';
 import { soumissionHtml, extraHtml, styleDocument, decidee, dateEcrite } from '../../../doc/documents.js';
 import { courrielHtml as gabarit, courrielTexte } from './courriel.js';
 import { courrielPropose } from '../../../doc/messages.js';
+import { enviesAuto } from './automatisations.js';
 import { envoyerGmail } from './gmail.js';
 import { alerterTelephones } from './telephone.js';
 import { ACTIONS, abonne, payer, paiementOffert, recevoir, textoAuto } from './canaux.js';
 import { proposerVisite, rappelsVeille } from './suivi.js';
 import { suivreQuickBooks } from './quickbooks.js';
+import { adresseReponses } from './courriels.js';
 
 const hexa = (b) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
 export const sha256 = async (t) => hexa(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
@@ -117,8 +119,8 @@ export async function traiter(corps, deps) {
 
   // Un courriel au client part de la boîte de l'entreprise, jamais de l'adresse du CRM : sans boîte reliée, rien ne part.
   const parBoite = deps.envoiBoite || envoyerGmail;
-  const auClient = async (c, par, to, subject, message, lien, bouton, fiche = null) => {
-    const html = courrielHtml(c, message, lien, bouton, { fiche, repondre: true }), voie = await essayer(() => parBoite(x, c, par, { de: c.nom, to, subject, html, texte: courrielTexte(message, lien, bouton, fiche) }));
+  const auClient = async (c, par, to, subject, message, lien, bouton, fiche = null, personnel = true, repondreA = '') => {
+    const html = courrielHtml(c, message, lien, bouton, { fiche, repondre: true, personnel }), voie = await essayer(() => parBoite(x, c, par, { de: c.nom, to, subject, html, ...(repondreA ? { repondreA } : {}), texte: courrielTexte(message, lien, bouton, fiche) }));
     return { voie };
   };
 
@@ -154,7 +156,7 @@ export async function traiter(corps, deps) {
       if (!seul && !['gmail', 'crm'].includes(parti?.voie)) {
         if (premier) await db.maj(g.table, d.id, avant);
         if (parti?.voie === 'panne') throw new Refus('Le courriel n’a pas pu partir. Rien n’a été envoyé.', 502);
-        throw new Refus(`${parti?.voie === 'perdu' ? 'Votre Gmail s’est déconnecté. Reconnectez-le' : 'Connectez votre courriel'} dans Réglages, Options, pour envoyer. En attendant, utilisez « Obtenir un lien ». Rien n’a été envoyé.`, 409);
+        throw new Refus(`${parti?.voie === 'perdu' ? 'Votre Gmail s’est déconnecté. Reconnectez-le' : 'Connectez votre courriel'} dans la page Automatisations, pour envoyer. En attendant, utilisez « Obtenir un lien ». Rien n’a été envoyé.`, 409);
       }
       const type = corps.reponse ? 'reponse' : seul ? 'lien' : premier ? 'envoi' : 'relance';
       await suivre(corps.genre, d, type, type === 'reponse' ? message : adresse, moi.nom || membre);
@@ -181,9 +183,10 @@ export async function traiter(corps, deps) {
           const moi = await db.un('membres', { compagnie_id: c.id, courriel: envoi.par });
           const lien = await nouveauLien('soumission', s, envoi.courriel, envoi.par);
           const m = courrielPropose('soumission', 'relance', s, { nom: s.client?.nom, moi: moi?.nom, compagnie: c.nom });
-          if ((await auClient(c, envoi.par, envoi.courriel, m.objet, `${m.message}\n\nPour ne plus recevoir de rappels, répondez simplement STOP.`, lien, DOCS.soumission.bouton, await DOCS.soumission.fiche(s, db, auj)))?.voie === 'gmail') { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
+          if ((await auClient(c, envoi.par, envoi.courriel, m.objet, `${m.message}\n\nPour ne plus recevoir de rappels, répondez simplement STOP.`, lien, DOCS.soumission.bouton, await DOCS.soumission.fiche(s, db, auj), true, await adresseReponses(x, c)))?.voie === 'gmail') { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
         });
       }
+      if (heure >= 9 && heure < 17 && rang > 0 && rang < 6) parties += (await essayer(() => enviesAuto(x, { abonne, verifie, essayer, compterEnvoi, auClient, modifier, nouveauLien, suivre, adresseReponses, ouverts: DOCS.soumission.ouverts, bouton: DOCS.soumission.bouton }))) || 0;
       return bien({ parties, quickbooks: await essayer(() => suivreQuickBooks(x)) });
     }
 

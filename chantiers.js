@@ -482,7 +482,7 @@ export const cocherTache = (id, tache, fait) => essayer(async () => { await modi
 // Le message part du téléphone ou de la messagerie de la personne : rien n'est envoyé par le CRM
 function avis(c) {
   const adresse = S.reglages.avis_lien, numero = tel(c.client?.telephone), courriel = c.client?.courriel;
-  if (!adresse) return dire('Ajoutez d’abord votre lien d’avis Google dans « Réglages ».', 'error');
+  if (!adresse) return dire('Ajoutez d’abord votre lien d’avis Google dans « Automatisations ».', 'error');
   const f = fenetre(`<div class="kx-pipe-fiche">${enTete('Demander un avis')}<label>Message<textarea rows="6" maxlength="900">${e(`Bonjour${c.client?.nom ? ` ${c.client.nom}` : ''}, merci de nous avoir confié vos travaux. Votre avis aide d’autres propriétaires à choisir leur entrepreneur : ${adresse}\n${S.profil.nom}, ${S.compagnie.nom}`)}</textarea></label>
     ${numero ? '<a class="ui-btn ui-btn-primary" data-par="texto">Ouvrir dans mes textos</a>' : ''}${courriel ? `<a class="ui-btn ${numero ? 'ui-btn-outline' : 'ui-btn-primary'}" data-par="courriel">Ouvrir dans mes courriels</a>` : ''}${numero || courriel ? '' : '<p>Ce client n’a ni téléphone ni courriel.</p>'}</div>`);
   f.addEventListener('click', (ev) => {

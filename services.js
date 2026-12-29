@@ -2,7 +2,6 @@
 import { e, dire, essayer, formulaire, confirmer, fenetre, enTete } from './outils.js';
 import { S, garderConsignes, garderReglages, avecProduction, demandeDepot } from './donnees.js';
 import { dateCourte, ymd } from './calcul.js';
-import { TEXTOS } from './doc/messages.js';
 import { GESTES_QB, blocReglages } from './quickbooks.js';
 import { FORFAITS, forfaitDe, forfaitPour, prixDe } from './forfaits.js';
 
@@ -23,7 +22,13 @@ const carteMessages = (cle, titre, meta, b) => {
 const ABONNEMENTS = { offert: 'Inclus', essai: 'Essai gratuit', actif: 'Actif', retard: 'Paiement en retard', fini: 'Terminé' };
 
 const attendre = '<p class="aide">Lecture…</p>';
-export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Options</h2><p class="aide">Rien n’est obligatoire ici : le CRM fonctionne déjà. Touchez une option quand vous en avez besoin.</p><div>${etat ? contenu() : attendre}</div></section>`;
+export const servicesHtml = () => `<section class="ui-card champs" id="branchements"><h2 class="ui-title">Options</h2><p class="aide">Rien n’est obligatoire ici : le CRM fonctionne déjà. Touchez une option quand vous en avez besoin.</p><div>${etat ? contenu() : attendre}</div></section>${formulaireWeb()}`;
+const SOURCES_WEB = [['', 'Site web'], ['meta', 'Publicité Meta'], ['google', 'Publicité Google'], ['reference', 'Référence'], ['porte', 'Porte-à-porte']];
+const adresseWeb = (plus) => `${new URL('demande.html', location.href).href.split(/[?#]/)[0]}?c=${S.compagnie.id}${plus}`;
+const formulaireWeb = () => `<section class="ui-card champs" id="formulaire-web"><h2 class="ui-title">Formulaire de demande</h2><p class="aide">Chaque demande arrive dans la page « Clients », avec une alerte. Utilisez un lien par source : vos statistiques diront ce qui rapporte.</p>
+    <label>D’où vient le client<select>${SOURCES_WEB.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label><label>Lien à partager<input readonly value="${e(adresseWeb(''))}"></label>
+    <div class="kx-pipe-avenir"><button type="button" class="ui-btn ui-btn-primary" data-copier="lien">Copier le lien</button><button type="button" class="ui-btn ui-btn-outline" data-copier="code">Copier le code pour mon site</button><a class="ui-btn ui-btn-ghost" href="${e(adresseWeb(''))}" target="_blank" rel="noopener">Voir le formulaire</a></div></section>`;
+
 export const abonnementCarte = () => `<section class="ui-card champs" id="abonnement-crm"><div>${etat ? abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement) : attendre}</div></section>`;
 // Ce qu'on paie et ce qu'on reçoit : seulement ce qui est vrai pour ce compte
 const INCLUS = [['Clients', 'Vos demandes et vos suivis au même endroit.'], ['Soumissions', 'Le client lit et signe en ligne.'], ['Chantiers', 'Calendrier, carte et heures des équipes.'], ['Argent', 'Factures, paiements reçus et rentabilité.'], ['Le chantier gratuit', 'Accès illimités pour les employés sur le terrain.']];
@@ -36,14 +41,13 @@ function detailsHtml(a) {
     ${a.gerable ? '<p class="aide">Pour voir vos reçus, changer de carte ou annuler, ouvrez la gestion de l’abonnement avec le bouton ci-dessus. Vos données restent à vous.</p>' : ''}`;
 }
 function contenu() {
-  const { stripe, textos, meta, lead, quickbooks, virements, gmail } = etat, t = S.reglages.textos || {}, prod = avecProduction(), bientot = [];
-  const message = (cle, titre) => `<label class="case"><input type="checkbox" name="${cle}"${t[cle] ? ' checked' : ''}> ${titre}</label><label>Texte envoyé<textarea name="${cle}_texte" rows="3" maxlength="480">${e(t[`${cle}_texte`] || TEXTOS[cle])}</textarea></label>`;
+  const { stripe, textos, meta, lead, quickbooks, virements, gmail } = etat, prod = avecProduction(), bientot = [];
   const siOffert = (offert, nom, html) => { if (offert) return html(); bientot.push(nom); return ''; };
   const liste = [
     siOffert(gmail?.offert, 'l’envoi avec votre Gmail', () => gmailHtml(gmail)),
     prod && (demandeDepot() || virements?.offert) && interacHtml(virements),
     prod && siOffert(stripe.offert, 'le paiement des factures par carte', () => option('carte', 'Être payé par carte', 'Un bouton « Payer par carte » apparaît sur vos factures.', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', stripe.etat === 'actif' ? '<p class="aide">L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">Le paiement passe par Stripe, une entreprise spécialisée. L’argent va dans votre propre compte. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`, stripe.etat === 'incomplet')),
-    ligneHtml(textos, message),
+    ligneHtml(textos),
     prod && !quickbooks.offert && '<div class="ui-card champs"><h3>QuickBooks</h3><p class="aide">La connexion n’est pas encore ouverte. En attendant, téléchargez vos factures et vos paiements pour votre comptable.</p></div>',
     prod && quickbooks.offert && (() => option('quickbooks', 'Envoyer mes factures à QuickBooks', 'Pour ne pas les taper deux fois.', quickbooks.probleme ? 'À vérifier' : e(quickbooks.entreprise || ''), blocReglages(b), Boolean(quickbooks.probleme)))(),
     siOffert(meta.offert, 'les demandes de vos publicités Facebook et Instagram', () => option('facebook', 'Recevoir mes clients de Facebook et Instagram', 'Pour ceux qui font de la publicité avec un formulaire.', e(meta.page || ''), meta.page ? `<p class="aide">Chaque formulaire rempli arrive dans vos clients.</p><div class="kx-pipe-avenir">${b('meta', 'Changer de page')}${b('meta-retirer', 'Débrancher')}</div>` : `<p class="aide">Choisissez votre page Facebook : les formulaires remplis arrivent dans vos clients en quelques secondes.</p><div class="kx-pipe-avenir">${b('meta', 'Choisir ma page Facebook', true)}</div>`)),
@@ -123,10 +127,10 @@ function guideVirements(adresse) {
   });
 }
 // ---------- Ma ligne téléphonique : celle que l'entreprise a déjà ----------
-function ligneHtml(t, message) {
-  const branchee = Boolean(t.par), envois = `<form data-textos class="champs">${message('manque', 'Texto automatique après un appel manqué')}${message('demande', 'Texto de confirmation après une demande web')}${message('creneaux', 'Proposer deux heures de visite à un nouveau client')}${message('rappel', 'Rappeler la visite la veille (le client répond C)')}<p class="aide">{compagnie}, {prenom}, {choix1}, {choix2} et {heure} se remplissent tout seuls. Gardez « ARRET » dans chaque texte : vos clients doivent pouvoir se désabonner.</p><button type="submit" class="ui-btn ui-btn-primary">Enregistrer</button></form>`;
+function ligneHtml(t) {
+  const branchee = Boolean(t.par);
   if (!branchee) return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Pour ceux qui ont une ligne d’affaires.', '', `<p class="aide">Vous n’avez rien à brancher pour écrire à un client : le CRM ouvre le texto déjà rédigé sur votre téléphone, avec votre numéro.</p>${t.offert ? `<p class="aide">Vous avez une ligne d’affaires (JustCall, Twilio, On/Off ou autre) ? Branchez-la : les textos reçus et les appels manqués arriveront tout seuls dans la fiche du client.</p><div class="kx-pipe-avenir">${b('ligne', 'Brancher ma ligne')}</div>` : ''}`);
-  return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Votre ligne d’affaires est reliée.', `${e(t.chez)}${t.numero ? ` · ${e(t.numero)}` : ''}`, `<p class="aide">Les textos reçus${t.appels ? ' et les appels manqués' : ''} arrivent dans la fiche du client.${t.vers ? ` Les appels sonnent au ${e(t.vers)}.` : ''}${t.appels ? '' : ' Vos appels fonctionnent comme avant : le CRM ne voit pas ceux que vous manquez.'}${t.envoie ? '' : ' Pour écrire, le CRM ouvre le texto sur votre téléphone.'}</p>${t.envoie ? envois : ''}<div class="kx-pipe-avenir">${b('ligne', 'Changer de ligne')}${b('ligne-retirer', 'Débrancher')}</div>`);
+  return option('ligne', 'Écrire et recevoir mes textos dans le CRM', 'Votre ligne d’affaires est reliée.', `${e(t.chez)}${t.numero ? ` · ${e(t.numero)}` : ''}`, `<p class="aide">Les textos reçus${t.appels ? ' et les appels manqués' : ''} arrivent dans la fiche du client.${t.vers ? ` Les appels sonnent au ${e(t.vers)}.` : ''}${t.appels ? '' : ' Vos appels fonctionnent comme avant : le CRM ne voit pas ceux que vous manquez.'}${t.envoie ? '' : ' Pour écrire, le CRM ouvre le texto sur votre téléphone.'}</p>${t.envoie ? '<p class="aide">Les textos automatiques se cochent en haut de la page.</p>' : ''}<div class="kx-pipe-avenir">${b('ligne', 'Changer de ligne')}${b('ligne-retirer', 'Débrancher')}</div>`);
 }
 const GUIDES = {
   twilio: ['Twilio', 'Ouvrez console.twilio.com. Vos deux clés sont sur la première page, sous « Account Info ».', [{ nom: 'sid', titre: 'Account SID', requis: true, exemple: 'AC…' }, { nom: 'jeton', titre: 'Auth Token', type: 'password', requis: true }]],
@@ -166,9 +170,9 @@ function montrerAdresse(par, url) {
 }
 export async function lireServices(zone) {
   try { const r = await appeler({ action: 'branchements' }); if (!r.ok) throw new Error(r.erreur); etat = S.branchements = r; } catch (x) { console.warn(x); if (!etat) { for (const p of zone.querySelectorAll('#branchements > div > .aide, #abonnement-crm .aide')) p.textContent = 'Ces réglages ne peuvent pas être lus en ce moment. Réessayez dans un instant.'; } return; }
-  redessiner(zone);
+  redessiner();
 }
-const redessiner = (zone) => { for (const [id, html] of [['#branchements', contenu], ['#abonnement-crm', () => abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement)]]) { const x = zone.querySelector(`${id} > div`); if (x && (!x.contains(document.activeElement) || document.activeElement.matches('summary'))) x.innerHTML = html(); } };
+const redessiner = () => { for (const [id, html] of [['#branchements', contenu], ['#abonnement-crm', () => abonnementHtml(etat.abonnement) + detailsHtml(etat.abonnement)]]) { const x = document.querySelector(`${id} > div`); if (x && (!x.contains(document.activeElement) || document.activeElement.matches('summary'))) x.innerHTML = html(); } };
 const partir = (u) => (window.ouvrirPaiement || ((x) => location.assign(x)))(u);
 
 export async function finirMeta(code, jeton) {
@@ -206,6 +210,13 @@ const GESTES = {
 export function demarrerServices(fournis, zone) {
   outils = { ...fournis, zone };
   zone.addEventListener('toggle', (ev) => { const o = ev.target.dataset?.option; if (o) ouvertes[ev.target.open ? 'add' : 'delete'](o); }, true);
+  zone.addEventListener('change', (ev) => { const web = ev.target.closest('#formulaire-web'); if (web) { const l = adresseWeb(ev.target.value ? `&source=${ev.target.value}` : ''); web.querySelector('input').value = l; web.querySelector('a').href = l; } });
+  zone.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-copier]');
+    if (!b) return;
+    const lien = b.closest('#formulaire-web').querySelector('input').value, texte = b.dataset.copier === 'lien' ? lien : `<iframe src="${lien}&integre" title="Demande de soumission" style="width:100%;height:820px;border:0"></iframe>`;
+    navigator.clipboard.writeText(texte).then(() => dire(b.dataset.copier === 'lien' ? 'Lien copié.' : 'Code copié : collez-le dans une page de votre site.'), () => dire('La copie est bloquée. Sélectionnez le lien et copiez-le.', 'error'));
+  });
   zone.addEventListener('click', async (ev) => {
     const g = ev.target.closest('[data-geste]'), refus = ev.target.closest('[data-facture-refus]');
     if (refus) return outils.ouvrir('facture', refus.dataset.factureRefus);
@@ -217,12 +228,8 @@ export function demarrerServices(fournis, zone) {
   });
   // En phase de capture : ce formulaire n'est pas un de ceux de la page
   zone.addEventListener('submit', async (ev) => {
-    if (!('textos' in ev.target.dataset) && !('interac' in ev.target.dataset)) return;
+    if (!('interac' in ev.target.dataset)) return;
     ev.preventDefault(); ev.stopImmediatePropagation();
-    if ('interac' in ev.target.dataset) { const adresse = ev.target.elements.interac_courriel.value.trim(); if (await essayer(() => garderConsignes({ courriel: adresse }))) dire('Courriel enregistré.'); return; }
-    const d = new FormData(ev.target), t = {};
-    for (const k of ['manque', 'demande', 'creneaux', 'rappel']) { t[k] = d.has(k); t[`${k}_texte`] = d.get(`${k}_texte`).trim(); }
-    if (['manque', 'demande', 'creneaux', 'rappel'].some((k) => t[k] && !/ARR[EÊ]T/i.test(t[`${k}_texte`]))) return dire('Gardez « ARRET » dans chaque texte envoyé.', 'error');
-    if (await essayer(() => garderReglages({ textos: t }))) dire('Réglages enregistrés.');
+    const adresse = ev.target.elements.interac_courriel.value.trim(); if (await essayer(() => garderConsignes({ courriel: adresse }))) dire('Courriel enregistré.');
   }, true);
 }

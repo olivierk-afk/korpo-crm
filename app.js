@@ -18,6 +18,7 @@ import * as factures from './factures.js';
 import * as courriels from './courriels.js';
 import * as depot from './depot.js';
 import * as equipe from './equipe.js';
+import * as automatisations from './automatisations.js';
 import * as reglages from './reglages.js';
 import { alertes } from './alertes.js';
 import * as telephone from './telephone.js';
@@ -51,6 +52,7 @@ const PAGES = {
   'p-courriels': { nom: 'Courriel', icone: 'courriel', module: courriels },
   'p-factures': { nom: 'Factures', icone: 'dollar', module: factures, production: true },
   'p-equipe': { nom: 'Équipe', icone: 'personnes', module: equipe, production: true },
+  'p-automatisations': { nom: 'Automatisations', court: 'Auto', icone: 'eclair', module: automatisations },
   'p-reglages': { nom: 'Réglages', icone: 'reglages', module: reglages }
 };
 const SANS_RESEAU = ['p-journee', 'p-heures', 'p-calendrier'];
@@ -116,7 +118,7 @@ function lireAdresse() {
 brancherNavigation(aller);
 
 // ---------- Menus ----------
-const GROUPES = [['', ['p-tableau', 'p-journee']], ['Ventes', ['tab-pipeline', 'p-soumissions', 'p-courriels']], ['Chantiers', ['p-chantiers', 'p-calendrier', 'p-carte', 'p-heures', 'p-equipe']], ['Argent', ['p-factures', 'p-rentabilite']], [' ', ['p-reglages']]];
+const GROUPES = [['', ['p-tableau', 'p-journee']], ['Ventes', ['tab-pipeline', 'p-soumissions', 'p-courriels', 'p-automatisations']], ['Chantiers', ['p-chantiers', 'p-calendrier', 'p-carte', 'p-heures', 'p-equipe']], ['Argent', ['p-factures', 'p-rentabilite']], [' ', ['p-reglages']]];
 const listePages = () => GROUPES.map(([nom, l]) => [nom, l.filter(permise)]).filter(([, l]) => l.length).map(([nom, l]) => `${nom && !estEquipe() ? `<h2 class="kx-groupe"><span>${nom}</span></h2>` : ''}${l.map((p) => `<button type="button" class="kx-rb" data-page="${p}" aria-label="${PAGES[p].nom}">${ico(PAGES[p].icone, 'kx-rail-ico')}<span>${PAGES[p].nom}</span></button>`).join('')}`).join('');
 function dessinerMenus() {
   $('desktop-sidebar-nav').innerHTML = `<div class="kx-liste"><b class="kx-glisse" hidden></b>${listePages()}</div>`;
@@ -316,7 +318,7 @@ async function ouvrirApplication(compagnie, profil, charger) {
   document.body.classList.toggle('vendeur', estVendeur());
   habiller(); dessinerMenus(); dessinerCompte();
   courriels.demarrer(outils); telephone.demarrer(outils); demarrerEnvois(outils); demarrerQb(outils); demarrerPipeline(outils); depot.demarrer(outils); importer.demarrer({ ...outils, voirClients: (anciens) => { voirClients(anciens); return aller('tab-pipeline'); } });
-  for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages]) m.demarrer(outils);
+  for (const m of [tableau, soumissions, chantiers, calendrier, carte, heures, rentabilite, factures, equipe, reglages, automatisations]) m.demarrer(outils);
   await charger();
   $('app').hidden = false;
   ici = lireAdresse();
@@ -331,6 +333,7 @@ async function apresOuverture() {
   try { const r = await appeler({ action: 'branchements' }); if (r.ok) S.branchements = r; } catch (x) { console.warn(x); }
   telephone.rappeler();
   if (q.get('state')?.startsWith('qb-')) await reglages.finirQb(q.get('code'), q.get('state'), q.get('realmId')); else if (q.get('state')?.startsWith('gm-')) await reglages.finirGmail(q.get('code'), q.get('state')); else if (q.has('code') && q.has('state')) await reglages.finirMeta(q.get('code'), q.get('state'));
+  if (q.has('state')) aller('automatisations');
   if (estVendeur()) { dessinerCompte(); if (!enSaisie()) rafraichir(); return; }
   if (qbBranche() && !enSaisie()) rafraichir();
   const a = S.compagnie.abonnement, reste = S.compagnie.essai_fin ? Math.round((new Date(`${S.compagnie.essai_fin}T12:00:00`) - new Date().setHours(12, 0, 0, 0)) / 864e5) : 0, bouton = '<button type="button" data-page="p-reglages" data-id="abonnement">Voir l’abonnement</button>';

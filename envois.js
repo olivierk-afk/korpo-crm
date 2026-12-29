@@ -57,7 +57,7 @@ export function envoyer(genre, id, type = 'envoi') {
       if (neuf && v.courriel !== client.courriel) await g.garderClient(d, { ...client, courriel: v.courriel });
       const r = await outils.base.appelClient({ action: 'envoyer', genre, id, ...v, reponse: type === 'reponse' });
       if (!r.ok) { dire(r.erreur, 'error'); return false; }
-      if (r.perdu) { S.branchements.gmail.actif = false; dire('Reconnectez votre Gmail dans Réglages, Options.', 'error'); } else dire(`Courriel envoyé à ${v.courriel}.`);
+      if (r.perdu) { S.branchements.gmail.actif = false; dire('Reconnectez votre Gmail dans la page Automatisations.', 'error'); } else dire(`Courriel envoyé à ${v.courriel}.`);
       await apres(genre, id);
     },
     autre: question ? ['J’ai déjà répondu autrement', async () => { await garder('suivis', { genre, cible: id, type: 'repondu', texte: '', par: S.profil.nom, le: new Date().toISOString() }); outils.rafraichir(); }]

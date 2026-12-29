@@ -258,7 +258,7 @@ export function ecrire(l, genre) {
     </div>
     <footer>${direct ? `<button type="submit" class="envoyer">${ico('envoi')} ${sms ? 'Envoyer le texto' : 'Envoyer le courriel'}</button>`
     : `<a class="envoyer" data-ouvrir>${sms ? 'Ouvrir dans mes textos' : 'Ouvrir dans ma messagerie'}</a><button type="submit" class="fait">C’est envoyé, l’inscrire au dossier</button>`}
-      ${!direct && !sms && gmail?.offert ? '<p>Pour envoyer d’ici sans changer d’application, connectez votre Gmail dans ' + (estVendeur() ? 'votre compte, en haut à droite' : 'Réglages, Options') + '.</p>' : ''}</footer>
+      ${!direct && !sms && gmail?.offert ? '<p>Pour envoyer d’ici sans changer d’application, connectez votre Gmail dans ' + (estVendeur() ? 'votre compte, en haut à droite' : 'la page Automatisations') + '.</p>' : ''}</footer>
   </form>`, 'message');
   const form = f.querySelector('form'), x = form.elements, bouton = form.querySelector('.envoyer');
   // Le clavier du téléphone ne doit pas cacher le bouton d'envoi

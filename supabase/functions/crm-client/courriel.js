@@ -9,7 +9,7 @@ const paragraphes = (t) => e(t).split(/\n{2,}/).map((p) => `<p style="margin:0 0
 const table = (style, contenu, plus = '') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="${style}"${plus}>${contenu}</table>`;
 
 // fiche : { titre, etiquette, montant, sous, lignes: [[nom, valeur]] } ; repondre : les réponses arrivent à une personne
-export function courrielHtml(v, message, lien, bouton, { fiche = null, repondre = false } = {}) {
+export function courrielHtml(v, message, lien, bouton, { fiche = null, repondre = false, personnel = true } = {}) {
   const sur = encre(v.couleur), nom = `font-size:20px;line-height:26px;font-weight:700;color:${sur}`, numero = String(v.telephone || '').replace(/[^\d+]/g, '');
   const site = /^https?:\/\/[^\s"<>]+$/i.test(v.site) ? v.site : /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(v.site) ? `https://${v.site}` : '';
   const discret = 'color:#5f5c55;text-decoration:underline';
@@ -28,7 +28,7 @@ export function courrielHtml(v, message, lien, bouton, { fiche = null, repondre 
     <tr><td style="padding:26px 28px 8px;font-size:16px;line-height:25px;color:#242426;${POLICE}">${paragraphes(message)}</td></tr>
     ${carte || ''}
     ${lien ? `<tr><td style="padding:20px 28px 0">${table('', `<tr><td align="center" bgcolor="${v.accent}" style="background:${v.accent};border-radius:14px"><a href="${e(lien)}" style="display:block;padding:16px 20px;font-size:17px;line-height:22px;font-weight:700;color:${encre(v.accent)};text-decoration:none;${POLICE}">${e(bouton)}</a></td></tr>`)}</td></tr>
-    <tr><td style="padding:12px 28px 0;font-size:13px;line-height:19px;color:#5f5c55;${POLICE}">Ce lien vous est personnel : ne le transférez qu’à une personne autorisée à décider avec vous.</td></tr>` : ''}
+${personnel ? `    <tr><td style="padding:12px 28px 0;font-size:13px;line-height:19px;color:#5f5c55;${POLICE}">Ce lien vous est personnel : ne le transférez qu’à une personne autorisée à décider avec vous.</td></tr>` : ''}` : ''}
     <tr><td height="26" style="height:26px;line-height:26px;font-size:0">&nbsp;</td></tr>
     <tr><td style="background:#faf9f5;border-top:1px solid #eceae2;padding:18px 28px;font-size:13px;line-height:20px;color:#5f5c55;${POLICE}">${repondre ? `<div style="padding-bottom:6px;color:#242426"><b>Une question ?</b> Répondez simplement à ce courriel${numero.length >= 10 ? ' ou appelez-nous' : ''}.</div>` : ''}<b>${e(v.nom)}</b>${pied ? `<br>${pied}` : ''}</td></tr>`)}</td></tr>`)}
 </body></html>`;

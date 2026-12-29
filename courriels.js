@@ -163,7 +163,7 @@ function composeur() {
     
 
     <datalist id="kx-clients">${S.leads.filter((l) => l.courriel && !l.ne_pas_appeler).map((l) => `<option value="${e(l.courriel)}">${e(nomDe(l))}</option>`).join('')}</datalist>
-    <footer>${p.direct ? `<button type="submit" class="ui-btn ui-btn-primary">${ico('envoi')} Envoyer</button>` : '<p class="aide">Pour envoyer d’ici, connectez votre Gmail dans Réglages, Options.</p>'}</footer></form>`;
+    <footer>${p.direct ? `<button type="submit" class="ui-btn ui-btn-primary">${ico('envoi')} Envoyer</button>` : '<p class="aide">Pour envoyer d’ici, connectez votre Gmail dans la page Automatisations.</p>'}</footer></form>`;
 }
 
 // Le modèle choisi remplit l'objet et le message ; choisi avant le client, il se remplit de nouveau avec sa fiche

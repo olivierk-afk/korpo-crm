@@ -132,7 +132,7 @@ export const ACTIONS_GMAIL = {
     // La réponse du client revient dans le CRM quand la réception est offerte
     const retour = await adresseReponses(x, c);
     const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to: a.join(', '), ...(cc.length ? { cc: cc.join(', ') } : {}), subject: objet, texte: message, ...(html ? { html: `<div style="font-family:Arial,sans-serif;font-size:14px">${html}</div>` } : {}), pieces, ...(retour ? { repondreA: retour } : {}) });
-    x.exiger(r === 'gmail', r === 'panne' ? 'Gmail n’a pas confirmé l’envoi. Regardez vos messages envoyés avant de réessayer.' : 'Votre Gmail n’est plus connecté. Reconnectez-le dans Réglages, Options.', 502);
+    x.exiger(r === 'gmail', r === 'panne' ? 'Gmail n’a pas confirmé l’envoi. Regardez vos messages envoyés avant de réessayer.' : 'Votre Gmail n’est plus connecté. Reconnectez-le dans la page Automatisations.', 502);
     const modele = x.ligne(corps.modele, 40);
     await inscrireCourriel(x, { compagnie_id: c.id, lead_id: l?.id || null, sens: 'envoye', de: m.courriel, a: a.join(', '), cc: cc.join(', '), objet, texte: message, html, pieces: pieces.map((p) => ({ nom: p.nom, taille: Math.floor((p.base64.length * 3) / 4) })), par: m.nom || m.courriel, lu: true });
     if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: m.nom || m.courriel, type: 'courriel', texte: `${objet}\n${message}`, ...(modele ? { modele } : {}) }] }));

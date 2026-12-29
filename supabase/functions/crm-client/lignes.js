@@ -11,6 +11,7 @@ import { echapper as e } from '../../../doc/texte.js';
 import { TEXTOS } from '../../../doc/messages.js';
 import { abonne, garderBranchement, pareil, patron, signer } from './commun.js';
 import { inscrireTexto, rattacherTextos, proposerVisite, reponseVisite, URGENT } from './suivi.js';
+import { cocherStop } from './courriels.js';
 
 const garnir = (t, c, nom, plus = {}) => Object.entries(plus).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), String(t)).replaceAll('{compagnie}', c.nom).replaceAll('{prenom}', String(nom || '').split(' ')[0]).replace(/ +([,.])/g, '$1');
 const FOURNISSEURS = { twilio: 'Twilio', justcall: 'JustCall', onoff: 'On/Off Business', autre: 'Autre application' };
@@ -144,6 +145,7 @@ async function texteRecu(x, c, { de, texte, images, nom }) {
   const refus = await db.un('textos_refus', { compagnie_id: c.id, telephone: tel });
   if (ARRET.test(mots)) {
     if (!refus) await db.inserer('textos_refus', { compagnie_id: c.id, telephone: tel });
+    await x.essayer(async () => cocherStop(x, (await db.tous('leads', { compagnie_id: c.id })).filter((y) => String(y.telephone || '').replace(/\D/g, '').slice(-10) === tel.replace(/\D/g, '').slice(-10)), nom || tel));
     // « STOP » reçoit déjà la réponse du fournisseur ; « ARRET », la nôtre
     return /^\s*(arr|d)/i.test(mots) ? `${c.nom} : vous ne recevrez plus de textos. Répondez REPRENDRE pour changer d’avis.` : '';
   }

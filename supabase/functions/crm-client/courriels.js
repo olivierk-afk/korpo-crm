@@ -38,6 +38,12 @@ export const inscrireCourriel = (x, champs) => x.essayer(() => x.db.inserer('cou
 
 const enTexte = (m) => String(String(m.text || '').slice(0, 100000) || String(m.html || '').slice(0, 100000).replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')).replace(/\r/g, '').trim();
 
+// « STOP » coche « ne pas appeler » sur la fiche : plus de relance, de reprise ni de demande d'avis. Seule une personne la décoche
+export const MOT_STOP = /^\s*(stop|arr[eêÊ]t(er)?|unsubscribe|d[eé]sabonner|d[eé]sabonnement)[\s.!,]*$/i;
+export async function cocherStop(x, fiches, par) {
+  for (const l of fiches.filter((y) => !y.ne_pas_appeler)) await x.modifier('leads', l.id, (y) => ({ ne_pas_appeler: true, historique: [...(y.historique || []), { le: x.le, par, type: 'note', texte: 'A répondu STOP : « ne pas appeler » coché automatiquement.' }] }));
+}
+
 // Appelée après la vérification de la signature de Resend
 // La vraie adresse de l'expéditeur : celle entre les derniers crochets, jamais celle glissée dans le nom affiché
 export const expediteur = (f) => {
@@ -53,11 +59,13 @@ export async function recevoirReponses(x, d) {
     if (!(await x.place(`courriels:${c.id}`, 200, 1))) return false;
     const m = await x.deps.lireCourriel(d.email_id), de = expediteur(m.from);
     if (!de || de.endsWith(fin)) continue;
-    const l = (await x.db.tous('leads', { compagnie_id: c.id })).find((y) => String(y.courriel || '').trim().toLowerCase() === de);
+    const fiches = (await x.db.tous('leads', { compagnie_id: c.id })).filter((y) => String(y.courriel || '').trim().toLowerCase() === de), l = fiches[0];
     const objet = x.ligne(m.subject, 200) || '(sans objet)', texte = enTexte(m).slice(0, 8000), qui = l ? l.entreprise || l.contact : de;
     const pieces = (Array.isArray(m.attachments) ? m.attachments : []).slice(0, 20).map((p) => ({ id: String(p.id), nom: x.ligne(p.filename, 120) || 'fichier', taille: Number(p.size) || 0 }));
     await x.db.inserer('courriels', { html: '', pieces, compagnie_id: c.id, lead_id: l?.id || null, sens: 'recu', de, a: `reponses-${cle}${fin}`, objet, texte, cc: adresses([d.cc].flat().join(' ')).join(', ').slice(0, 500), lu: false, archive: false, ref: d.email_id, cree_le: x.le });
     if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: qui, type: 'courriel', texte: `Réponse reçue${m.authentication?.dmarc === 'pass' ? '' : ' (expéditeur non vérifié)'} : ${objet}\n${texte.slice(0, 600)}` }] }));
+    // La première ligne écrite par la personne, pas le message cité en dessous
+    if (MOT_STOP.test(texte.split('\n').find((y) => y.trim()) || '')) await cocherStop(x, fiches, qui);
     await x.prevenir(c, null, `Réponse de ${qui} : ${objet}`, `${texte.slice(0, 3000)}${pieces.length ? `\n\nPièces jointes (à ouvrir dans le CRM) : ${pieces.map((p) => p.nom).join(', ')}` : ''}`, '#/courriels', de);
   }
   return true;
