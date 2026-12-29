@@ -40,9 +40,30 @@ export async function completer(chantier) {
   }
 }
 
+// Un courriel ou un cellulaire ajouté sur une soumission, un chantier ou une facture remplit aussi la fiche du client.
+// La fiche garde le sien, sauf s'il manque ou si on vient de le corriger sur le document.
+async function completerFiche(table, doc, avant) {
+  if (!['soumissions', 'chantiers', 'factures'].includes(table) || !doc?.client || estEquipe()) return;
+  const c = doc.client, numero = (v) => String(v || '').replace(/\D/g, '').slice(-10), mail = (v) => String(v || '').trim().toLowerCase();
+  if (!c.courriel && !c.telephone) return;
+  try {
+    if (!S.leads?.length) await relire('leads');
+    const lie = doc.lead_id || chantierDe(doc.chantier_id)?.lead_id;
+    const fiche = lie ? S.leads.find((l) => l.id === lie) : S.leads.find((l) => (mail(c.courriel) && mail(l.courriel) === mail(c.courriel)) || (numero(c.telephone).length === 10 && numero(l.telephone) === numero(c.telephone)));
+    if (!fiche) return;
+    const champs = {};
+    for (const k of ['courriel', 'telephone']) {
+      const neuf = String(c[k] || '').trim(), ancien = String(avant?.client?.[k] || '').trim();
+      if (neuf && neuf !== (fiche[k] || '') && (!fiche[k] || (avant && neuf !== ancien))) champs[k] = neuf;
+    }
+    if (Object.keys(champs).length) await garder('leads', { id: fiche.id, ...champs });
+  } catch (x) { console.warn(x); } // le document, lui, est enregistré
+}
 export async function garder(table, ligne) {
+  const avant = ligne.id ? S[table].find((x) => x.id === ligne.id) : null;
   const recu = await base.garder(table, ligne.id ? ligne : { ...ligne, compagnie_id: S.compagnie.id });
   S[table] = S[table].some((x) => x.id === recu.id) ? S[table].map((x) => (x.id === recu.id ? recu : x)) : [...S[table], recu];
+  await completerFiche(table, recu, avant);
   return recu;
 }
 // ---------- Pointage sans réseau ----------
@@ -113,11 +134,13 @@ export function ouvrirInstantane(x) { S.horsLigne = true; S.reglages = x.reglage
 
 // Écrit seulement si personne n'a changé la ligne depuis sa lecture. Sinon : null, et la version à jour est relue.
 export async function garderSi(table, id, champs, lu) {
+  const avant = S[table].find((x) => x.id === id);
   const plus = { ...champs, maj_le: new Date().toISOString() };
   const fait = await base.modifierSi(table, id, plus, lu);
   if (!fait) { await relire(table); return null; }
   if (fait !== true) Object.assign(plus, fait);
   S[table] = S[table].map((x) => (x.id === id ? { ...x, ...plus } : x));
+  await completerFiche(table, S[table].find((x) => x.id === id), avant);
   return S[table].find((x) => x.id === id);
 }
 export async function garderTous(table, ids, champs) {
@@ -141,7 +164,7 @@ export async function modifierChantier(id, changer) {
   if (estEquipe() && !aMonEquipe(id)) { throw new Error('Ce chantier n’est pas à votre équipe'); }
   for (let essai = 0; essai < 4; essai += 1) {
     const actuel = chantierDe(id), champs = { ...changer(actuel), maj_le: new Date().toISOString() };
-    if (await base.modifierSi('chantiers', id, champs, actuel.maj_le)) { S.chantiers = S.chantiers.map((x) => (x.id === id ? { ...x, ...champs } : x)); return chantierDe(id); }
+    if (await base.modifierSi('chantiers', id, champs, actuel.maj_le)) { S.chantiers = S.chantiers.map((x) => (x.id === id ? { ...x, ...champs } : x)); if (champs.client) await completerFiche('chantiers', chantierDe(id), actuel); return chantierDe(id); }
     await relire('chantiers');
     if (!chantierDe(id)) break;
   }

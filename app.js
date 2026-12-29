@@ -3,7 +3,7 @@ import { baseSupabase } from './base.js';
 import { encre, contraste, argent, totauxSoumission, STATUTS, ymd, dateCourte } from './calcul.js';
 import { $, e, ico, image, initiales, dire, essayer, formulaire, fenetre, enTete, brancherNavigation, brancherAdresses, enSaisie } from './outils.js';
 import { S, ouvrirDonnees, relire, toutRelire, estEquipe, estVendeur, planifie, avecProduction, nomChantier, nomStatut, equipeDe, envoyerFile, enAttente, garderInstantane, lireInstantane, effacerInstantane, ouvrirInstantane, sansReponse } from './donnees.js';
-import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, ecrireAu, preparerCourriel, modelesPrets, fermerLead, noterVente, annulerVente, noterEnvoi, noterLead, voirClients } from './pipeline.js';
+import { demarrerPipeline, renderPipeline, nouveauLead, ouvrirLead, ecrireAu, preparerCourriel, modelesPrets, fermerLead, noterVente, annulerVente, noterEnvoi, noterSoumission, noterLead, coordonnerLead, voirClients } from './pipeline.js';
 import * as importer from './importer.js';
 import { styleDocument, marque } from './doc/documents.js';
 import { demarrerEnvois } from './envois.js';
@@ -311,7 +311,7 @@ async function demarrerEnLigne() {
 async function ouvrirApplication(compagnie, profil, charger) {
   ouvrirDonnees(base, compagnie, profil);
   brancherAdresses(base.chercherAdresse);
-  const outils = { base, compagnie, profil: S.profil, aller, adresse, empiler, revenir, ouvrir, noterVente, annulerVente, noterEnvoi, noterLead, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
+  const outils = { base, compagnie, profil: S.profil, aller, adresse, empiler, revenir, ouvrir, noterVente, annulerVente, noterEnvoi, noterSoumission, noterLead, coordonnerLead, ouvrirSoumission: (id) => aller('p-soumissions', id), preparerSoumission: soumissions.preparerSoumission, habiller,
     creerChantier: chantiers.chantierDepuisSoumission, modelesPrets, planifierLead: chantiers.planifierLead, chantierDuLead: chantiers.chantierDuLead, vendreSoumission: soumissions.vendreSoumission, ouvrirChantier: (id) => aller('p-chantiers', id), rafraichir, ecrireAu, preparerCourriel, apresMessage: () => { if (page === 'p-courriels') courriels.rendre(); }, ouvrirClient: (id) => { aller('tab-pipeline'); return ouvrirLead(id); }, menus: () => dessinerMenus(), ouvrirFacture: (id) => { factures.ouvrir(id); aller('p-factures'); }, nouvelleFacture: factures.nouvelleFacture, finirChantier: chantiers.finirChantier, ligneFacture: factures.ligneFacture, demanderDepot: depot.demanderDepot, depotAttendu: depot.depotAttendu, etatDemande: depot.etatDemande, signerSurPlace: depot.signerSurPlace, ouvrirPointage: heures.ouvrirPointage, corrigerHeure: heures.corrigerHeure, suivreQb };
   // Un vendeur signe la vente ; le bureau planifie, facture et ouvre les chantiers
   if (estVendeur()) { const bureau = async () => dire('Bravo pour la vente. Le bureau planifie la suite.'); Object.assign(outils, { creerChantier: bureau, planifierLead: bureau, chantierDuLead: () => null, ouvrirChantier: () => {} }); }

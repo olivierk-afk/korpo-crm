@@ -917,7 +917,18 @@ export async function annulerVente(id, ref, texte) {
 }
 // Une soumission est partie : la carte avance à « Soumission », et une relance est prévue si rien d'autre ne l'est
 // Un fait important s'ajoute au dossier du client
+export async function coordonnerLead(id, contact) {
+  if (!leads.some((l) => l.id === id)) await lire();
+  const champs = Object.fromEntries(Object.entries(contact).filter(([, v]) => v));
+  if (leads.some((l) => l.id === id)) await enregistrer(id, champs);
+}
 export async function noterLead(id, texte) { if (!leads.some((l) => l.id === id)) await lire(); const l = leads.find((x) => x.id === id); if (l) await enregistrer(id, { historique: trace(l, texte) }); }
+export async function noterSoumission(id) {
+  if (!leads.some((l) => l.id === id)) await lire();
+  const l = leads.find((x) => x.id === id), rang = (c) => ETAPES.findIndex(([y]) => y === c);
+  if (!l || ['service', 'perdu'].includes(l.etape) || rang(l.etape) >= rang('formation')) return;
+  await enregistrer(id, { etape: 'formation', etape_depuis: new Date().toISOString(), historique: trace(l, `Déplacé vers « ${nomEtape('formation')} »`, 'etape', { etape: 'formation' }) });
+}
 export async function noterEnvoi(id) {
   if (!leads.some((l) => l.id === id)) await lire();
   const l = leads.find((x) => x.id === id), rang = (c) => ETAPES.findIndex(([y]) => y === c);

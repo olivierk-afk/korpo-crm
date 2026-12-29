@@ -451,13 +451,15 @@ function extra(c, x = null) {
 }
 
 // ---------- Planifier : aussi appelé par le calendrier ----------
+// Tant que les travaux ne sont pas commencés, une équipe mise à l'horaire remplace les heures vendues
+const suivreHoraire = (c, equipe, b) => (equipe && !equipeDe(equipe)?.sous_traitant && ['a_planifier', 'planifie'].includes(c?.statut) ? { ...b, heures_auto: true } : b);
 export function planifier(chantier, a = null, depart = {}) {
   const c = chantier && chantierDe(chantier), b = c && dans('budgets', 'chantier_id', c.id)[0], debut = a?.debut || depart.debut || ouvrable(ymd(), 1, false), equipe = a ? a.equipe_id : depart.equipe_id || equipesDe(c || {}).find((q) => !q.sous_traitant)?.id;
   if (!S.equipes.length) return dire('Créez d’abord une équipe dans « Équipe ».', 'error');
   formulaire({ titre: a ? 'Modifier l’horaire' : c ? `Planifier : ${nomChantier(c)}` : 'Ajouter à l’horaire',
     champs: [!c && { type: 'liste', nom: 'chantier_id', titre: 'Chantier', options: optionsChantiers(a?.chantier_id), vide: 'Autre : congé, formation, visite…', valeur: a?.chantier_id || '' }, { type: 'liste', nom: 'equipe_id', titre: 'Équipe', options: optionsEquipes(), vide: 'À choisir plus tard', valeur: equipe || '' },
       [{ type: 'date', nom: 'debut', titre: 'Début', valeur: debut }, { type: 'nombre', nom: 'jours', titre: 'Jours de travail', min: 1, max: 260, pas: 1, valeur: a ? joursDe(a).length || 1 : depart.jours || dureeSuggeree(b?.heures, equipe), requis: true }], [{ type: 'heure', nom: 'heure_debut', titre: 'De', valeur: a?.heure_debut || '', vide: true }, { type: 'heure', nom: 'heure_fin', titre: 'À', valeur: a?.heure_fin || '', vide: true }], { type: 'case', nom: 'fin_semaine', titre: 'L’équipe travaille aussi la fin de semaine et les jours de congé', valeur: a?.fin_semaine }, { nom: 'note', titre: 'Note', valeur: a?.note, exemple: 'Livraison à 8 h, clé sous le tapis…' }, BOITE],
-    pret: (f) => { if (!a && b?.heures_auto === false) suivreJours(f, nombre(b.heures)); if (!a && !depart.debut) suivreDate(f, equipe); suivreMarge(f, () => { const v = Object.fromEntries(new FormData(f)), lie = c || chantierDe(v.chantier_id); return { chantier: lie, pris: v.equipe_id && v.debut ? dejaPris({ id: a?.id, ...horaire(v) }) : [], budget: (lie && dans('budgets', 'chantier_id', lie.id)[0]) || budgetVide(), affectations: [...(lie ? affectationsDe(lie).filter((x) => x.id !== a?.id) : []), ...(v.equipe_id && v.debut ? [horaire(v)] : [])] }; }); },
+    pret: (f) => { if (!a && b?.heures_auto === false) suivreJours(f, nombre(b.heures)); if (!a && !depart.debut) suivreDate(f, equipe); suivreMarge(f, () => { const v = Object.fromEntries(new FormData(f)), lie = c || chantierDe(v.chantier_id); return { chantier: lie, pris: v.equipe_id && v.debut ? dejaPris({ id: a?.id, ...horaire(v) }) : [], budget: suivreHoraire(lie, v.equipe_id && v.debut, (lie && dans('budgets', 'chantier_id', lie.id)[0]) || budgetVide()), affectations: [...(lie ? affectationsDe(lie).filter((x) => x.id !== a?.id) : []), ...(v.equipe_id && v.debut ? [horaire(v)] : [])] }; }); },
     envoyer: async (v) => {
       if (v.heure_debut && v.heure_fin && v.heure_fin <= v.heure_debut) { dire('L’heure de fin doit suivre l’heure de début.', 'error'); return false; }
       const ligne = { chantier_id: c ? c.id : v.chantier_id || null, equipe_id: v.equipe_id || null, debut: v.debut, fin: ouvrable(v.debut, Math.max(1, Math.round(v.jours)) - 1, v.fin_semaine), heure_debut: v.heure_debut, heure_fin: v.heure_fin, fin_semaine: v.fin_semaine, note: v.note };
@@ -465,6 +467,8 @@ export function planifier(chantier, a = null, depart = {}) {
       if (pris.length && !(await confirmer('Cette équipe est déjà prise', `${equipeDe(ligne.equipe_id).nom} est déjà prévue sur ${nomsPris(pris)} pendant ces dates.`, 'Planifier quand même'))) return false;
       await garder('affectations', { ...(a ? { id: a.id } : {}), ...ligne });
       const lie = chantierDe(ligne.chantier_id);
+      const vendu = lie && dans('budgets', 'chantier_id', lie.id)[0];
+      if (vendu && vendu.heures_auto === false && suivreHoraire(lie, ligne.equipe_id, vendu).heures_auto) await garder('budgets', { id: vendu.id, heures_auto: true });
       await suivreEquipes(lie, a && a.chantier_id !== ligne.chantier_id && chantierDe(a.chantier_id));
       if (lie?.statut === 'a_planifier') await modifierChantier(lie.id, (x) => ({ statut: 'planifie', notes: trace(x, 'Étape : Planifié', { type: 'etape' }) }));
       outils.rafraichir(); dire('Horaire enregistré.');

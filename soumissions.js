@@ -280,6 +280,8 @@ async function enregistrer() {
   const neuve = !s.id;
   charger(recu, true); dessiner();
   if (neuve) outils.adresse('p-soumissions', s.id);
+  // Le client qui a sa soumission passe dans la colonne « Soumission », même avant l'envoi
+  if (recu.lead_id && outils.noterSoumission) await essayer(() => outils.noterSoumission(recu.lead_id));
   dire('Soumission enregistrée.');
   return true;
 }
