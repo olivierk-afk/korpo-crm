@@ -44,7 +44,8 @@ function contenu() {
   const { stripe, textos, meta, lead, quickbooks, virements, gmail, courriels } = etat, prod = avecProduction(), bientot = [];
   const siOffert = (offert, nom, html) => { if (offert) return html(); bientot.push(nom); return ''; };
   const liste = [
-    siOffert(gmail?.offert, 'l’envoi avec votre Gmail', () => gmailHtml(gmail)),
+    siOffert(gmail?.offert, 'l’envoi avec votre Gmail', () => gmailHtml(gmail?.fournisseur === 'outlook' ? { offert: true, adresse: '', actif: false } : gmail)),
+    gmail?.outlook && outlookHtml(gmail),
     courriels && transfertHtml(courriels),
     prod && (demandeDepot() || virements?.offert) && interacHtml(virements),
     prod && siOffert(stripe.offert, 'le paiement des factures par carte', () => option('carte', 'Être payé par carte', 'Un bouton « Payer par carte » apparaît sur vos factures.', stripe.etat === 'actif' ? 'Activé' : stripe.etat === 'incomplet' ? 'À terminer' : '', stripe.etat === 'actif' ? '<p class="aide">L’argent va directement dans votre compte Stripe, et le paiement s’inscrit tout seul dans le CRM. Un remboursement fait dans Stripe se corrige à la main dans la facture.</p>' : `<p class="aide">Le paiement passe par Stripe, une entreprise spécialisée. L’argent va dans votre propre compte. Stripe retient ses frais sur chaque paiement : consultez-les avant d’activer.</p><div class="kx-pipe-avenir">${b('stripe', stripe.etat === 'incomplet' ? 'Continuer avec Stripe' : 'Activer avec Stripe', true)}</div>`, stripe.etat === 'incomplet')),
@@ -110,6 +111,13 @@ export async function finirGmail(code, jeton) {
   S.branchements = { ...S.branchements, gmail: { offert: true, adresse: r.adresse, actif: true } };
   if (etat) await lireServices(outils.zone);
   dire(`Vos courriels partent maintenant de ${r.adresse}.`);
+}
+export async function finirOutlook(code, jeton) {
+  const r = await appeler({ action: 'outlook_finir', code: code || '', etat: jeton });
+  if (!r.ok) return dire(r.erreur, 'error');
+  S.branchements = { ...S.branchements, gmail: { ...S.branchements?.gmail, outlook: true, fournisseur: 'outlook', adresse: r.adresse, actif: true } };
+  if (etat) await lireServices(outils.zone);
+  dire(`Outlook est branché : ${r.adresse}.`);
 }
 // ---------- Virements Interac ----------
 function interacHtml(v) {
@@ -192,12 +200,20 @@ export async function finirMeta(code, jeton) {
   if (r.page) return dire(`Page « ${r.page} » branchée.`);
   formulaire({ titre: 'Quelle page brancher ?', bouton: 'Brancher', champs: [{ type: 'liste', nom: 'page', titre: 'Page Facebook', options: r.pages.map((p) => [p.id, p.nom]) }], envoyer: async (v) => { const x = await appeler({ action: 'meta_page', page: v.page }); if (!x.ok) { dire(x.erreur, 'error'); return false; } dire(`Page « ${x.page} » branchée.`); } });
 }
+// ---------- Outlook et Hotmail : envoyer, et recevoir les courriels des clients ----------
+function outlookHtml(g) {
+  const mien = g.fournisseur === 'outlook' && g.adresse, actif = mien && g.actif, perdu = mien && !g.actif;
+  return option('outlook', 'Brancher mon Outlook ou Hotmail', 'Envoyez de votre adresse et recevez ici les courriels de vos clients.', actif ? e(g.adresse) : perdu ? 'À reconnecter' : '', actif
+    ? `<p class="aide">Vos courriels partent de <b>${e(g.adresse)}</b>. Les nouveaux messages de vos clients apparaissent dans « Courriels » en quelques minutes.</p><div class="kx-pipe-avenir">${b('outlook', 'Changer d’adresse', false, true)}${b('gmail-retirer', 'Déconnecter', false, true)}</div>`
+    : `<p class="aide">${perdu ? `Microsoft a coupé la connexion avec <b>${e(g.adresse)}</b>. ` : ''}Choisissez votre compte Microsoft, puis acceptez. Le CRM envoie pour vous et lit votre boîte de réception pour garder <b>seulement les courriels de vos clients</b>. Rien n’est modifié dans votre boîte.</p><div class="kx-pipe-avenir">${b('outlook', perdu ? 'Reconnecter' : 'Brancher', true, true)}${perdu ? b('gmail-retirer', 'Ne plus utiliser Outlook', false, true) : ''}</div>`, Boolean(perdu));
+}
 const GESTES = {
   ligne: async () => { brancherLigne(); return null; },
   'ligne-retirer': async () => ((await confirmer('Débrancher votre ligne ?', 'Votre numéro continue de fonctionner. Les textos reçus et les appels manqués n’arriveront plus dans le CRM.', 'Débrancher')) ? appeler({ action: 'ligne_retirer' }) : null),
   ...GESTES_QB,
   gmail: async () => { const r = await appeler({ action: 'gmail_relier' }); if (r.ok) partir(r.url); return r; },
-  'gmail-retirer': async () => ((await confirmer('Déconnecter votre Gmail ?', 'Vos courriels partiront de l’adresse du CRM, et les réponses arriveront encore dans votre boîte.', 'Déconnecter')) ? appeler({ action: 'gmail_retirer' }) : null),
+  outlook: async () => { const r = await appeler({ action: 'outlook_relier' }); if (r.ok) partir(r.url); return r; },
+  'gmail-retirer': async () => ((await confirmer('Déconnecter votre courriel ?', 'Vos courriels partiront de l’adresse du CRM, et les réponses arriveront encore dans votre boîte.', 'Déconnecter')) ? appeler({ action: 'gmail_retirer' }) : null),
   virements: async (zone) => {
     const champ = zone.querySelector('[data-interac] input');
     if (!S.reglages.interac_courriel) { dire('Inscrivez d’abord le courriel où vous recevez vos virements, puis enregistrez.', 'error'); champ?.focus(); return null; }

@@ -195,6 +195,18 @@ export function baseEssai(genre) {
   // Faux Google : un code sert une fois, un accès retiré le reste, et chaque courriel envoyé est relu comme par une vraie boîte
   const google = etat.google = { n: 0, adresse: 'alex@gmail.test', droits: 'openid email https://www.googleapis.com/auth/gmail.send', retire: false, panne: null, envois: [], perimes: new Set() };
   const refusG = (statut, code) => Object.assign(new Error(code), { statut, code }), un64 = (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '')), (o) => o.charCodeAt(0)));
+  // Faux Microsoft : le jeton de renouvellement change à chaque fois, et la boîte rend ses messages depuis la date demandée
+  const ms = etat.ms = { n: 0, adresse: 'olivier@hotmail.test', envois: [], boite: [] };
+  const outlook = async (quoi, corps, acces) => {
+    if (quoi === 'jeton') {
+      if (corps.grant_type === 'refresh_token' ? corps.refresh_token !== `mr${ms.n}` : corps.code !== 'bon') throw Object.assign(new Error('invalid_grant'), { statut: 400, code: 'invalid_grant' });
+      ms.n += 1;
+      return { access_token: `ma${ms.n}`, refresh_token: `mr${ms.n}`, expires_in: 3599, scope: 'Mail.Read Mail.Send openid', ...(corps.code ? { id_token: `x.${btoa(JSON.stringify({ preferred_username: ms.adresse })).replace(/=+$/, '')}.y` } : {}) };
+    }
+    if (acces !== `ma${ms.n}`) throw Object.assign(new Error('jeton'), { statut: 401, code: 'jeton' });
+    if (quoi === 'envoyer') { ms.envois.push(corps.mime); return {}; }
+    return { value: ms.boite.filter((m) => new Date(m.receivedDateTime) >= new Date(corps.depuis)) };
+  };
   const gmail = async (quoi, corps, acces) => {
     etat.appels.push({ nom: 'gmail', quoi, corps: copie(corps) });
     if (quoi === 'retirer') { google.retire = true; return {}; }
@@ -254,8 +266,8 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
   const deps = () => ({ db, lireWeb, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: etat.ip || '0.0.0.0', agent: 'essai', cron: false, membre: null,
     registre: async (n) => { if (etat.registrePanne) throw new Error('registre'); return copie(etat.registre?.[n] || null); },
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
-    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, pousser, lireCourriel, piecesRecues, coffre: coffreEssai, telephonie, creerCompte: async (c, m) => { if (m === 'motdepasse-fuite') throw Object.assign(new Error('faible'), { code: 'weak_password' }); etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
-      config: { verification: etat.verification ?? false, stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', meta_messages: etat.messages ?? false, depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1', gmail_app: 'google_1', vapid: 'BAAA', gmail_essai: etat.gmailEssai ?? null }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}), ...(etat.services && etat.vraiGmail ? {} : { envoiBoite }) });
+    ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, outlook, pousser, lireCourriel, piecesRecues, coffre: coffreEssai, telephonie, creerCompte: async (c, m) => { if (m === 'motdepasse-fuite') throw Object.assign(new Error('faible'), { code: 'weak_password' }); etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
+      config: { outlook_app: 'ms-app', verification: etat.verification ?? false, stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', meta_messages: etat.messages ?? false, depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1', gmail_app: 'google_1', vapid: 'BAAA', gmail_essai: etat.gmailEssai ?? null }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}), ...(etat.services && etat.vraiGmail ? {} : { envoiBoite }) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;
   // Les relances automatiques, à l'heure voulue

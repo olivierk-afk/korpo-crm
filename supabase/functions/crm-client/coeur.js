@@ -157,7 +157,7 @@ export async function traiter(corps, deps) {
       if (!seul && !['gmail', 'crm'].includes(parti?.voie)) {
         if (premier) await db.maj(g.table, d.id, avant);
         if (parti?.voie === 'panne') throw new Refus('Le courriel n’a pas pu partir. Rien n’a été envoyé.', 502);
-        throw new Refus(`${parti?.voie === 'perdu' ? 'Votre Gmail s’est déconnecté. Reconnectez-le' : 'Connectez votre courriel'} dans la page Automatisations, pour envoyer. En attendant, utilisez « Obtenir un lien ». Rien n’a été envoyé.`, 409);
+        throw new Refus(`${parti?.voie === 'perdu' ? 'Votre courriel s’est déconnecté. Reconnectez-le' : 'Connectez votre courriel'} dans la page Automatisations, pour envoyer. En attendant, utilisez « Obtenir un lien ». Rien n’a été envoyé.`, 409);
       }
       const type = corps.reponse ? 'reponse' : seul ? 'lien' : premier ? 'envoi' : 'relance';
       if (!apercu) await suivre(corps.genre, d, type, type === 'reponse' ? message : adresse, moi.nom || membre);

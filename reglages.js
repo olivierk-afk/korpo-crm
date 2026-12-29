@@ -9,7 +9,7 @@ import { ouvrirService, resumeService } from './service.js';
 import { METIERS, departMetier } from './metiers.js';
 import { compteNeuf, noterEtape, pretePourVendre } from './depart.js';
 import { abonnementCarte, lireServices, demarrerServices } from './services.js';
-export { finirGmail, finirMeta } from './services.js';
+export { finirGmail, finirMeta, finirOutlook } from './services.js';
 export { finirQb } from './quickbooks.js';
 
 export const tables = ['reglages'], fixe = true; // jamais redessiné tout seul : la saisie resterait en plan

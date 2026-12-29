@@ -50,7 +50,15 @@ const visibles = () => {
   return conversations().filter((c) => (canal === 'tout' || c[1].some((m) => canalDe(m) === canal)) && (q || rangee(c, dossier)) && (!q || `${quiDe(c)} ${c[1].map((m) => `${m.de} ${m.a} ${m.objet} ${m.texte}`).join(' ')}`.toLowerCase().includes(q)));
 };
 
-export function rendre() { return essayer(async () => { await relire(...tables); dessiner(); }, 'Vos courriels ne s’affichent pas. Vérifiez votre connexion et réessayez.'); }
+// Avec Outlook, la page va chercher les nouveaux messages sans attendre l’horloge du serveur
+let releve = 0;
+async function relever() {
+  if (S.branchements?.gmail?.fournisseur !== 'outlook' || !S.branchements.gmail.actif || Date.now() - releve < 6e4) return;
+  releve = Date.now();
+  const r = await outils.base.appelClient({ action: 'courriels_relever', compagnie: S.compagnie.id }).catch(() => null);
+  if (r?.ok && r.nouveaux) { await relire(...tables); dessiner(); }
+}
+export function rendre() { return essayer(async () => { await relire(...tables); dessiner(); relever(); }, 'Vos courriels ne s’affichent pas. Vérifiez votre connexion et réessayez.'); }
 
 export function dessiner() {
   const zone = $('p-courriels'), choisie = ouverte && conversations().find(([k]) => k === ouverte);
@@ -149,7 +157,7 @@ function message(m, l) {
 function composeur() {
   const r = redige, p = r.prep;
   return `<form class="ui-card kx-composeur${r.rapide ? ' kx-reponse-courte' : ''}" novalidate><header><h2 class="ui-title">${r.rapide ? `Répondre à ${e(r.a)}` : r.titre}</h2><button type="button" data-annuler aria-label="Fermer">✕</button></header>
-    <label><span>De</span><output>${e(p.de || 'Gmail non relié')}</output></label>
+    <label><span>De</span><output>${e(p.de || 'Courriel non branché')}</output></label>
     <label><span>À</span><input class="ui-input" name="a" list="kx-clients" autocomplete="off" placeholder="Nom ou adresse courriel" value="${e(r.a)}"></label>
     <label><span>Cc</span><input class="ui-input" name="cc" autocomplete="off" value="${e(r.cc)}"></label>
     <label><span>Objet</span><input class="ui-input" name="objet" maxlength="200" value="${e(r.objet)}"></label>
@@ -163,7 +171,7 @@ function composeur() {
     
 
     <datalist id="kx-clients">${S.leads.filter((l) => l.courriel && !l.ne_pas_appeler).map((l) => `<option value="${e(l.courriel)}">${e(nomDe(l))}</option>`).join('')}</datalist>
-    <footer>${p.direct ? `<button type="submit" class="ui-btn ui-btn-primary">${ico('envoi')} Envoyer</button>` : '<p class="aide">Pour envoyer d’ici, connectez votre Gmail dans la page Automatisations.</p>'}</footer></form>`;
+    <footer>${p.direct ? `<button type="submit" class="ui-btn ui-btn-primary">${ico('envoi')} Envoyer</button>` : '<p class="aide">Pour envoyer d’ici, connectez votre courriel dans la page Automatisations.</p>'}</footer></form>`;
 }
 
 // Le modèle choisi remplit l'objet et le message ; choisi avant le client, il se remplit de nouveau avec sa fiche

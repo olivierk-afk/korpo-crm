@@ -7,6 +7,7 @@ import { METIERS, departMetier } from '../../../metiers.js';
 import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement.js';
 import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
 import { ACTIONS_GMAIL, etatGmail } from './gmail.js';
+import { ACTIONS_OUTLOOK } from './outlook.js';
 import { ACTIONS_COURRIELS, adresseReponses } from './courriels.js';
 import { ACTIONS_MESSAGES, recevoirMessages } from './messages.js';
 import { ACTIONS_TELEPHONE, etatTelephone } from './telephone.js';
@@ -34,6 +35,7 @@ export const ACTIONS = {
   ...ACTIONS_QB,
   ...ACTIONS_LIGNE,
   ...ACTIONS_GMAIL,
+  ...ACTIONS_OUTLOOK,
   ...ACTIONS_COURRIELS,
   ...ACTIONS_MESSAGES,
   ...ACTIONS_TELEPHONE,

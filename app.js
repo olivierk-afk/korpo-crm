@@ -173,6 +173,7 @@ function dessinerCompte() {
   $('menu-compte').innerHTML = `<header><b>${e(S.profil.nom)}</b><small>${e(S.profil.courriel)}<br>${e(S.compagnie.nom)}</small></header><hr>
     ${compagnies.length > 1 ? compagnies.filter((c) => c.id !== S.compagnie.id).map((c) => `<button type="button" data-compagnie="${e(c.id)}">${ico('immeuble')}Ouvrir ${e(c.nom)}</button>`).join('') + '<hr>' : ''}
     <button type="button" data-theme-bouton>${ico(document.documentElement.classList.contains('dark') ? 'soleil' : 'lune')}${document.documentElement.classList.contains('dark') ? 'Mode clair' : 'Mode sombre'}</button>
+    ${estVendeur() && S.branchements?.gmail?.outlook ? `<button type="button" data-compte="outlook">${ico('envoi')}${S.branchements.gmail.actif && S.branchements.gmail.fournisseur === 'outlook' ? `Outlook : ${e(S.branchements.gmail.adresse)}` : 'Brancher mon Outlook'}</button>` : ''}
     ${estVendeur() && S.branchements?.gmail?.offert ? `<button type="button" data-compte="gmail">${ico('envoi')}${S.branchements.gmail.actif ? `Gmail : ${e(S.branchements.gmail.adresse)}` : 'Envoyer avec mon Gmail'}</button>` : ''}
     ${estEquipe() ? '' : `<button type="button" data-compte="telephone">${ico('cloche')}Alertes sur cet appareil</button>`}
     <button type="button" data-compte="mdp">${ico('bouclier')}Changer mon mot de passe</button>
@@ -183,6 +184,7 @@ $('menu-compte').addEventListener('click', async (ev) => {
   if (!b) return;
   $('menu-compte').hidePopover();
   if (b.dataset.compagnie) { localStorage.setItem('crm_compagnie', b.dataset.compagnie); location.hash = ''; return location.reload(); }
+  if (b.dataset.compte === 'outlook') return essayer(async () => { const r = await base.appelClient({ action: 'outlook_relier', compagnie: S.compagnie.id }); if (r.ok) location.assign(r.url); else dire(r.erreur, 'error'); });
   if (b.dataset.compte === 'gmail') return essayer(async () => { const r = await base.appelClient({ action: 'gmail_relier', compagnie: S.compagnie.id }); if (r.ok) location.assign(r.url); else dire(r.erreur, 'error'); });
   if (b.dataset.compte === 'telephone') return telephone.ouvrirTelephone();
   if (b.dataset.compte === 'mdp') return nouveauMotDePasse();
@@ -332,7 +334,7 @@ async function apresOuverture() {
   if (q.get('retour') === 'abonnement') dire('Merci. Votre abonnement s’active dans quelques instants.');
   try { const r = await appeler({ action: 'branchements' }); if (r.ok) S.branchements = r; } catch (x) { console.warn(x); }
   telephone.rappeler();
-  if (q.get('state')?.startsWith('qb-')) await reglages.finirQb(q.get('code'), q.get('state'), q.get('realmId')); else if (q.get('state')?.startsWith('gm-')) await reglages.finirGmail(q.get('code'), q.get('state')); else if (q.has('code') && q.has('state')) await reglages.finirMeta(q.get('code'), q.get('state'));
+  if (q.get('state')?.startsWith('qb-')) await reglages.finirQb(q.get('code'), q.get('state'), q.get('realmId')); else if (q.get('state')?.startsWith('gm-')) await reglages.finirGmail(q.get('code'), q.get('state')); else if (q.get('state')?.startsWith('ms-')) await reglages.finirOutlook(q.get('code'), q.get('state')); else if (q.has('code') && q.has('state')) await reglages.finirMeta(q.get('code'), q.get('state'));
   if (q.has('state')) aller('automatisations', 'comptes');
   if (estVendeur()) { dessinerCompte(); if (!enSaisie()) rafraichir(); return; }
   if (qbBranche() && !enSaisie()) rafraichir();

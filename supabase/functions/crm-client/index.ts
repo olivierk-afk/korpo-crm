@@ -11,6 +11,7 @@
 //   CRM_RESEND_LECTURE : clé Resend qui peut lire les courriels reçus, si RESEND_API_KEY ne le peut pas
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, avec CRM_CHIFFRE : envoyer avec le Gmail de chacun
 //   GOOGLE_ESSAI_COMPAGNIES : avant l'accord de Google, les seules entreprises qui voient Gmail
+//   MICROSOFT_CLIENT_ID, MICROSOFT_CLIENT_SECRET, avec CRM_CHIFFRE : Outlook et Hotmail de chacun
 //   INTUIT_CLIENT_ID, INTUIT_CLIENT_SECRET, avec CRM_CHIFFRE · INTUIT_ESSAI=oui pour leur bac à sable
 //   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY : alertes sur le téléphone, les mêmes clés que le portail
 //   CRM_VERIFICATION=oui : rien n'atteint un client tant que l'entreprise n'a pas prouvé sa licence RBQ (verification.js)
@@ -142,6 +143,14 @@ async function lireGoogle(res: Response) {
   const f = r?.error, code = typeof f === "string" ? f : String(f?.errors?.[0]?.reason || f?.status || "");
   throw Object.assign(new Error((typeof f === "object" && f?.message) || r?.error_description || `Google ${res.status}`), { statut: res.status, code });
 }
+// Microsoft : obtenir un accès, envoyer, et lire les nouveaux messages de la boîte de réception
+const outlook = env("MICROSOFT_CLIENT_ID") && env("MICROSOFT_CLIENT_SECRET") && env("CRM_CHIFFRE") && (async (quoi: string, corps: any, acces = "") => {
+  const delai = AbortSignal.timeout(20000), porte = { Authorization: `Bearer ${acces}` };
+  if (quoi === "jeton") return lireGoogle(await fetch("https://login.microsoftonline.com/common/oauth2/v2.0/token", { method: "POST", signal: delai, body: new URLSearchParams({ ...corps, client_id: env("MICROSOFT_CLIENT_ID"), client_secret: env("MICROSOFT_CLIENT_SECRET") }) }));
+  if (quoi === "envoyer") return lireGoogle(await fetch("https://graph.microsoft.com/v1.0/me/sendMail", { method: "POST", signal: delai, headers: { ...porte, "Content-Type": "text/plain" }, body: btoa(Array.from(new TextEncoder().encode(corps.mime), (o) => String.fromCharCode(o)).join("")) }));
+  const q = new URLSearchParams({ $filter: `receivedDateTime ge ${new Date(corps.depuis).toISOString()}`, $orderby: "receivedDateTime", $top: "50", $select: "id,subject,from,ccRecipients,body,receivedDateTime,hasAttachments" });
+  return lireGoogle(await fetch(`https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?${q}`, { signal: delai, headers: { ...porte, Prefer: 'outlook.body-content-type="text"' } }));
+});
 const gmail = env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET") && env("CRM_CHIFFRE") && (async (quoi: string, corps: any, acces = "") => {
   const commun = { method: "POST", signal: AbortSignal.timeout(20000) };
   if (quoi === "envoyer") return lireGoogle(await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { ...commun, headers: { Authorization: `Bearer ${acces}`, "Content-Type": "application/json" }, body: JSON.stringify(corps) }));
@@ -225,11 +234,11 @@ Deno.serve(async (req: Request) => {
     db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
-    stripe, telephonie, meta, intuit, gmail, pousser, registre, lireWeb, lireCourriel, piecesRecues, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
+    stripe, telephonie, meta, intuit, gmail, outlook, pousser, registre, lireWeb, lireCourriel, piecesRecues, coffre: env("CRM_CHIFFRE") ? coffre(env("CRM_CHIFFRE")) : null,
     // Finir après avoir répondu : Stripe n'attend pas que QuickBooks ait fini
     plusTard: (travail: () => Promise<unknown>) => { (globalThis as any).EdgeRuntime.waitUntil(travail()); },
     creerCompte: async (email: string, password: string) => { const { error } = await sb.auth.admin.createUser({ email, password, email_confirm: true }); if (error?.code === "email_exists") return "existe"; if (error) throw error; return "cree"; },
-    config: { stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", meta_messages: env("META_MESSAGES") === "oui", verification: env("CRM_VERIFICATION") === "oui", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase().replace(/\s/g, "").replace(/,/g, "."), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), vapid: env("VAPID_PUBLIC_KEY"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
+    config: { outlook_app: env("MICROSOFT_CLIENT_ID"), stripe_essai: entreprisesEssai(env("STRIPE_SECRET_KEY"), env("STRIPE_ESSAI_COMPAGNIES")), inscriptions: env("CRM_INSCRIPTIONS") !== "non", meta_messages: env("META_MESSAGES") === "oui", verification: env("CRM_VERIFICATION") === "oui", depots_domaine: env("CRM_DEPOTS_DOMAINE").toLowerCase().replace(/\s/g, "").replace(/,/g, "."), conditions: env("CRM_CONDITIONS_URL") || `${SITE}/conditions.html`, meta_app: env("META_APP_ID"), meta_version: META, intuit_app: env("INTUIT_CLIENT_ID"), gmail_app: env("GOOGLE_CLIENT_ID"), vapid: env("VAPID_PUBLIC_KEY"), gmail_essai: env("GOOGLE_ESSAI_COMPAGNIES") ? env("GOOGLE_ESSAI_COMPAGNIES").split(",").map((x) => x.trim()).filter(Boolean) : null },
     secrets: { stripe: env("STRIPE_WEBHOOK_SECRETS").split(",").map((x) => x.trim()).filter(Boolean), meta: env("META_APP_SECRET"), meta_verif: env("META_VERIFY_TOKEN"), resend: env("CRM_RESEND_SECRET") },
     ip: (req.headers.get("x-forwarded-for") || "").split(",")[0].trim(), agent: req.headers.get("user-agent") || "",
   });

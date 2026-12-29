@@ -403,6 +403,21 @@ async function gmail() {
   G.retire = true; boite().acces_fin = new Date(0).toISOString(); n = etat.courriels.length; await aller('soumissions/' + s.id, 600); r = await env(); verifier(!r.ok && /Reconnectez/.test(r.erreur) && etat.courriels.length === n && !boite().actif && !boite().jeton, 'accès retiré chez Google : rien ne part, et le CRM demande de reconnecter', r);
   await charger2(); await aller('automatisations/comptes', 900); verifier(op().open && /Reconnecter mon Gmail/.test(op().textContent) && /À reconnecter/.test(op().textContent), 'l’option demande de reconnecter'); await clic('[data-geste=gmail-retirer]', op(), 300); await texte('dialog[open] button', 'Déconnecter', 700); verifier(!T.boites.length && /Connecter mon Gmail/.test(op().textContent), 'déconnecté : tout est effacé', T.boites);
   etat.gmailEssai = ['c9']; r = await act('branchements'); const ferme = await act('gmail_relier'); verifier(!r.gmail.offert && !ferme.ok, 'avant l’accord de Google : seules les entreprises d’essai le voient'); etat.gmailEssai = null; etat.courriels.length = 0; r = await env(); verifier(!r.ok && /Connectez votre courriel/.test(r.erreur) && !etat.courriels.length, 'sans boîte reliée : rien ne part de l’adresse du CRM', r);
+  // Outlook : brancher, envoyer de son adresse, et ramener les courriels des clients seulement
+  etat.gmailEssai = null; T.membres[0].role = 'patron';
+  { const M = etat.ms; let o = await act('outlook_relier'); const bo = () => T.boites.find((b) => b.courriel === T.membres[0].courriel);
+    verifier(o.ok && /login\.microsoftonline\.com/.test(o.url) && /Mail\.Read/.test(decodeURIComponent(o.url)), 'Outlook : la demande va chez Microsoft', o);
+    o = await act('outlook_finir', { code: 'bon', etat: bo().etat }); verifier(o.ok && o.adresse === 'olivier@hotmail.test' && bo().fournisseur === 'outlook', 'Outlook : branché', o);
+    await aller('tableau', 300); await aller('automatisations/comptes', 900); const carte = [...d.querySelectorAll('#p-automatisations details')].map((x) => x.querySelector('summary')?.textContent || '');
+    verifier(carte.some((t) => /Outlook.*olivier@hotmail\.test/s.test(t)) && !carte.some((t) => /Gmail.*hotmail/s.test(t)), 'Outlook : la carte montre l’adresse, pas celle de Gmail', JSON.stringify(carte));
+    T.leads.push({ id: 'lms', compagnie_id: 'c1', contact: 'Zed Outlook', entreprise: '', courriel: 'zed@exemple.test', telephone: '', historique: [] });
+    o = await act('courriel_lead', { lead: 'lms', objet: 'Bonjour', texte: 'Essai' }); verifier(o.ok && M.envois.length === 1 && /<olivier@hotmail\.test>/.test(M.envois[0]), 'Outlook : le courriel part de son adresse', o);
+    const quand = new Date(Date.now() + 1000).toISOString(), msg = (id, de, texte) => ({ id, subject: `Objet ${id}`, from: { emailAddress: { address: de } }, body: { content: texte }, receivedDateTime: quand });
+    M.boite.push(msg('m1', 'Zed@exemple.test', 'Merci'), msg('m2', 'inconnu@ailleurs.test', 'Publicité'));
+    bo().acces_fin = new Date(0).toISOString(); o = await act('courriels_relever'); const gardes = () => T.courriels.filter((y) => String(y.ref).startsWith('ol:'));
+    verifier(o.ok && o.nouveaux === 1 && gardes().length === 1 && gardes()[0].lead_id === 'lms', 'Outlook : seul le courriel du client est gardé, jeton renouvelé', JSON.stringify([o, gardes().length]));
+    o = await act('courriels_relever'); verifier(o.nouveaux === 0 && gardes().length === 1, 'Outlook : pas de doublon à la relève suivante', o);
+    o = await act('gmail_retirer'); verifier(o.ok && !bo(), 'Outlook : déconnecté', o); }
 }
 async function livres() {
   partie = 'QuickBooks : '; await charger('toiture', '#/reglages'); await attendre(300); const { totauxFacture, etatFacture } = await import('../calcul.js'), api = window.CRM_ESSAI.appelClient, qb = etat.qb, z = () => $('branchements'), pres = (a, b) => Math.abs(a - b) < 0.005, lienQb = () => T.branchements.find((b) => b.genre === 'quickbooks'), somme = (f) => totauxFacture(f).total;
@@ -870,7 +885,7 @@ async function automatisations() {
 async function courriels() {
   partie = 'Courriel : '; await charger('toiture'); const api = window.CRM_ESSAI.appelClient, l = T.leads.find((x) => x.courriel && !x.ne_pas_appeler);
   await aller('courriels', 800); const z = () => $('p-courriels'); verifier(/Rien ici pour l’instant/.test(z().textContent) && d.querySelector('[data-page="p-courriels"]'), 'l’onglet existe sous Ventes, vide au départ', z().textContent);
-  await clic('[data-nouveau]', z(), 700); verifier(z().querySelector('.kx-composeur input[name=a]') && /Gmail/.test(z().textContent), 'sans Gmail, la boîte dit comment envoyer'); await clic('[data-annuler]', z(), 300);
+  await clic('[data-nouveau]', z(), 700); verifier(z().querySelector('.kx-composeur input[name=a]') && /connectez votre courriel/.test(z().textContent), 'sans Gmail, la boîte dit comment envoyer'); await clic('[data-annuler]', z(), 300);
   // La réponse d'un client arrive à l'adresse du CRM
   await etat.canal({ canal: 'courriel', brut: '{}' }).catch(() => {});
   const cle = 'a'.repeat(24); T.branchements.push({ id: 'b-courriels', compagnie_id: 'c1', genre: 'courriels', cle, actif: true, donnees: {} });

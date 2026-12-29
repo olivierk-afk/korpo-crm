@@ -5,6 +5,7 @@ import { verifie, compterEnvoi } from './verification.js';
 import { abonne, membreDe, pareil } from './commun.js';
 import { adresseReponses, htmlPropre, inscrireCourriel, piecesValides } from './courriels.js';
 import { joindreImages } from './courriel.js';
+import { envoyerOutlook, outlookOffert } from './outlook.js';
 
 const DROIT = 'https://www.googleapis.com/auth/gmail.send';
 const offert = (x, compagnie_id) => { const essai = x.deps.config?.gmail_essai; return Boolean(x.deps.gmail && x.deps.coffre && (!essai || essai.includes(String(compagnie_id)))); };
@@ -55,13 +56,16 @@ const droitPerdu = (err) => err.statut === 401 || (err.statut === 403 && /insuff
 
 // Rend « gmail » si c'est parti, « perdu » si la personne doit relier son compte de nouveau, « panne » sinon, et null si rien n'est relié
 export async function envoyerGmail(x, c, par, m) {
-  if (!par || !offert(x, c.id)) return null;
+  if (!par || !(offert(x, c.id) || outlookOffert(x))) return null;
   const b = await boiteDe(x, c.id, par);
   if (!b?.actif) return null;
   // Un accès retiré ou réduit à l'équipe de chantier n'envoie plus rien
   const membre = await x.db.un('membres', { compagnie_id: c.id, courriel: par });
   if (!membre || membre.role === 'equipe') return null;
-  const raw = pourUrl(ecrireMessage({ ...m, adresse: b.adresse }));
+  const mime = ecrireMessage({ ...m, adresse: b.adresse });
+  if (b.fournisseur === 'outlook') return outlookOffert(x) ? envoyerOutlook(x, b, mime) : null;
+  if (!offert(x, c.id)) return null;
+  const raw = pourUrl(mime);
   try {
     try { await x.deps.gmail('envoyer', { raw }, await acces(x, b)); } catch (err) {
       if (err.statut !== 401) throw err;
@@ -76,8 +80,8 @@ export async function envoyerGmail(x, c, par, m) {
   }
 }
 export async function etatGmail(x, c) {
-  const b = offert(x, c.id) ? await boiteDe(x, c.id, x.membre) : null;
-  return { offert: offert(x, c.id), adresse: b?.adresse || '', actif: b?.actif === true };
+  const g = offert(x, c.id), o = outlookOffert(x), b = g || o ? await boiteDe(x, c.id, x.membre) : null, fournisseur = b?.fournisseur || 'gmail';
+  return { offert: g, outlook: o, fournisseur, adresse: b?.adresse || '', actif: b?.actif === true && (fournisseur === 'outlook' ? o : g) };
 }
 
 export const ACTIONS_GMAIL = {
@@ -101,13 +105,13 @@ export const ACTIONS_GMAIL = {
     try { qui = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(String(r.id_token).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')), (o) => o.charCodeAt(0)))); } catch { /* illisible */ }
     const adresse = String(qui.email || '').toLowerCase();
     x.exiger(x.courrielValide(adresse) && qui.email_verified !== false, 'Google n’a pas donné votre adresse. Recommencez.');
-    await db.maj('boites', b.id, { adresse, actif: true, jeton: await deps.coffre.fermer(r.refresh_token), acces: await deps.coffre.fermer(r.access_token), acces_fin: bientot(r.expires_in) });
+    await db.maj('boites', b.id, { fournisseur: 'gmail', adresse, actif: true, jeton: await deps.coffre.fermer(r.refresh_token), acces: await deps.coffre.fermer(r.access_token), acces_fin: bientot(r.expires_in) });
     return x.bien({ adresse });
   },
   gmail_retirer: async (x, corps) => {
     const { c } = await membreDe(x, corps.compagnie, true), b = await boiteDe(x, c.id, x.membre);
     if (!b) return x.bien();
-    if (b.jeton && x.deps.gmail && x.deps.coffre) await x.essayer(async () => x.deps.gmail('retirer', { token: await x.deps.coffre.ouvrir(b.jeton) }));
+    if (b.jeton && b.fournisseur !== 'outlook' && x.deps.gmail && x.deps.coffre) await x.essayer(async () => x.deps.gmail('retirer', { token: await x.deps.coffre.ouvrir(b.jeton) }));
     await x.db.retirer('boites', { id: b.id });
     return x.bien();
   },
@@ -128,11 +132,13 @@ export const ACTIONS_GMAIL = {
     x.exiger(objet && message, 'Écrivez un objet et un message.');
     x.exiger(!/\[[^\]]+\]/.test(`${objet} ${message}`), 'Remplissez les champs entre [crochets] avant d’envoyer.');
     const html = corps.html ? htmlPropre(String(corps.html).slice(0, 30000)) : '', pieces = piecesValides(x, corps.pieces);
+    const nom = (await boiteDe(x, c.id, x.membre))?.fournisseur === 'outlook' ? 'Outlook' : 'Gmail';
+    x.exiger(nom === 'Gmail' || pieces.reduce((n, p) => n + p.base64.length, 0) <= 3500000, 'Avec Outlook, les fichiers joints ne doivent pas dépasser 2,5 Mo.');
     await compterEnvoi(x, c);
     // La réponse du client revient dans le CRM quand la réception est offerte
     const retour = await adresseReponses(x, c);
     const r = await envoyerGmail(x, c, x.membre, { de: m.nom || c.nom, to: a.join(', '), ...(cc.length ? { cc: cc.join(', ') } : {}), subject: objet, texte: message, ...(html ? { html: `<div style="font-family:Arial,sans-serif;font-size:14px">${html}</div>` } : {}), pieces, ...(retour ? { repondreA: retour } : {}) });
-    x.exiger(r === 'gmail', r === 'panne' ? 'Gmail n’a pas confirmé l’envoi. Regardez vos messages envoyés avant de réessayer.' : 'Votre Gmail n’est plus connecté. Reconnectez-le dans la page Automatisations.', 502);
+    x.exiger(r === 'gmail', r === 'panne' ? `${nom} n’a pas confirmé l’envoi. Regardez vos messages envoyés avant de réessayer.` : `Votre ${nom} n’est plus connecté. Reconnectez-le dans la page Automatisations.`, 502);
     const modele = x.ligne(corps.modele, 40);
     await inscrireCourriel(x, { compagnie_id: c.id, lead_id: l?.id || null, sens: 'envoye', de: m.courriel, a: a.join(', '), cc: cc.join(', '), objet, texte: message, html, pieces: pieces.map((p) => ({ nom: p.nom, taille: Math.floor((p.base64.length * 3) / 4) })), par: m.nom || m.courriel, lu: true });
     if (l) await x.modifier('leads', l.id, (y) => ({ historique: [...(y.historique || []), { le: x.le, par: m.nom || m.courriel, type: 'courriel', texte: `${objet}\n${message}`, ...(modele ? { modele } : {}) }] }));
