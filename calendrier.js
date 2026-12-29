@@ -7,6 +7,7 @@ const estEquipe = () => estTerrain() || estVendeur();
 import { planifier, dureeSuggeree, lienItineraire } from './chantiers.js';
 import { chrono, heureCourte } from './heures.js';
 import { miniCarte } from './carte.js';
+import { SUR_PLACE } from './doc/messages.js';
 
 export const tables = ['affectations', 'chantiers', 'equipes', 'employes', 'heures', 'budgets', 'leads'];
 let outils = {}, vue = innerWidth < 768 ? 'jour' : 'semaine', jour = ymd(), glisse = null, meteo = {}, ville = '', meteoLe = 0;
@@ -21,7 +22,7 @@ const lireCaches = () => { try { return new Set(JSON.parse(localStorage.getItem(
 let caches = lireCaches();
 const genreDe = (a) => { const s = chantierDe(a.chantier_id)?.statut; return !a.chantier_id ? 'autre' : s === 'en_cours' || s === 'termine' ? s : 'a_venir'; };
 const affichees = () => visibles().filter((a) => !caches.has(genreDe(a)));
-const tousRdv = () => (estTerrain() ? [] : (S.leads || []).filter((l) => l.activite === 'Rencontre' && l.relance_le && l.etape !== 'perdu'));
+const tousRdv = () => (estTerrain() ? [] : (S.leads || []).filter((l) => SUR_PLACE.includes(l.activite) && l.relance_le && l.etape !== 'perdu'));
 const rdvLe = (j) => (caches.has('rdv') ? [] : tousRdv().filter((l) => l.relance_le === j).sort((a, b) => String(a.relance_heure || '').localeCompare(String(b.relance_heure || ''))));
 const nomRdv = (l) => `${l.rdv_confirme && l.rdv_confirme === l.relance_le ? '✓ ' : ''}${l.entreprise || l.contact || 'Client'}`;
 const qui = (l) => S.membres.find((m) => m.courriel === l.responsable)?.nom || l.responsable || '';

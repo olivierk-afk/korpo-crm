@@ -4,6 +4,7 @@
 import { argent, argentCents, totauxSoumission, totauxFacture, STATUTS, ymd as localYmd, plusJours, nombre, ouvrable, venteLead, annulerVente as sansVente, ancienClient } from './calcul.js';
 import { $, e, choix, champAdresse, dire as toast, essayer, coordonneesBonnes, fenetre, ico, tel as chiffres, boutonRetour, listesFiltre } from './outils.js';
 import { S, relire, fichiers, avecProduction, estVendeur, planifie } from './donnees.js';
+import { SUR_PLACE } from './doc/messages.js';
 import { boiteQuestion, questionOuverte, resumeSuivi, traces, zoneEnvoi } from './envois.js';
 
 const BASE = [['nouveau', 'Nouveau'], ['appele', 'Appelé'], ['rendez_vous', 'Rendez-vous'], ['formation', 'Soumission'], ['service', 'Gagné'], ['perdu', 'Perdu']];
@@ -64,7 +65,7 @@ function renommer(bouton) {
   });
   champ.addEventListener('blur', () => finir(true));
 }
-const ACTIVITES = ['Appel', 'Rencontre', 'Courriel', 'Relance'];
+const ACTIVITES = ['Appel', 'Rencontre', 'Visite sur place', 'Prise de mesures', 'Préparer la soumission', 'Courriel', 'Texto', 'Relance', 'Suivi après les travaux'];
 const SOURCES = ['Publicité Meta', 'Publicité Google', 'Référence', 'Site web', 'Porte-à-porte', 'Appel direct', 'Autre'];
 const MAX_CARTES = 100; // au-delà, la recherche est plus utile qu'une longue colonne
 const INACTIF = 14; // jours sans modification avant de signaler la carte
@@ -306,7 +307,7 @@ function blocSuite(l, etat, texte) {
   if (l.etape === 'perdu') return '';
   return `<section class="kx-pipe-bloc kx-pipe-conseil"><h3>Prochaine action</h3>
     ${!l.relance_le ? '<div class="kx-pipe-avenir demande"><p><b>Aucune activité prévue</b><small>Planifiez la suite pour ne pas oublier ce client.</small></p><button type="button" data-suite>Planifier</button></div>'
-  : `<div class="kx-pipe-avenir"><p class="kx-pipe-etat ${etat}">${e(texte)}</p>${l.relance_le ? '<button type="button" data-fait>Activité faite</button><button type="button" data-suite>Modifier</button><button type="button" data-deprevoir>Supprimer</button>' : ''}</div>`}</section>`;
+  : `${l.relance_note ? `<p class="aide" style="white-space:pre-wrap">${e(l.relance_note)}</p>` : ''}<div class="kx-pipe-avenir"><p class="kx-pipe-etat ${etat}">${e(texte)}</p>${l.relance_le ? '<button type="button" data-fait>Activité faite</button><button type="button" data-suite>Modifier</button><button type="button" data-deprevoir>Supprimer</button>' : ''}</div>`}</section>`;
 }
 const sansPrevu = (l) => {
   if (!l.relance_le) return l;
@@ -404,11 +405,11 @@ const minutes = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
 const finDe = (x) => (x.relance_fin > x.relance_heure ? minutes(x.relance_fin) : minutes(x.relance_heure) + 60);
 const jusqua = (x) => (x.relance_heure && x.relance_fin > x.relance_heure ? ` jusqu’à ${x.relance_fin.replace(':', ' h ')}` : '');
 function conflitRdv(l, date, heure, qui, fin = '') {
-  const x = heure && leads.find((y) => y.id !== l.id && y.activite === 'Rencontre' && y.etape !== 'perdu' && y.relance_le === date && y.responsable === qui && y.relance_heure && minutes(heure) < finDe(y) && minutes(y.relance_heure) < finDe({ relance_heure: heure, relance_fin: fin }));
+  const x = heure && leads.find((y) => y.id !== l.id && SUR_PLACE.includes(y.activite) && y.etape !== 'perdu' && y.relance_le === date && y.responsable === qui && y.relance_heure && minutes(heure) < finDe(y) && minutes(y.relance_heure) < finDe({ relance_heure: heure, relance_fin: fin }));
   return x ? `${qui} a déjà un rendez-vous avec ${x.entreprise || x.contact}${heureDite(x.relance_heure)}${jusqua(x)} ce jour-là.` : '';
 }
 function saisieRdv(l, tel) {
-  const prevu = l.activite === 'Rencontre' && l.relance_le, date = prevu ? l.relance_le : dansJours(1), heure = prevu ? l.relance_heure || '' : '', fin = prevu ? l.relance_fin || '' : '';
+  const prevu = SUR_PLACE.includes(l.activite) && l.relance_le, date = prevu ? l.relance_le : dansJours(1), heure = prevu ? l.relance_heure || '' : '', fin = prevu ? l.relance_fin || '' : '';
   return `<form data-prise>
     ${prevu ? `<p class="kx-pipe-rdv">${ico('calendrier')} Prévu le <b>${jour(`${l.relance_le}T12:00:00`)}${heureDite(l.relance_heure)}${jusqua(l)}</b>${l.responsable ? ` avec ${e(l.responsable)}` : ''}</p><div class="kx-pipe-avenir">${tel ? '<button type="button" data-ecrire="texto">Confirmer par texto</button>' : ''}${l.courriel && !l.ne_pas_appeler ? '<button type="button" data-ecrire="courriel">Confirmer par courriel</button>' : ''}</div>` : ''}
     <div class="kx-pipe-quand">${choix('date', 'quand', 'Date', date)}${choix('heure', 'heure', 'De', heure)}${choix('heure', 'fin', 'Jusqu’à', fin)}</div>${choixRepresentant(l)}
@@ -421,7 +422,7 @@ function fixerRdv(l, d) {
   const quand = String(d.get('quand') || ''), heure = String(d.get('heure') || ''), note = String(d.get('rdv') || '').trim(), fin = String(d.get('fin') || '');
   if (!quand || !heure) return toast('Choisissez la date et l’heure.', 'error');
   if (fin && fin <= heure) return toast('L’heure de fin doit être après l’heure de début.', 'error');
-  const champs = { activite: 'Rencontre', relance_le: quand, relance_heure: heure, relance_fin: fin, responsable: String(d.get('representant') || l.responsable || profil.nom) };
+  const champs = { activite: SUR_PLACE.includes(l.activite) ? l.activite : 'Rencontre', relance_le: quand, relance_heure: heure, relance_fin: fin, responsable: String(d.get('representant') || l.responsable || profil.nom) };
   const suite = `Rendez-vous le ${jour(`${quand}T12:00:00`)}${heureDite(heure)}${jusqua(champs)} avec ${champs.responsable}`;
   const historique = trace(sansPrevu(l), [suite, note].filter(Boolean).join('\n'), 'activite', { rdv: true });
   if (['nouveau', 'appele'].includes(l.etape)) {
@@ -569,7 +570,7 @@ function dessiner() {
   if (client) return montrerPhotos();
   const q = ($('pipe-recherche').value || '').trim().toLowerCase();
   // Un client gagné qui a son chantier se suit dans Chantiers : il sort du pipeline
-  const vus = leads.filter((l) => !(avecProduction() && l.etape === 'service' && outils.chantierDuLead(l.id))).filter((l) => !q || [l.entreprise, l.contact, l.telephone, l.courriel].join(' ').toLowerCase().includes(q)).filter(passe);
+  const vus = leads.filter((l) => q || !(avecProduction() && l.etape === 'service' && outils.chantierDuLead(l.id))).filter((l) => !q || [l.entreprise, l.contact, l.telephone, l.courriel].join(' ').toLowerCase().includes(q)).filter(passe);
   dessinerTris();
   const ouverts = leads.filter((l) => !['service', 'perdu'].includes(l.etape));
   const perdus = leads.filter((l) => l.etape === 'perdu').length, urgents = leads.filter(aFaire).length;
@@ -581,8 +582,8 @@ function dessiner() {
   if (!renommage) $('pipe-kanban').innerHTML = colonnes.map(([cle, nom]) => {
     // Dans une colonne, ce qui presse passe devant
     const ordre = { retard: 0, jour: 1, manque: 2, prevue: 3 };
-    const dedans = vus.filter((l) => l.etape === cle && ancienClient(l) === (vue === 'anciens')).sort((a, b) => (ordre[activite(a)[0]] ?? 4) - (ordre[activite(b)[0]] ?? 4));
-    if (parti && cle === 'service') return `<section class="kx-pipe-col gagnes" data-etape="service"><header><h3>${estVendeur() ? e(nom) : `<button type="button" data-renommer="service" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button>`}</h3><p>${dedans.length} sans chantier</p></header><p class="depot">Glissez ici un client qui a dit oui : son chantier se crée et se planifie tout de suite.</p>${dedans.length ? '<button type="button" class="ui-btn ui-btn-outline" data-gagnes>Voir les gagnés sans chantier</button>' : ''}${versAnciens}</section>`;
+    const dedans = vus.filter((l) => l.etape === cle && (ancienClient(l) === (vue === 'anciens') || Boolean(q && cle === 'service'))).sort((a, b) => (ordre[activite(a)[0]] ?? 4) - (ordre[activite(b)[0]] ?? 4));
+    if (parti && cle === 'service' && !q) return `<section class="kx-pipe-col gagnes" data-etape="service"><header><h3>${estVendeur() ? e(nom) : `<button type="button" data-renommer="service" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button>`}</h3><p>${dedans.length} sans chantier</p></header><p class="depot">Glissez ici un client qui a dit oui : son chantier se crée et se planifie tout de suite.</p>${dedans.length ? '<button type="button" class="ui-btn ui-btn-outline" data-gagnes>Voir les gagnés sans chantier</button>' : ''}${versAnciens}</section>`;
     return `<section class="kx-pipe-col" data-etape="${cle}">
       <header><h3>${vue === 'cours' && !estVendeur() ? `<button type="button" data-renommer="${cle}" title="Modifier le titre">${e(nom)}<i aria-hidden="true">${ico('crayon')}</i></button>` : e(nom)}${vue === 'cours' && !estVendeur() && ajoutee(cle) && !leads.some((l) => l.etape === cle) ? `<button type="button" data-retirer="${cle}" aria-label="Retirer la colonne ${e(nom)}" title="Retirer la colonne">✕</button>` : ''}</h3><p>${montants(somme(dedans), somme(dedans, 'mensuel'))} · ${dedans.length} client${dedans.length > 1 ? 's' : ''}</p></header>
       ${dedans.slice(0, MAX_CARTES).map(carte).join('')}${dedans.length > MAX_CARTES ? `<p class="depot">${(dedans.length - MAX_CARTES).toLocaleString('fr-CA')} autres clients. Cherchez un nom, un téléphone ou un courriel en haut.</p>` : ''}${vue === 'cours' && cle === 'service' ? versAnciens : ''}
@@ -617,6 +618,9 @@ export async function renderPipeline() {
 // Rien n'est montré comme enregistré tant que la base n'a pas répondu
 async function enregistrer(id, champs) {
   const ligne = { ...champs, maj_le: new Date().toISOString() };
+  // Les notes suivent leur activité : faite, retirée ou remplacée, elles restent seulement dans l'historique
+  const avant = id && leads.find((x) => String(x.id) === String(id));
+  if (avant?.relance_note && !('relance_note' in champs) && (('relance_le' in champs && !champs.relance_le) || ('activite' in champs && champs.activite !== avant.activite))) ligne.relance_note = '';
   // L'heure de fin ne survit pas à une nouvelle heure de début
   if (id && 'relance_heure' in champs && !('relance_fin' in champs) && champs.relance_heure !== leads.find((x) => String(x.id) === String(id))?.relance_heure) ligne.relance_fin = '';
   let neuf;
@@ -670,7 +674,7 @@ function actionPage(ev) {
   if (b.dataset.service) return basculerService(b.dataset.service, b.dataset.etat, l);
   if ('suite' in b.dataset) return demanderSuite(l.id, Boolean(l.relance_le));
   if ('deprevoir' in b.dataset) return uneFois(async () => {
-    if (await enregistrer(l.id, { relance_le: null, relance_heure: '', activite: '', historique: trace(sansPrevu(l), `${l.activite || 'Relance'} : annulé`, 'activite') })) { toast('Activité retirée ✓'); demanderSuite(l.id); }
+    if (await enregistrer(l.id, { relance_le: null, relance_heure: '', activite: '', historique: trace(sansPrevu(l), `${l.activite || 'Relance'} : annulé${l.relance_note ? `\n${l.relance_note}` : ''}`, 'activite') })) { toast('Activité retirée ✓'); demanderSuite(l.id); }
   });
   if (b.dataset.facture) return outils.ouvrirFacture(b.dataset.facture);
   if (b.dataset.resultat) return noterAppel(b.dataset.resultat, l, b.form);
@@ -686,7 +690,7 @@ function actionPage(ev) {
   const etape = 'gagne' in b.dataset ? 'service' : b.dataset.aller;
   if (etape && etape !== l.etape) { perte = false; return uneFois(() => changerEtape(l, etape)); }
   if ('fait' in b.dataset) return uneFois(async () => {
-    if (await enregistrer(l.id, { relance_le: null, relance_heure: '', activite: '', historique: trace(sansPrevu(l), `${l.activite || 'Relance'} : fait`, 'activite') })) { toast('Activité notée ✓'); demanderSuite(l.id); }
+    if (await enregistrer(l.id, { relance_le: null, relance_heure: '', activite: '', historique: trace(sansPrevu(l), `${l.activite || 'Relance'} : fait${l.relance_note ? `\n${l.relance_note}` : ''}`, 'activite') })) { toast('Activité notée ✓'); demanderSuite(l.id); }
   });
 }
 
@@ -723,6 +727,7 @@ function demanderSuite(id, modifier) {
     <p>${e(l.entreprise)}</p>
     <label>Activité<select name="activite">${ACTIVITES.map((a) => `<option${a === l.activite ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
     <div>${choix('date', 'relance_le', 'Prévue le', l.relance_le || dansJours(1))}${choix('heure', 'relance_heure', 'Heure', l.relance_heure || '')}</div>
+    <label>Bloc-notes<textarea name="relance_note" rows="5" maxlength="2000" placeholder="Ce qu’il faut se rappeler : questions à poser, matériel à apporter, code de porte…">${e(l.relance_le ? l.relance_note || '' : '')}</textarea></label>
     <button type="submit">Planifier</button>
     <button type="button" data-fermer class="plus-tard">Pas pour l’instant</button>
   </form>`;
@@ -732,7 +737,7 @@ function demanderSuite(id, modifier) {
     const d = new FormData(ev.target), texte = (n) => String(d.get(n) || '').trim(), actuel = leads.find((x) => String(x.id) === String(id));
     if (!actuel || !texte('relance_le')) return;
     uneFois(async () => {
-      if (!(await enregistrer(actuel.id, { activite: texte('activite'), relance_le: texte('relance_le'), relance_heure: texte('relance_heure'), historique: trace(sansPrevu(actuel), `${texte('activite')} prévu le ${jour(texte('relance_le') + 'T12:00:00')}${heureDite(texte('relance_heure'))}`, 'activite') }))) return;
+      if (!(await enregistrer(actuel.id, { activite: texte('activite'), relance_le: texte('relance_le'), relance_heure: texte('relance_heure'), relance_note: texte('relance_note'), historique: trace(sansPrevu(actuel), `${texte('relance_note') ? `${texte('relance_note')}\n` : ''}${texte('activite')} prévu le ${jour(texte('relance_le') + 'T12:00:00')}${heureDite(texte('relance_heure'))}`, 'activite') }))) return;
       f.close();
       toast('Activité planifiée ✓');
     });

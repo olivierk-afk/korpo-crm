@@ -76,6 +76,8 @@ export function dessiner() {
   }).join('')}</div>`}`);
   if (garde) { const r = $('chantier-recherche'); r.focus(); r.setSelectionRange(r.value.length, r.value.length); }
 }
+// La fiche d'un chantier créé à la main : retrouvée par le courriel ou le téléphone du client
+const ficheDe = (cl) => { const chiffres = (v) => String(v || '').replace(/\D/g, '').slice(-10), mail = String(cl?.courriel || '').trim().toLowerCase(), num = chiffres(cl?.telephone); return (S.leads || []).find((l) => (mail && String(l.courriel || '').trim().toLowerCase() === mail) || (num.length === 10 && chiffres(l.telephone) === num)); };
 export async function ouvrir(id) {
   if (id !== ouvert) onglet = 'suivi';
   ouvert = id;
@@ -199,9 +201,9 @@ function barreEtapes(c, b) {
 const ONGLETS = () => [['suivi', 'Suivi'], ...(estEquipe() ? [] : [['coutant', 'Coûts et profit'], ['extras', 'Extras'], ['factures', 'Facturation']]), ['heures', 'Heures'], ['photos', 'Photos']];
 function pageChantier(c) {
   const p = periode(c), info = (n, v) => (v ? `<div><dt>${n}</dt><dd>${v}</dd></div>` : ''), numero = tel(c.client?.telephone), b = estEquipe() ? null : bilan(c);
-  const sur = presents(c.id), lie = c.soumission_id && soumissionDe(c.soumission_id), lead = c.lead_id && leadDe(c.lead_id);
+  const sur = presents(c.id), lie = c.soumission_id && soumissionDe(c.soumission_id), lead = (c.lead_id && leadDe(c.lead_id)) || (!estEquipe() && ficheDe(c.client));
   return `<div class="kx-pipe-entete">${boutonRetour('Chantiers')}<div><h2>${e(nomChantier(c))}</h2><p>Chantier n° ${e(c.numero)}${rangJour(c) && c.statut === 'en_cours' ? ` · ${rangJour(c)}` : ''}${sur.length ? ` · ${sur.length} sur place` : ''}</p></div>
-      ${c.adresse ? `<a class="ui-btn ui-btn-outline" href="${lienItineraire(c)}" target="_blank" rel="noopener">${ico('boussole')} Itinéraire</a>` : ''}${estEquipe() ? '' : '<button type="button" data-action="modifier">Modifier</button>'}</div>
+      ${c.adresse ? `<a class="ui-btn ui-btn-outline" href="${lienItineraire(c)}" target="_blank" rel="noopener">${ico('boussole')} Itinéraire</a>` : ''}${lead && !estEquipe() ? `<button type="button" class="ui-btn ui-btn-outline" data-lien="lead" data-id="${e(lead.id)}">${ico('personne')} Fiche du client</button>` : ''}${estEquipe() ? '' : '<button type="button" data-action="modifier">Modifier</button>'}</div>
     ${barreEtapes(c, b)}${prochaineEtape(c, b)}
     ${c.statut === 'annule' ? '<p class="bandeau">Ce chantier est annulé.</p>' : ''}
     <div class="kx-pipe-deux"><aside>
@@ -209,7 +211,7 @@ function pageChantier(c) {
         ${b ? `<dl>${info('Contrat et extras', argent(b.revenu))}${info('Marge prévue', `<span class="${b.marge.projetee < 0 ? 'mal' : ''}">${argent(b.marge.projetee)} · ${pourcent(b.pct)}</span>`)}</dl>` : ''}</section>
       <section class="kx-pipe-bloc"><h3>Équipes et dates${estEquipe() ? '' : '<button type="button" data-action="planifier">+ Planifier</button>'}</h3>${affectationsDe(c).map((a) => `<${estEquipe() ? 'div' : 'button type="button"'} class="doc-lien" data-affectation="${e(a.id)}"><b>${equipeDe(a.equipe_id) ? pastilleEquipe(equipeDe(a.equipe_id)) : 'Équipe à choisir'}</b><small>${dateCourte(a.debut)}${a.fin !== a.debut ? ` au ${dateCourte(a.fin)}` : ''}${a.heure_debut ? ` · ${heureTexte(a.heure_debut)}${a.heure_fin ? ` à ${heureTexte(a.heure_fin)}` : ''}` : ''} · ${joursDe(a).length} j${a.note ? ` · ${e(a.note)}` : ''}</small></${estEquipe() ? 'div' : 'button'}>`).join('') || '<p>Aucune équipe prévue.</p>'}${estEquipe() ? '' : stSansDate(c).map((q) => `<button type="button" class="doc-lien" data-planifier-st="${e(q.id)}"><b>${pastilleEquipe(q)}</b><small>Sous-traitant à planifier</small></button>`).join('')}${p && c.debut_reel ? `<p>Commencé le ${dateCourte(c.debut_reel)}${c.fin_reelle ? `, terminé le ${dateCourte(c.fin_reelle)}` : ''}</p>` : ''}</section>
       <section class="kx-pipe-bloc"><h3>Client</h3><dl>${info('Nom', e(c.client?.nom))}${info('Téléphone', numero && `<a href="tel:${e(numero)}">${e(c.client.telephone)}</a>`)}${info('Courriel', c.client?.courriel && `<a href="mailto:${e(c.client.courriel)}">${e(c.client.courriel)}</a>`)}${info('Adresse', e(c.adresse))}${info('Service', e((S.reglages.services || []).find((s) => s.cle === c.service)?.nom))}</dl>
-        ${lie || lead ? `<div class="kx-pipe-avenir">${lie ? `<button type="button" data-lien="soumission" data-id="${e(lie.id)}">Soumission n° ${e(lie.numero)}</button>` : ''}${lead ? `<button type="button" data-lien="lead" data-id="${e(lead.id)}">Fiche du client</button>` : ''}</div>` : ''}</section>
+        ${lie ? `<div class="kx-pipe-avenir">${lie ? `<button type="button" data-lien="soumission" data-id="${e(lie.id)}">Soumission n° ${e(lie.numero)}</button>` : ''}</div>` : ''}</section>
       ${!estEquipe() && c.statut === 'termine' ? `<section class="kx-pipe-bloc"><h3>Avis du client</h3><p>${c.avis_le ? `Demandé le ${dateCourte(ymd(new Date(c.avis_le)))}` : 'Un avis Google se demande dans les jours qui suivent la fin des travaux.'}</p><button type="button" data-action="avis">${c.avis_le ? 'Redemander' : 'Demander un avis'}</button></section>` : ''}
       ${estEquipe() ? '' : `<div class="kx-pipe-avenir">${c.statut === 'annule' ? '<button type="button" class="ui-btn ui-btn-outline" data-statut="a_planifier">Reprendre ce chantier</button>' : '<button type="button" class="ui-btn ui-btn-ghost" data-action="annuler">Annuler ce chantier</button>'}</div>`}
     </aside><div>${onglets(ONGLETS(), onglet, 'data-onglet')}<div class="pile onglet">${({ suivi: ongletSuivi, coutant: ongletCoutant, extras: ongletExtras, factures: ongletFactures, heures: ongletHeures, photos: ongletPhotos }[onglet] || ongletSuivi)(c, b)}</div></div></div>`;

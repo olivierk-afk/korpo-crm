@@ -27,3 +27,6 @@ export const TEXTOS = {
   creneaux: '{compagnie} : bonjour {prenom}, on peut passer voir ça {choix1} (répondez 1) ou {choix2} (répondez 2). ARRET pour ne plus recevoir de textos.',
   rappel: '{compagnie} : bonjour {prenom}, on se voit demain{heure}. Répondez C pour confirmer. ARRET pour ne plus recevoir de textos.'
 };
+
+// Les activités qui se passent chez le client : elles vont au calendrier et réservent l’heure
+export const SUR_PLACE = ['Rencontre', 'Visite sur place', 'Prise de mesures'];

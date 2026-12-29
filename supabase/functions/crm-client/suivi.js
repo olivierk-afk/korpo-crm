@@ -1,6 +1,7 @@
 // Le suivi automatique, sans IA : les textos entrent dans la boîte « Messages », deux heures de visite sont proposées,
 // la visite est rappelée la veille, et un client qui a un problème est signalé : rien d'automatique ne lui répond.
 import { textoAuto } from './lignes.js';
+import { SUR_PLACE } from '../../../doc/messages.js';
 
 export const URGENT = /(plainte|f[âa]ch[ée]|pas content|insatisf|m[ée]content|inacceptable|fissure|fuite|coule|brisé|endommag|urgen|avocat|rembours|probl[èe]me)/i;
 const dix = (t) => String(t || '').replace(/\D/g, '').slice(-10);
@@ -19,7 +20,7 @@ const heureDite = (h) => h.replace(/^0/, '').replace(':00', ' h').replace(':', '
 const minutes = (h) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
 // Deux moments libres, dans deux journées ouvrables différentes, sans visite à moins de deux heures
 async function deuxMoments(x, c) {
-  const prises = (await x.db.tous('leads', { compagnie_id: c.id })).filter((l) => l.activite === 'Rencontre' && l.etape !== 'perdu' && l.relance_heure), libres = [];
+  const prises = (await x.db.tous('leads', { compagnie_id: c.id })).filter((l) => SUR_PLACE.includes(l.activite) && l.etape !== 'perdu' && l.relance_heure), libres = [];
   for (let n = 1; n <= 14 && libres.length < 2; n += 1) {
     const d = jourApres(x.auj, n);
     if ([0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay())) continue;
@@ -32,7 +33,7 @@ async function deuxMoments(x, c) {
 export async function proposerVisite(x, c, tel) {
   if ((await x.db.un('reglages', { compagnie_id: c.id }))?.textos?.creneaux !== true) return;
   const l = await fichePar(x, c, tel);
-  if (!l || l.ne_pas_appeler || (l.activite === 'Rencontre' && l.relance_le >= x.auj) || !(await x.place(`creneaux:${l.id}`, 1, 24 * 14))) return;
+  if (!l || l.ne_pas_appeler || (SUR_PLACE.includes(l.activite) && l.relance_le >= x.auj) || !(await x.place(`creneaux:${l.id}`, 1, 24 * 14))) return;
   const m = await deuxMoments(x, c);
   if (m.length < 2) return;
   const dit = (y) => `${nomJour(y.date)} à ${heureDite(y.heure)}`;
@@ -46,14 +47,14 @@ export async function reponseVisite(x, c, tel, mots) {
   if (!l) return '';
   const nom = l.entreprise || l.contact;
   if (r === 'c') {
-    if (!(l.activite === 'Rencontre' && l.relance_le >= x.auj) || l.rdv_confirme === l.relance_le) return '';
+    if (!(SUR_PLACE.includes(l.activite) && l.relance_le >= x.auj) || l.rdv_confirme === l.relance_le) return '';
     await x.modifier('leads', l.id, (y) => ({ rdv_confirme: y.relance_le, historique: [...(y.historique || []), { le: x.le, par: nom, type: 'texto', recu: true, texte: 'Visite confirmée par texto.' }] }));
     return `${c.nom} : c’est confirmé. À bientôt !`;
   }
   const m = l.creneaux?.[Number(r) - 1];
   if (!m || m.date <= x.auj) return '';
   // Le moment a pu être pris depuis la proposition
-  const prise = (await x.db.tous('leads', { compagnie_id: c.id })).some((y) => y.id !== l.id && y.activite === 'Rencontre' && y.relance_le === m.date && y.relance_heure && Math.abs(minutes(y.relance_heure) - minutes(m.heure)) < 120);
+  const prise = (await x.db.tous('leads', { compagnie_id: c.id })).some((y) => y.id !== l.id && SUR_PLACE.includes(y.activite) && y.relance_le === m.date && y.relance_heure && Math.abs(minutes(y.relance_heure) - minutes(m.heure)) < 120);
   if (prise) return `${c.nom} : ce moment vient d’être pris. Nous vous appelons pour en fixer un autre.`;
   await x.modifier('leads', l.id, (y) => ({ activite: 'Rencontre', relance_le: m.date, relance_heure: m.heure, creneaux: null, rdv_confirme: m.date, historique: [...(y.historique || []), { le: x.le, par: nom, type: 'texto', recu: true, texte: `Visite choisie par texto : ${nomJour(m.date)} à ${heureDite(m.heure)}.` }] }));
   await x.prevenir(c, null, `Visite réservée : ${nom}`, `${nom} a choisi ${nomJour(m.date)} à ${heureDite(m.heure)}.`, '#/calendrier');
@@ -67,7 +68,7 @@ export async function rappelsVeille(x, heure) {
     if (r.textos?.rappel !== true) continue;
     const c = await x.db.un('compagnies', { id: r.compagnie_id });
     if (!c || c.actif === false) continue;
-    for (const l of await x.db.tous('leads', { compagnie_id: c.id, activite: 'Rencontre', relance_le: demain })) await x.essayer(async () => {
+    for (const l of (await x.db.tous('leads', { compagnie_id: c.id, relance_le: demain })).filter((y) => SUR_PLACE.includes(y.activite))) await x.essayer(async () => {
       if (l.etape === 'perdu' || l.ne_pas_appeler || !l.telephone || !(await x.place(`rappel:${l.id}:${demain}`, 1, 72))) return;
       await textoAuto(x, c, 'rappel', l.telephone, l.contact, { heure: l.relance_heure ? ` à ${heureDite(l.relance_heure)}` : '' });
     });

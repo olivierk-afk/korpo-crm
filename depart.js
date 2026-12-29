@@ -10,7 +10,7 @@ export function preparation() {
     [Boolean(c.adresse && c.telephone), 'Vos coordonnées', 'Adresse, téléphone, licence RBQ et logo : ils s’impriment sur vos soumissions et vos factures.', 'Remplir', 'p-reglages|entreprise'],
     [(r.services || []).length > 0, 'Vos services', 'Partez d’une liste déjà prête ou écrivez les vôtres. Des modèles de soumission viennent avec.', 'Choisir mes services', 'p-reglages|offerts'],
     avecProduction() && [equipesMaison().length > 0 && S.taux.length > 0 || sousTraitants().length > 0, 'Votre équipe et les salaires', 'Ajoutez vos employés avec leur taux horaire. Le coût de la main-d’œuvre se calcule ensuite tout seul.', 'Ajouter mon équipe', 'p-equipe'],
-    [vu('facturation'), 'Taxes et facturation', 'Inscrivez vos numéros de TPS et de TVQ, si vous en avez, et votre délai de paiement.', 'Régler', 'p-reglages|facturation'],
+    [Boolean(r.no_tps || r.no_tvq) || vu('facturation'), 'Taxes et facturation', 'Inscrivez vos numéros de TPS et de TVQ, si vous en avez, et votre délai de paiement.', 'Régler', 'p-reglages|facturation'],
     [Boolean(r.conditions) || vu('textes'), 'Vos conditions', 'Garantie, accès au terrain, imprévus : elles se copient dans chaque soumission et le client les accepte en signant.', 'Écrire', 'p-reglages|textes']
   ].filter(Boolean);
 }
