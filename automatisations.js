@@ -54,7 +54,7 @@ export function demarrer(outils) {
     const t = ev.target.closest('[data-onglet]'), a = ev.target.closest('[data-aller]');
     if (t || a) { onglet = t ? t.dataset.onglet : 'comptes'; montrer(); }
     const o = a && zone.querySelector(`[data-option="${a.dataset.aller}"]`);
-    if (o) { o.open = true; o.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    if (o) { const g = o.parentElement.closest('details'); if (g) g.open = true; o.open = true; o.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
   });
   demarrerServices(outils, zone);
   zone.addEventListener('change', marquer);

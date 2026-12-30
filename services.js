@@ -13,10 +13,11 @@ const bloc = (titre, mot, corps) => `<div class="branchement"><h3>${titre}<small
 // Une option se présente par ce qu'elle fait ; les détails s'ouvrent au toucher et restent ouverts
 const ouvertes = new Set();
 const option = (cle, titre, but, mot, corps, attention) => `<details class="option" data-option="${cle}"${ouvertes.has(cle) || attention ? ' open' : ''}><summary><span><b>${titre}</b><small>${but}</small></span><i${mot ? ` class="${attention ? 'a-faire' : 'oui'}"` : ''}>${mot || 'Facultatif'}</i></summary><div class="option-corps">${corps}</div></details>`;
-// Les cartes sont rangées en groupes fermés ; un groupe s'ouvre seul quand une carte demande quelque chose
+// Les cartes sont rangées en groupes fermés ; le titre dit quand une carte reste à terminer
 const groupe = (cle, titre, cartes) => {
   const corps = cartes.filter(Boolean).join(''), actifs = (corps.match(/<i class="oui"/g) || []).length;
-  return corps && `<details class="option groupe" data-option="g-${cle}"${ouvertes.has(`g-${cle}`) || / open><summary/.test(corps) ? ' open' : ''}><summary><span><b>${titre}</b></span><i${actifs ? ' class="oui"' : ''}>${actifs ? `${actifs} en marche` : ''}</i></summary><div class="option-corps">${corps}</div></details>`;
+  const reste = corps.includes('<i class="a-faire"');
+  return corps && `<details class="option groupe" data-option="g-${cle}"${ouvertes.has(`g-${cle}`) ? ' open' : ''}><summary><span><b>${titre}</b></span><i${reste ? ' class="a-faire"' : actifs ? ' class="oui"' : ''}>${reste ? 'À terminer' : actifs ? `${actifs} en marche` : ''}</i></summary><div class="option-corps">${corps}</div></details>`;
 };
 // Les messages des réseaux : on dit où c'en est, même quand le branchement n'est pas encore possible
 const carteMessages = (cle, titre, meta, b) => {
