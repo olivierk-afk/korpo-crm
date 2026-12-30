@@ -1,6 +1,6 @@
 // Messenger et Instagram : les messages de la page reliée arrivent dans la même boîte que les courriels.
 // Éteint tant que Meta n'a pas approuvé l'application (META_MESSAGES=oui).
-import { abonne, membreDe } from './commun.js';
+import { abonne, devoiler, membreDe } from './commun.js';
 import { envoyerTexto } from './lignes.js';
 import { URGENT } from './suivi.js';
 
@@ -21,7 +21,7 @@ export async function recevoirMessages(x, corps) {
     if (!c || c.actif === false || (await x.db.un('courriels', { compagnie_id: c.id, ref })) || !(await x.place(`messages:${c.id}`, 500, 1))) continue;
     const avant = await x.db.un('courriels', { compagnie_id: c.id, canal, contact, sens: 'recu' });
     let nom = avant?.de;
-    if (!nom) try { const p = await x.deps.meta('GET', contact, { fields: canal === 'instagram' ? 'name,username' : 'name', access_token: b.donnees.jeton }); nom = x.ligne(p.name || p.username, 120); } catch { /* Meta ne donne pas toujours le nom */ }
+    if (!nom) try { const p = await x.deps.meta('GET', contact, { fields: canal === 'instagram' ? 'name,username' : 'name', access_token: await devoiler(x, b.donnees.jeton) }); nom = x.ligne(p.name || p.username, 120); } catch { /* Meta ne donne pas toujours le nom */ }
     nom ||= `Client ${NOMS[canal]}`;
     const texte = String(m.message.text || '').slice(0, 8000) || `(Fichier ou image : ouvrez-le dans ${NOMS[canal]}.)`;
     await inscrire(x, { compagnie_id: c.id, lead_id: avant?.lead_id || null, sens: echo ? 'envoye' : 'recu', canal, contact, de: echo ? b.donnees.page : nom, a: echo ? nom : b.donnees.page, objet: NOMS[canal], texte, ref, lu: echo, par: '', urgent: !echo && URGENT.test(texte) });
@@ -69,7 +69,7 @@ export const ACTIONS_MESSAGES = {
     x.exiger(b && x.deps.meta && x.deps.config.meta_messages, 'Reliez votre page Facebook dans les Réglages.', 409);
     x.exiger(await x.place(`envoi-message:${c.id}`, 300, 24), 'Limite de messages atteinte pour aujourd’hui.', 429);
     let r;
-    try { r = await x.deps.meta('POST', `${b.cle}/messages`, { recipient: JSON.stringify({ id: contact }), messaging_type: 'RESPONSE', message: JSON.stringify({ text: texte }), access_token: b.donnees.jeton }); }
+    try { r = await x.deps.meta('POST', `${b.cle}/messages`, { recipient: JSON.stringify({ id: contact }), messaging_type: 'RESPONSE', message: JSON.stringify({ text: texte }), access_token: await devoiler(x, b.donnees.jeton) }); }
     catch { x.exiger(false, `${NOMS[canal]} a refusé le message. Reliez de nouveau votre page ou répondez dans ${NOMS[canal]}.`, 502); }
     await x.essayer(() => inscrire(x, { compagnie_id: c.id, lead_id: dernier.lead_id || null, sens: 'envoye', canal, contact, de: b.donnees.page, a: dernier.de, objet: NOMS[canal], texte, ref: r?.message_id || null, lu: true, par: m.nom || m.courriel }));
     return x.bien();

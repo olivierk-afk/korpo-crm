@@ -28,3 +28,6 @@ export async function garderBranchement(x, compagnie_id, genre, champs) {
 // null : vraie clé, ouverte à toutes. Tout ce qui n'est pas clairement une vraie clé est traité comme un essai.
 export const entreprisesEssai = (cle, liste) => (/^(sk|rk)_live_/.test(cle) ? null : String(liste || '').split(',').map((y) => y.trim()).filter(Boolean));
 export const stripePour = (x, compagnie_id) => { const essai = x.deps.config?.stripe_essai; return x.deps.stripe && (!essai || essai.includes(String(compagnie_id))) ? x.deps.stripe : null; };
+// Les jetons Meta sont chiffrés au repos. Les anciens, en clair, n'ont pas de point : ils se lisent tels quels
+export const cacher = async (x, j) => (x.deps.coffre ? x.deps.coffre.fermer(j) : j);
+export const devoiler = async (x, j) => (x.deps.coffre && String(j || '').includes('.') ? x.deps.coffre.ouvrir(j) : j);

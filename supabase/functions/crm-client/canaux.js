@@ -5,7 +5,7 @@ import { nombre, cent, argentCents, etatFacture } from '../../../calcul.js';
 import { echapper as e } from '../../../doc/texte.js';
 import { METIERS, departMetier } from '../../../metiers.js';
 import { ACTIONS_ABONNEMENT, avisAbonnement, etatAbonnement } from './abonnement.js';
-import { ESSAI_JOURS, abonne, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
+import { ESSAI_JOURS, abonne, cacher, devoiler, garderBranchement, membreDe, pareil, patron, signer, stripePour } from './commun.js';
 import { ACTIONS_GMAIL, etatGmail } from './gmail.js';
 import { ACTIONS_OUTLOOK } from './outlook.js';
 import { ACTIONS_COURRIELS, adresseReponses } from './courriels.js';
@@ -22,10 +22,11 @@ export { abonne, signer, textoAuto };
 const INVITATION_JOURS = 7;
 // ---------- Actions du bureau, avec un compte ----------
 const pageMeta = async (x, b, p) => {
+  const jeton = await devoiler(x, p.jeton);
   x.exiger(!(await x.db.tous('branchements', { genre: 'meta', cle: p.id })).some((y) => y.id !== b.id), 'Cette page est déjà reliée à une autre entreprise.', 409);
-  await x.deps.meta('POST', `${p.id}/subscribed_apps`, { subscribed_fields: x.deps.config.meta_messages ? 'leadgen,messages,message_echoes' : 'leadgen', access_token: p.jeton });
+  await x.deps.meta('POST', `${p.id}/subscribed_apps`, { subscribed_fields: x.deps.config.meta_messages ? 'leadgen,messages,message_echoes' : 'leadgen', access_token: jeton });
   let ig = '';
-  if (x.deps.config.meta_messages) try { ig = String((await x.deps.meta('GET', p.id, { fields: 'instagram_business_account', access_token: p.jeton })).instagram_business_account?.id || ''); } catch { /* page sans compte Instagram */ }
+  if (x.deps.config.meta_messages) try { ig = String((await x.deps.meta('GET', p.id, { fields: 'instagram_business_account', access_token: jeton })).instagram_business_account?.id || ''); } catch { /* page sans compte Instagram */ }
   await x.db.maj('branchements', b.id, { cle: p.id, actif: true, donnees: { page: p.nom, jeton: p.jeton, ig } });
   return x.bien({ page: p.nom });
 };
@@ -104,7 +105,7 @@ export const ACTIONS = {
     x.exiger(deps.meta && b && pareil(corps.etat, b.donnees.etat) && x.maintenant - new Date(b.donnees.etat_le) < 36e5, 'Cette connexion est expirée. Recommencez.', 409);
     const app = { client_id: deps.config.meta_app, client_secret: deps.secrets.meta }, court = await deps.meta('GET', 'oauth/access_token', { ...app, redirect_uri: `${x.site}/`, code: String(corps.code || '') });
     const long = await deps.meta('GET', 'oauth/access_token', { ...app, grant_type: 'fb_exchange_token', fb_exchange_token: court.access_token });
-    const pages = ((await deps.meta('GET', 'me/accounts', { fields: 'id,name,access_token', limit: 100, access_token: long.access_token })).data || []).map((p) => ({ id: String(p.id), nom: p.name, jeton: p.access_token }));
+    const pages = await Promise.all(((await deps.meta('GET', 'me/accounts', { fields: 'id,name,access_token', limit: 100, access_token: long.access_token })).data || []).map(async (p) => ({ id: String(p.id), nom: p.name, jeton: await cacher(x, p.access_token) })));
     x.exiger(pages.length, 'Aucune page Facebook trouvée sur ce compte.');
     if (pages.length === 1) return pageMeta(x, b, pages[0]);
     const { etat: _e, etat_le: _l, ...garde } = b.donnees;
@@ -119,7 +120,7 @@ export const ACTIONS = {
   meta_retirer: async (x, corps) => {
     const { c } = await patron(x, corps.compagnie), b = await x.db.un('branchements', { compagnie_id: c.id, genre: 'meta' });
     if (!b) return x.bien();
-    if (b.actif && x.deps.meta) await x.essayer(() => x.deps.meta('DELETE', `${b.cle}/subscribed_apps`, { access_token: b.donnees.jeton }));
+    if (b.actif && x.deps.meta) await x.essayer(async () => x.deps.meta('DELETE', `${b.cle}/subscribed_apps`, { access_token: await devoiler(x, b.donnees.jeton) }));
     await x.db.maj('branchements', b.id, { cle: `attente:${c.id}`, actif: false, donnees: {} });
     return x.bien();
   },
@@ -253,7 +254,7 @@ async function leadMeta(x, v) {
   const { db, deps } = x, id = String(v.leadgen_id || ''), b = await db.un('branchements', { genre: 'meta', cle: String(v.page_id || ''), actif: true }), c = b && (await db.un('compagnies', { id: b.compagnie_id }));
   if (!c || !/^\d+$/.test(id) || !(await x.place(`meta:${id}`, 1, 24 * 30))) return;
   try {
-    const l = await deps.meta('GET', id, { access_token: b.donnees.jeton }), champs = Object.fromEntries((l.field_data || []).map((f) => [f.name, (f.values || []).join(', ')])), { full_name, first_name, last_name, phone_number, email, street_address, city, ...reste } = champs;
+    const l = await deps.meta('GET', id, { access_token: await devoiler(x, b.donnees.jeton) }), champs = Object.fromEntries((l.field_data || []).map((f) => [f.name, (f.values || []).join(', ')])), { full_name, first_name, last_name, phone_number, email, street_address, city, ...reste } = champs;
     await recevoirLead(x, c, { nom: full_name || [first_name, last_name].filter(Boolean).join(' '), telephone: phone_number, courriel: email, adresse: [street_address, city].filter(Boolean).join(', '), details: Object.entries(reste).map(([k, val]) => `${k.replace(/_/g, ' ')} : ${val}`).join('\n') }, 'meta', 'Publicité Meta');
   } catch (err) { await db.retirer('essais', { cle: `meta:${id}` }); throw err; } // Meta réessaiera
 }
