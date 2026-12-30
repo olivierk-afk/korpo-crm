@@ -99,13 +99,14 @@ export async function traiter(corps, deps) {
   const parCourriel = async (c, genre) => !genre || avisChoisis(await db.un('reglages', { compagnie_id: c.id })).includes(genre);
   // Le téléphone de ceux qui l'ont activé sonne pour tout ce que fait un client, que le courriel soit coché ou non
   const surTelephones = (c, genre, titre, message, chemin) => plusTard(() => alerterTelephones(x, c, genre, titre, message, chemin));
-  const alerter = async (c, genre, subject, message, chemin, repondreA) => { await surTelephones(c, genre, subject, message, chemin); return essayer(async () => (await parCourriel(c, genre)) && Promise.all((await boites(c)).map((to) => poster({ de: 'CRM', to, repondreA, subject, html: courrielHtml(c, message, `${site}${chemin}`, 'Ouvrir la fiche') })))); };
+  const alerter = async (c, genre, subject, message, chemin, repondreA) => { await surTelephones(c, genre, subject, message, chemin); return essayer(async () => (await parCourriel(c, genre)) && Promise.all((await boites(c)).map((to) => posterPour(c, { de: 'CRM', to, repondreA, subject, html: courrielHtml(c, message, `${site}${chemin}`, 'Ouvrir la fiche') })))); };
   // Une demande, d'où qu'elle vienne : la même personne garde sa fiche, une nouvelle en reçoit une, et l'entreprise est prévenue
   async function creerLead(c, { nom, tel = '', courriel = '', adresse = '', lat = null, lng = null, source, service = null, par = '', creation, ajout, objet, intro, photos = [], garderFiche = false }) {
     const connus = [...(courriel ? await db.tous('leads', { compagnie_id: c.id, courriel }) : []), ...(tel ? await db.tous('leads', { compagnie_id: c.id, telephone: ecritures(tel) }) : [])].sort((a, b) => (a.maj_le < b.maj_le ? 1 : -1)), qui = par || source;
     // Un client déjà vendu qui appelle ou écrit reste dans sa fiche ; pour une nouvelle demande, il en faut une autre
     const deja = connus.find((l) => !['service', 'perdu'].includes(l.etape)) || (garderFiche && connus[0]), id = deja?.id || crypto.randomUUID(), suite = { activite: 'Appel', relance_le: auj, relance_heure: '' }, chemins = [];
-    for (const p of photos) { const chemin = `${c.id}/demandes/${id}/${crypto.randomUUID()}.jpg`; if (await essayer(async () => { await deps.televerser(chemin, p); return true; })) chemins.push(chemin); }
+    const place15 = photos.length && deps.placePhotos ? await deps.placePhotos(c.id).catch(() => true) : true;
+    for (const p of place15 === false ? [] : photos) { const chemin = `${c.id}/demandes/${id}/${crypto.randomUUID()}.jpg`; if (await essayer(async () => { await deps.televerser(chemin, p); return true; })) chemins.push(chemin); }
     const note = { le, par: ajout.recu ? deja?.contact || nom : qui, ...ajout, ...(chemins.length ? { photos: chemins } : {}) };
     const lead = (deja && (await modifier('leads', deja.id, (l) => ({ ...suite, historique: [...(l.historique || []), note], services: [...new Set([...(l.services || []), ...(service ? [service.cle] : [])])] })))) || (await db.inserer('leads', {
       id, compagnie_id: c.id, entreprise: nom, contact: nom, telephone: tel, courriel, adresse, lat, lng, source: SOURCES[source] || source || 'Site web', etape: 'nouveau', etape_depuis: le, consentement: true, ...suite,
@@ -115,7 +116,9 @@ export async function traiter(corps, deps) {
     return lead;
   }
   const plusTard = (travail) => (deps.plusTard ? deps.plusTard(() => essayer(travail)) : essayer(travail));
-  const x = { surTelephones, db, deps, membre, site, plusTard, maintenant, le, auj, bien, exiger, limiter, place, modifier, essayer, poster, prevenir: alerter, creerLead, ligne, texte, courrielValide, enTelephone, sha256, hasard, jourIci, courrielHtml };
+  // Korpo paie les courriels qui partent de son adresse : 3 500 par entreprise par mois. Ceux aux clients partent de la boîte de l’entreprise
+  const posterPour = async (c, m) => (await place(`total:courriels:${c.id}:${auj.slice(0, 7)}`, 3500, 24 * 31)) && poster(m);
+  const x = { posterPour, surTelephones, db, deps, membre, site, plusTard, maintenant, le, auj, bien, exiger, limiter, place, modifier, essayer, poster, prevenir: alerter, creerLead, ligne, texte, courrielValide, enTelephone, sha256, hasard, jourIci, courrielHtml };
 
   // Un courriel au client part de la boîte de l'entreprise, jamais de l'adresse du CRM : sans boîte reliée, rien ne part.
   const parBoite = deps.envoiBoite || envoyerGmail;
@@ -153,7 +156,7 @@ export async function traiter(corps, deps) {
       if (premier) exiger(await db.maj(g.table, d.id, champs, { statut: g.depart }), 'Ce document vient de changer. Rechargez la page.', 409);
       const lien = await nouveauLien(corps.genre, d, apercu ? 'apercu' : adresse, membre);
       // Un essai va à la personne elle-même : il peut partir du CRM, aucun client ne le voit
-      const parti = seul ? {} : essai ? ((await essayer(() => poster({ de: c.nom, to: adresse, repondreA: membre, subject: `[Essai] ${objet}`, html: courrielHtml(c, message, lien, g.bouton, { fiche, repondre: true }) }))) ? { voie: 'crm' } : { voie: 'panne' }) : await auClient(c, membre, adresse, objet, message, lien, g.bouton, fiche);
+      const parti = seul ? {} : essai ? ((await essayer(() => posterPour(c, { de: c.nom, to: adresse, repondreA: membre, subject: `[Essai] ${objet}`, html: courrielHtml(c, message, lien, g.bouton, { fiche, repondre: true }) }))) ? { voie: 'crm' } : { voie: 'panne' }) : await auClient(c, membre, adresse, objet, message, lien, g.bouton, fiche);
       if (!seul && !['gmail', 'crm'].includes(parti?.voie)) {
         if (premier) await db.maj(g.table, d.id, avant);
         if (parti?.voie === 'panne') throw new Refus('Le courriel n’a pas pu partir. Rien n’a été envoyé.', 502);
@@ -254,7 +257,7 @@ export async function traiter(corps, deps) {
     exiger(!essai, 'Ceci est un essai : l’entreprise n’est pas encore vérifiée.', 403);
     // Un membre retiré ne reçoit plus rien : son envoi revient à l'entreprise
     const bureau = courrielValide(lien.par || '') && (await db.un('membres', { compagnie_id: c.id, courriel: lien.par })) ? lien.par : c.courriel, dansCrm = `${site}/#/${g.page}/${lien.genre === 'extra' ? d.chantier_id : d.id}`, titre = g.nom(d);
-    const prevenir = async (genre, subject, message, plus = {}) => { await surTelephones(c, genre, subject, message, dansCrm.slice(site.length)); return essayer(async () => (await parCourriel(c, genre)) && Promise.all([...new Set([bureau, plus.tous && c.courriel].filter((x) => courrielValide(x || '')))].map((to) => poster({ de: 'CRM', to, repondreA: courrielValide(client.courriel || '') ? client.courriel : undefined, subject, html: courrielHtml(c, message, dansCrm, 'Ouvrir dans le CRM'), attachments: plus.attachments })))); };
+    const prevenir = async (genre, subject, message, plus = {}) => { await surTelephones(c, genre, subject, message, dansCrm.slice(site.length)); return essayer(async () => (await parCourriel(c, genre)) && Promise.all([...new Set([bureau, plus.tous && c.courriel].filter((x) => courrielValide(x || '')))].map((to) => posterPour(c, { de: 'CRM', to, repondreA: courrielValide(client.courriel || '') ? client.courriel : undefined, subject, html: courrielHtml(c, message, dansCrm, 'Ouvrir dans le CRM'), attachments: plus.attachments })))); };
 
     if (action === 'question') {
       const q = texte(corps.texte, 2000);

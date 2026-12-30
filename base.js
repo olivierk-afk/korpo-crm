@@ -67,7 +67,11 @@ export function baseSupabase() {
     enregistrerArticle: async (a) => ok(await table('articles').upsert(a, { onConflict: 'compagnie_id,nom' }).select().single()),
 
     // ---------- Photos : dossier privé, liens valables une heure ----------
-    televerser: async (chemin, blob) => { ok(await dossier.upload(chemin, blob, { contentType: 'image/jpeg' })); },
+    televerser: async (chemin, blob) => {
+      const envoi = await dossier.upload(chemin, blob, { contentType: 'image/jpeg' });
+      if (envoi.error && (await sb.rpc('crm_photos_place', { p_compagnie: chemin.split('/')[0] })).data === false) throw new Error('Votre espace photos est plein (15 Go). Retirez d’anciennes photos pour en ajouter.');
+      ok(envoi);
+    },
     lienFichier: async (chemin) => ok(await dossier.createSignedUrl(chemin, 3600)).signedUrl,
     retirerFichier: async (chemin) => { ok(await dossier.remove([chemin])); },
 

@@ -171,6 +171,12 @@ async function client() {
   verifier(vol.ok === false && vol.erreur === rien.erreur && autre.statut === 'brouillon', 'la soumission d’une autre entreprise : refusée, sans dire qu’elle existe', vol);
   const demande = (i) => api({ action: 'demande', compagnie: 'c1', duree: 9000, nom: `Robot ${i}`, courriel: `robot${i}@exemple.test`, consentement: true }), rep = []; for (let i = 0; i < 7; i += 1) rep.push((await demande(i)).ok); verifier(rep.join() === 'true,true,true,true,true,false,false', 'formulaire web : cinq demandes par heure au plus', rep);
   const q = []; for (let i = 0; i < 21; i += 1) q.push((await api({ action: 'question', jeton, texte: 'Une question ?' })).ok); verifier(q.filter(Boolean).length === 20 && !q[20], 'vingt questions par jour au plus');
+  // Plafond mensuel des courriels payés par Korpo ; ceux de la boîte de l’entreprise n’y comptent pas
+  const mois = `total:courriels:c1:${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }).slice(0, 7)}`;
+  const avant = etat.courriels.length; await api({ action: 'question', jeton, texte: 'Autre ?' }); T.essais = T.essais.filter((y) => y.cle !== `question:${s.id}`); await api({ action: 'question', jeton, texte: 'Sous le plafond ?' });
+  const comptes = T.essais.filter((y) => y.cle === mois).length; verifier(comptes > 0 && etat.courriels.length > avant, 'les courriels partis de l’adresse du CRM sont comptés', { comptes });
+  for (let i = comptes; i < 3500; i += 1) T.essais.push({ cle: mois, le: new Date().toISOString() }); T.essais = T.essais.filter((y) => y.cle !== `question:${s.id}`); const n3500 = etat.courriels.length, apres = await api({ action: 'question', jeton, texte: 'Au plafond ?' });
+  verifier(apres.ok && etat.courriels.length === n3500, 'au 3 501e, plus de courriel de Korpo, mais le message du client est gardé', apres);
   for (let i = 0; i < 200; i += 1) T.essais.push({ cle: 'envoi:c1', le: new Date().toISOString() }); const trop = await api({ action: 'envoyer', genre: 'soumission', id: s.id, courriel: 'x@exemple.test', objet: 'a', message: 'b' }); verifier(!trop.ok && /200/.test(trop.erreur), 'deux cents envois par jour au plus', trop);
 }
 
