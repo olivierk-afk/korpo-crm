@@ -158,15 +158,23 @@ async function texteRecu(x, c, { de, texte, images, nom }) {
   if (!URGENT.test(mots)) await x.essayer(() => proposerVisite(x, c, tel));
   return '';
 }
+// Si le traitement échoue, le fournisseur qui renvoie l'avis ne doit pas être ignoré comme un doublon
+async function libererSiEchec(x, cle, travail) {
+  try { return await travail(); } catch (err) { if (cle) await x.db.retirer('essais', { cle }); throw err; }
+}
 // Une fiche et un texto au plus par personne, par 12 heures
 async function appelManque(x, c, { de, nom, note }) {
   const tel = x.enTelephone(de);
-  if (!tel || !(await x.place(`manque:${(await x.sha256(`${c.id} ${tel}`)).slice(0, 32)}`, 1, 12))) return '';
+  const cle = tel && `manque:${(await x.sha256(`${c.id} ${tel}`)).slice(0, 32)}`;
+  if (!cle || !(await x.place(cle, 1, 12))) return '';
+  return libererSiEchec(x, cle, async () => {
   await inscrireTexto(x, c, { tel, sens: 'recu', texte: 'Appel manqué', nom });
-  const texto = await textoAuto(x, c, 'manque', tel, nom);
+  // Un renvoi après une panne ne doit pas envoyer un deuxième texto
+  const texto = (await x.place(`texto-${cle}`, 1, 12)) ? await textoAuto(x, c, 'manque', tel, nom) : '';
   await rattacherTextos(x, c, tel, await x.creerLead(c, { nom: x.ligne(nom, 120) || tel, tel, source: 'Appel manqué', creation: 'Client ajouté par un appel manqué', garderFiche: true, ajout: { type: 'note', texte: `${note || 'Appel manqué.'}${texto ? `\nTexto envoyé : ${texto}` : ''}` }, objet: 'Appel manqué : {nom}', intro: '{nom} a appelé et personne n’a répondu.' }));
   await x.essayer(() => proposerVisite(x, c, tel));
   return texto;
+  });
 }
 async function twilioRecu(x, req, c, b) {
   const s = await ouvrir(x, b), p = Object.fromEntries(new URLSearchParams(req.brut)), quoi = String(req.query.get('quoi') || ''), base = `${x.deps.adresse}?canal=ligne&cle=${req.query.get('cle')}`, suite = Object.keys(p).sort().map((k) => k + p[k]).join('');
@@ -200,8 +208,11 @@ export async function ligneRecue(x, req) {
   // Un compte peut avoir plusieurs lignes : seule celle qui est branchée compte
   if (!a || (b.donnees.numero && chez && chez !== x.enTelephone(b.donnees.numero))) return rep(200, 'ok');
   // Ces applications renvoient parfois deux fois le même avis
-  if (a.id && !(await x.place(`avis:${(await x.sha256(`${c.id} ${a.quoi} ${a.id}`)).slice(0, 40)}`, 1, 72))) return rep(200, 'ok');
-  if (a.quoi === 'appel') await appelManque(x, c, a);
-  else { const r = await texteRecu(x, c, a); if (r && envoie(b)) await x.essayer(() => expedier(x, c, b, a.de, r)); }
+  const cleAvis = a.id && `avis:${(await x.sha256(`${c.id} ${a.quoi} ${a.id}`)).slice(0, 40)}`;
+  if (cleAvis && !(await x.place(cleAvis, 1, 72))) return rep(200, 'ok');
+  await libererSiEchec(x, cleAvis, async () => {
+    if (a.quoi === 'appel') await appelManque(x, c, a);
+    else { const r = await texteRecu(x, c, a); if (r && envoie(b)) await x.essayer(() => expedier(x, c, b, a.de, r)); }
+  });
   return rep(200, 'ok');
 }

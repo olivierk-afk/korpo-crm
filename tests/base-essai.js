@@ -127,6 +127,7 @@ export function baseEssai(genre) {
   };
   const poster = async (m) => { if (etat.courrielPanne) throw new Error('Panne du courriel simulée'); etat.courriels.push(m); return true; };
   // Sans les services, l'entreprise d'essai a sa boîte reliée : ses courriels aux clients sont gardés comme les autres
+  const boitePrete = async () => true;
   const envoiBoite = async (x, c, par, m) => { await poster({ de: m.de, to: m.to, repondreA: par, subject: m.subject, html: m.html, attachments: (m.pieces || []).map((p) => ({ filename: p.nom, contenu: new TextDecoder().decode(Uint8Array.from(atob(p.base64), (o) => o.charCodeAt(0))) })) }); return 'gmail'; };
   // Faux Stripe, Twilio et Meta : allumés avec etat.services = true ; chaque appel est gardé dans etat.appels
   const site = new URL('..', location.href).href.replace(/\/$/, '');
@@ -269,11 +270,11 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
     registre: async (n) => { if (etat.registrePanne) throw new Error('registre'); return copie(etat.registre?.[n] || null); },
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
     ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, outlook, pousser, lireCourriel, piecesRecues, coffre: coffreEssai, telephonie, creerCompte: async (c, m) => { if (m === 'motdepasse-fuite') throw Object.assign(new Error('faible'), { code: 'weak_password' }); etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
-      config: { outlook_app: 'ms-app', verification: etat.verification ?? false, stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', meta_messages: etat.messages ?? false, depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1', gmail_app: 'google_1', vapid: 'BAAA', gmail_essai: etat.gmailEssai ?? null }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}), ...(etat.services && etat.vraiGmail ? {} : { envoiBoite }) });
+      config: { outlook_app: 'ms-app', verification: etat.verification ?? false, stripe_essai: etat.stripeEssai ?? null, inscriptions: true, conditions: 'conditions.html', meta_app: '1', meta_version: 'v0', meta_messages: etat.messages ?? false, depots_domaine: 'depots.exemple.test', intuit_app: 'intuit_1', gmail_app: 'google_1', vapid: 'BAAA', gmail_essai: etat.gmailEssai ?? null }, secrets: { stripe: ['whsec_essai'], meta: 'secret_meta', meta_verif: 'verif', resend: SECRET } } : {}), ...(etat.services && etat.vraiGmail ? {} : { envoiBoite, boitePrete }) });
   etat.canal = async (canal) => (await traiter(null, { ...deps(), canal: { methode: 'POST', query: new URLSearchParams(), brut: '', entetes: () => null, ...canal } })).brut;
   etat.horloge = async () => (await traiter({ action: 'relances' }, { ...deps(), cron: true })).corps;
   // Les relances automatiques, à l'heure voulue
-  etat.relances = async (quand) => (await traiter({ action: 'relances' }, { db, courriel: poster, ...(etat.services ? { gmail, coffre: coffreEssai, telephonie, config: {} } : {}), ...(etat.services && etat.vraiGmail ? {} : { envoiBoite }), membre: null, cron: true, maintenant: () => new Date(quand), site: 'https://exemple.test' })).corps;
+  etat.relances = async (quand) => (await traiter({ action: 'relances' }, { db, courriel: poster, ...(etat.services ? { gmail, coffre: coffreEssai, telephonie, config: {} } : {}), ...(etat.services && etat.vraiGmail ? {} : { envoiBoite, boitePrete }), membre: null, cron: true, maintenant: () => new Date(quand), site: 'https://exemple.test' })).corps;
   const base = {
     session: async () => { if (etat.sansReseau) throw new Error('Failed to fetch'); return (etat.connecte ? { user: { email: courriel } } : null); }, connecter: async (_c, m) => { if (m !== 'essai') throw new Error('refus'); etat.connecte = true; }, deconnecter: async () => { etat.connecte = false; },
     motDePasseOublie: async () => { etat.oublie = true; }, changerMotDePasse: async () => {}, surRecuperation: () => {}, compagnies: async () => [copie(compagnie)], garderCompagnie: async (_id, c) => { ecrire('compagnies'); return copie((limites('compagnies', c), Object.assign(compagnie, c))); },

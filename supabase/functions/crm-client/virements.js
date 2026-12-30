@@ -15,7 +15,7 @@ const adresseDe = (x, b) => `depots-${b.cle}@${domaine(x)}`;
 export async function chantierPaye(x, f) {
   const ch = f.chantier_id && (await x.db.un('chantiers', { id: f.chantier_id }));
   if (ch?.statut !== 'termine') return null;
-  const l = (await x.db.tous('factures', { chantier_id: ch.id })).filter((y) => y.statut !== 'annulee'), p = await x.db.tous('paiements', { facture_id: l.map((y) => y.id) });
+  const l = (await x.db.tous('factures', { compagnie_id: ch.compagnie_id, chantier_id: ch.id })).filter((y) => y.statut !== 'annulee'), p = await x.db.tous('paiements', { compagnie_id: ch.compagnie_id, facture_id: l.map((y) => y.id) });
   return l.some((y) => y.type === 'finale') && l.every((y) => etatFacture(y, p, x.auj).etat === 'payee') ? ch : null;
 }
 export const etatVirements = (x, b) => ({ offert: offert(x), actif: Boolean(offert(x) && b?.actif), ...(offert(x) && b?.actif ? { adresse: adresseDe(x, b), code: b.donnees.code || '', code_pour: b.donnees.code_pour || '', dernier: b.donnees.dernier || '' } : {}) });
@@ -25,8 +25,8 @@ const suivre = (x, f, texte, par) => x.essayer(() => x.db.inserer('suivis', { co
 export async function preparerFinale(x, c, chantier_id) {
   const { db } = x, ch = await db.un('chantiers', { id: chantier_id });
   if (!ch || ch.statut === 'annule') return null;
-  const [b, extras, factures, r, s] = await Promise.all([db.un('budgets', { chantier_id }), db.tous('extras', { chantier_id }), db.tous('factures', { chantier_id }), db.un('reglages', { compagnie_id: c.id }), ch.soumission_id ? db.un('soumissions', { id: ch.soumission_id }) : null]);
-  const paiements = factures.length ? await db.tous('paiements', { facture_id: factures.map((f) => f.id) }) : [], deja = factures.find((f) => f.type === 'finale' && f.statut === 'brouillon');
+  const [b, extras, factures, r, s] = await Promise.all([db.un('budgets', { chantier_id }), db.tous('extras', { compagnie_id: c.id, chantier_id }), db.tous('factures', { compagnie_id: c.id, chantier_id }), db.un('reglages', { compagnie_id: c.id }), ch.soumission_id ? db.un('soumissions', { id: ch.soumission_id }) : null]);
+  const paiements = factures.length ? await db.tous('paiements', { compagnie_id: c.id, facture_id: factures.map((f) => f.id) }) : [], deja = factures.find((f) => f.type === 'finale' && f.statut === 'brouillon');
   const lignes = lignesFinales({ contrat: nombre(b?.contrat), soumission: s, extras, factures: factures.filter((f) => f.id !== deja?.id), payee: (f) => etatFacture(f, paiements, x.auj).etat === 'payee' });
   if (cent(somme(lignes, 'montant')) < 0.01) return null;
   // Travaux finis : la facture a pu être corrigée à la main, seules les déductions changent
@@ -47,7 +47,7 @@ const pareils = (a, b) => Math.abs(a - b) < 0.025; // un total taxes comprises p
 async function depotRestant(x, chantier_id) {
   const { db } = x, ch = chantier_id && (await db.un('chantiers', { id: chantier_id })), s = ch?.soumission_id && (await db.un('soumissions', { id: ch.soumission_id }));
   if (!s) return 0;
-  const factures = (await db.tous('factures', { chantier_id })).filter((f) => f.statut !== 'annulee'), paiements = factures.length ? await db.tous('paiements', { facture_id: factures.map((f) => f.id) }) : [];
+  const factures = (await db.tous('factures', { compagnie_id: ch.compagnie_id, chantier_id })).filter((f) => f.statut !== 'annulee'), paiements = factures.length ? await db.tous('paiements', { compagnie_id: ch.compagnie_id, facture_id: factures.map((f) => f.id) }) : [];
   return factures.some((f) => f.type === 'depot') ? 0 : Math.max(0, cent(totauxSoumission(s).depot - somme(paiements.filter(estDepot), 'montant')));
 }
 async function chercher(x, c, avis) {
@@ -68,7 +68,7 @@ async function chercher(x, c, avis) {
 }
 
 async function inscrire(x, c, v, f, par) {
-  const { db } = x, depot = f.type === 'finale' && (await depotRestant(x, f.chantier_id)) > 0, { solde } = f.statut === 'envoyee' || (f.statut === 'brouillon' && depot) ? etatFacture(f, await db.tous('paiements', { facture_id: f.id }), x.auj) : { solde: 0 }, recu = cent(Number(v.montant)), reference = `interac:${v.compagnie_id}:${v.reference || v.id}`;
+  const { db } = x, depot = f.type === 'finale' && (await depotRestant(x, f.chantier_id)) > 0, { solde } = f.statut === 'envoyee' || (f.statut === 'brouillon' && depot) ? etatFacture(f, await db.tous('paiements', { compagnie_id: f.compagnie_id, facture_id: f.id }), x.auj) : { solde: 0 }, recu = cent(Number(v.montant)), reference = `interac:${v.compagnie_id}:${v.reference || v.id}`;
   if (!(solde > 0)) return null;
   // Le même virement ne s'inscrit jamais deux fois : la référence est unique
   try { await db.inserer('paiements', { compagnie_id: c.id, facture_id: f.id, montant: Math.min(recu, solde), le: x.auj, moyen: 'Virement', note: `${depot ? 'Dépôt reçu' : 'Reçu'} par Interac${recu > solde ? ` : ${argentCents(recu)}` : ''}`, reference }); } catch (err) { if (err?.code !== '23505') throw err; await db.maj('virements', v.id, { statut: 'inscrit', facture_id: f.id }); return null; }

@@ -17,7 +17,7 @@ export async function enviesAuto(x, o) {
     if (!patron) continue;
     for (const ch of await db.tous('chantiers', { compagnie_id: c.id, statut: 'termine' })) await o.essayer(async () => {
       const age = ch.fin_reelle ? jours(auj, ch.fin_reelle) : -1, a = ch.client?.courriel;
-      if (ch.avis_le || !a || age < 2 || age > 14 || await refuse(c, ch.lead_id)) return;
+      if (ch.avis_le || !a || age < 2 || age > 14 || await refuse(c, ch.lead_id) || !(await o.prete(x, c, patron.courriel))) return;
       await o.compterEnvoi(x, c);
       const message = [bonjour(ch.client?.nom), 'Merci de nous avoir confié vos travaux. Votre avis aide d’autres propriétaires à choisir leur entrepreneur. Ça prend une minute.', `Merci,\n${c.nom}`, STOP].join('\n\n');
       if ((await o.auClient(c, patron.courriel, a, `Votre avis compte · ${c.nom}`, message, r.avis_lien, 'Laisser un avis', null, false, await o.adresseReponses(x, c)))?.voie !== 'gmail') return;
@@ -36,10 +36,10 @@ export async function enviesAuto(x, o) {
       if (!rang || await refuse(c, s.lead_id)) return;
       // Le client a déjà une soumission plus récente : celle-ci est dépassée
       if (s.lead_id && toutes.some((y) => y.id !== s.id && y.lead_id === s.lead_id && String(y.cree_le) > String(s.cree_le))) return;
-      const suivis = (await db.tous('suivis', { genre: 'soumission', cible: s.id })).filter((y) => y.le >= s.envoyee_le);
+      const suivis = (await db.tous('suivis', { compagnie_id: c.id, genre: 'soumission', cible: s.id })).filter((y) => y.le >= s.envoyee_le);
       if (suivis.some((y) => y.par === `Reprise ${rang}` || y.type === 'question')) return;
       const envoi = (await db.tous('liens', { genre: 'soumission', cible: s.id })).filter((y) => y.courriel).sort((a, b) => (a.cree_le < b.cree_le ? 1 : -1))[0];
-      if (!envoi) return;
+      if (!envoi || !(await o.prete(x, c, envoi.par))) return;
       await o.compterEnvoi(x, c);
       const valide = !s.valide_jusqua || s.valide_jusqua >= auj, lien = valide ? await o.nouveauLien('soumission', s, envoi.courriel, envoi.par) : '';
       const message = [bonjour(s.client?.nom), rang === 1 ? `Votre projet est-il toujours d’actualité ? Nous pensons à vous au sujet de la soumission n° ${s.numero}.` : `Dernier petit mot au sujet de la soumission n° ${s.numero} : si le projet revient, nous serons heureux de le reprendre avec vous.`,

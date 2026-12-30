@@ -7,7 +7,7 @@ import { soumissionHtml, extraHtml, styleDocument, decidee, dateEcrite } from '.
 import { courrielHtml as gabarit, courrielTexte } from './courriel.js';
 import { courrielPropose } from '../../../doc/messages.js';
 import { enviesAuto } from './automatisations.js';
-import { envoyerGmail } from './gmail.js';
+import { boitePrete, envoyerGmail } from './gmail.js';
 import { alerterTelephones } from './telephone.js';
 import { ACTIONS, abonne, payer, paiementOffert, recevoir, textoAuto } from './canaux.js';
 import { proposerVisite, rappelsVeille } from './suivi.js';
@@ -30,7 +30,7 @@ const PERIME = 'Ce lien n’est plus valide. Demandez-en un nouveau à l’entre
 // ---------- Les trois documents ----------
 // Ce que le client revoit d'une signature : jamais l'adresse IP ni l'appareil
 const vue = (s) => (s ? { nom: s.nom, image: s.image, date: s.date } : null);
-const extrasAcceptes = async (db, chantierId, sauf) => (await db.tous('extras', { chantier_id: chantierId })).filter((x) => x.statut === 'accepte' && x.id !== sauf).sort((a, b) => (String(a.accepte_le) < String(b.accepte_le) ? -1 : 1)).map((x) => ({ titre: x.titre, description: x.description || '', montant: cent(Number(x.montant)), accepte_par: x.accepte_par || '', signature: vue(x.signature) }));
+const extrasAcceptes = async (db, d, chantierId, sauf) => (await db.tous('extras', { compagnie_id: d.compagnie_id, chantier_id: chantierId })).filter((x) => x.statut === 'accepte' && x.id !== sauf).sort((a, b) => (String(a.accepte_le) < String(b.accepte_le) ? -1 : 1)).map((x) => ({ titre: x.titre, description: x.description || '', montant: cent(Number(x.montant)), accepte_par: x.accepte_par || '', signature: vue(x.signature) }));
 const DOCS = {
   soumission: {
     table: 'soumissions', nom: (d) => `Soumission n° ${d.numero}`, bouton: 'Voir ma soumission', depart: ['brouillon'], ouverts: ['envoyee', 'ouverte', 'lue'], refuse: 'refusee', page: 'soumissions',
@@ -38,19 +38,19 @@ const DOCS = {
     motif: (d, auj) => (!ligne(d.client?.nom) ? 'Inscrivez le nom du client.' : totauxSoumission(d, d.lignes || []).net <= 0 ? 'Le total doit être plus grand que zéro.' : d.valide_jusqua && d.valide_jusqua < auj ? 'Cette soumission est échue : changez sa date de validité.' : ''),
     fiche: async (d) => { const t = totauxSoumission(d), options = (d.lignes || []).filter((l) => l.optionnel).length; return { titre: `Soumission n° ${d.numero}`, etiquette: options ? 'Total sans les options' : 'Total', montant: argentCents(t.total), sous: 'taxes comprises', lignes: [d.valide_jusqua && ['Valide jusqu’au', dateEcrite(d.valide_jusqua)], t.depot > 0 && ['Dépôt à la signature', argentCents(t.depot)], options > 0 && ['Options à choisir', String(options)]].filter(Boolean) }; },
     // Jamais le coûtant ni les heures : seulement ce que le document montre
-    contenu: async (d, db) => ({ extras: await (async () => { const ch = db && decidee(d) ? await db.un('chantiers', { soumission_id: d.id }) : null; return ch ? extrasAcceptes(db, ch.id) : []; })(), numero: d.numero, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ ...(l.inclus ? { inclus: true } : {}), nom: l.nom, description: l.description || '', quantite: Number(l.quantite), prix: Number(l.prix), optionnel: Boolean(l.optionnel) })), rabais: nombre(d.rabais), depot_pct: nombre(d.depot_pct), valide_jusqua: d.valide_jusqua || null, debut_prevu: d.debut_prevu || null, note: d.note || '', conditions: d.conditions || '', style: d.style || '', photos: d.photos || [] })
+    contenu: async (d, db) => ({ extras: await (async () => { const ch = db && decidee(d) ? await db.un('chantiers', { compagnie_id: d.compagnie_id, soumission_id: d.id }) : null; return ch ? extrasAcceptes(db, d, ch.id) : []; })(), numero: d.numero, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ ...(l.inclus ? { inclus: true } : {}), nom: l.nom, description: l.description || '', quantite: Number(l.quantite), prix: Number(l.prix), optionnel: Boolean(l.optionnel) })), rabais: nombre(d.rabais), depot_pct: nombre(d.depot_pct), valide_jusqua: d.valide_jusqua || null, debut_prevu: d.debut_prevu || null, note: d.note || '', conditions: d.conditions || '', style: d.style || '', photos: d.photos || [] })
   },
   extra: {
     table: 'extras', nom: (d) => `Extra : ${d.titre}`, bouton: 'Voir le changement', depart: ['propose'], ouverts: ['propose'], refuse: 'refuse', page: 'chantiers',
     premier: (d) => !d.envoye_le, envoi: (le) => ({ envoye_le: le }), motif: (d) => (nombre(d.montant) > 0 ? '' : 'Le prix doit être plus grand que zéro.'),
     fiche: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { titre: d.titre, etiquette: 'Prix du changement', montant: argentCents(taxes(cent(Number(d.montant)), d.sans_taxes).total), sous: 'taxes comprises', lignes: [c?.nom && ['Chantier', c.nom]].filter(Boolean) }; },
-    contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); const s = c?.soumission_id ? await db.un('soumissions', { id: c.soumission_id }) : null; return { soumission: s && decidee(s) ? { ...(await DOCS.soumission.contenu(s)), statut: s.statut, options_choisies: s.options_choisies || [], signature: vue(s.signature) } : null, autres: await extrasAcceptes(db, d.chantier_id, d.id), titre: d.titre, description: d.description || '', montant: cent(Number(d.montant)), chantier: { numero: c?.numero, nom: c?.nom || '' }, client: { nom: c?.client?.nom || '' } }; }
+    contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); const s = c?.soumission_id ? await db.un('soumissions', { id: c.soumission_id }) : null; return { soumission: s && decidee(s) ? { ...(await DOCS.soumission.contenu(s)), statut: s.statut, options_choisies: s.options_choisies || [], signature: vue(s.signature) } : null, autres: await extrasAcceptes(db, d, d.chantier_id, d.id), titre: d.titre, description: d.description || '', montant: cent(Number(d.montant)), chantier: { numero: c?.numero, nom: c?.nom || '' }, client: { nom: c?.client?.nom || '' } }; }
   },
   facture: {
     table: 'factures', nom: (d) => `Facture n° ${d.numero}`, bouton: 'Voir ma facture', depart: ['brouillon'], ouverts: ['envoyee'], page: 'factures',
     premier: (d) => d.statut === 'brouillon', envoi: (le) => ({ statut: 'envoyee', envoyee_le: le }), motif: (d) => (totauxFacture(d).total > 0 ? '' : 'Le total doit être plus grand que zéro.'),
     fiche: async (d, db, auj) => {
-      const c = await db.un('chantiers', { id: d.chantier_id }), t = etatFacture(d, await db.tous('paiements', { facture_id: d.id }), auj), payee = t.solde <= 0 && t.paye > 0;
+      const c = await db.un('chantiers', { id: d.chantier_id }), t = etatFacture(d, await db.tous('paiements', { compagnie_id: d.compagnie_id, facture_id: d.id }), auj), payee = t.solde <= 0 && t.paye > 0;
       return { titre: `Facture n° ${d.numero}`, etiquette: payee ? 'Payée au complet' : t.paye > 0 ? 'Solde à payer' : 'Montant à payer', montant: argentCents(payee ? t.total : t.solde), sous: 'taxes comprises', lignes: [!payee && d.echeance && ['À payer d’ici le', dateEcrite(d.echeance)], c?.nom && ['Chantier', c.nom], !payee && t.paye > 0 && ['Total de la facture', argentCents(t.total)], !payee && t.paye > 0 && ['Déjà payé', argentCents(t.paye)]].filter(Boolean) };
     },
     contenu: async (d, db) => { const c = await db.un('chantiers', { id: d.chantier_id }); return { numero: d.numero, type: d.type, client: { nom: d.client?.nom || '', adresse: d.client?.adresse || '' }, lignes: (d.lignes || []).map((l) => ({ nom: l.nom, montant: Number(l.montant), ...(l.description ? { description: l.description } : {}), ...(l.quantite ? { quantite: Number(l.quantite), prix: Number(l.prix) } : {}) })), retenue_pct: nombre(d.retenue_pct), le: d.le, echeance: d.echeance, note: d.note || '', chantier: c && { nom: c.nom || '', adresse: c.adresse || '' } }; }
@@ -121,7 +121,7 @@ export async function traiter(corps, deps) {
   const x = { posterPour, surTelephones, db, deps, membre, site, plusTard, maintenant, le, auj, bien, exiger, limiter, place, modifier, essayer, poster, prevenir: alerter, creerLead, ligne, texte, courrielValide, enTelephone, sha256, hasard, jourIci, courrielHtml };
 
   // Un courriel au client part de la boîte de l'entreprise, jamais de l'adresse du CRM : sans boîte reliée, rien ne part.
-  const parBoite = deps.envoiBoite || envoyerGmail;
+  const parBoite = deps.envoiBoite || envoyerGmail, prete = deps.boitePrete || boitePrete;
   const auClient = async (c, par, to, subject, message, lien, bouton, fiche = null, personnel = true, repondreA = '') => {
     const html = courrielHtml(c, message, lien, bouton, { fiche, repondre: true, personnel }), voie = await essayer(() => parBoite(x, c, par, { de: c.nom, to, subject, html, ...(repondreA ? { repondreA } : {}), texte: courrielTexte(message, lien, bouton, fiche) }));
     return { voie };
@@ -179,10 +179,12 @@ export async function traiter(corps, deps) {
         for (const s of await db.tous('soumissions', { compagnie_id: c.id, statut: DOCS.soumission.ouverts })) await essayer(async () => {
           // Une personne qui ne veut plus être contactée ne reçoit aucun rappel automatique
           if (s.lead_id && (await db.un('leads', { id: s.lead_id, compagnie_id: c.id }))?.ne_pas_appeler) return;
-          const suivis = (await db.tous('suivis', { genre: 'soumission', cible: s.id })).filter((x) => x.le >= s.envoyee_le).sort((a, b) => (a.le < b.le ? -1 : 1)), dernier = suivis.at(-1), relances = suivis.filter((x) => x.type === 'relance').length;
+          const suivis = (await db.tous('suivis', { compagnie_id: c.id, genre: 'soumission', cible: s.id })).filter((x) => x.le >= s.envoyee_le).sort((a, b) => (a.le < b.le ? -1 : 1)), dernier = suivis.at(-1), relances = suivis.filter((x) => x.type === 'relance').length;
           const envoi = (await db.tous('liens', { genre: 'soumission', cible: s.id })).filter((x) => x.courriel).sort((a, b) => (a.cree_le < b.cree_le ? 1 : -1))[0], attente = (maintenant - new Date(dernier?.le || s.envoyee_le)) / 864e5;
           // Trois jours, puis cinq jours de plus ; jamais plus de deux, jamais si le client attend notre réponse
           if (!envoi || relances > 1 || attente < (relances ? 5 : 3) || dernier?.type === 'question' || (s.valide_jusqua && s.valide_jusqua < auj)) return;
+          // Sans boîte reliée, rien ne partirait : ne pas entamer la limite du jour à chaque heure
+          if (!(await prete(x, c, envoi.par))) return;
           await compterEnvoi(x, c);
           const moi = await db.un('membres', { compagnie_id: c.id, courriel: envoi.par });
           const lien = await nouveauLien('soumission', s, envoi.courriel, envoi.par);
@@ -190,7 +192,7 @@ export async function traiter(corps, deps) {
           if ((await auClient(c, envoi.par, envoi.courriel, m.objet, `${m.message}\n\nPour ne plus recevoir de rappels, répondez simplement STOP.`, lien, DOCS.soumission.bouton, await DOCS.soumission.fiche(s, db, auj), true, await adresseReponses(x, c)))?.voie === 'gmail') { await suivre('soumission', s, 'relance', envoi.courriel, 'Relance automatique'); parties += 1; }
         });
       }
-      if (heure >= 9 && heure < 17 && rang > 0 && rang < 6) parties += (await essayer(() => enviesAuto(x, { abonne, verifie, essayer, compterEnvoi, auClient, modifier, nouveauLien, suivre, adresseReponses, ouverts: DOCS.soumission.ouverts, bouton: DOCS.soumission.bouton }))) || 0;
+      if (heure >= 9 && heure < 17 && rang > 0 && rang < 6) parties += (await essayer(() => enviesAuto(x, { prete, abonne, verifie, essayer, compterEnvoi, auClient, modifier, nouveauLien, suivre, adresseReponses, ouverts: DOCS.soumission.ouverts, bouton: DOCS.soumission.bouton }))) || 0;
       return bien({ parties, quickbooks: await essayer(() => suivreQuickBooks(x)) });
     }
 
@@ -239,14 +241,14 @@ export async function traiter(corps, deps) {
         if (lien.genre === 'soumission' && d.statut === 'envoyee' && (await db.maj('soumissions', d.id, { statut: 'ouverte', ouverte_le: le }, { statut: ['envoyee'] }))) await suivre('soumission', d, 'ouverture', '', nomClient);
         if (lien.genre === 'facture' && !d.vue_le && (await db.maj('factures', d.id, { vue_le: le }, { vue_le: null }))) await suivre('facture', d, 'ouverture', '', nomClient);
       }
-      const s = d.signature, chantier = lien.genre === 'soumission' && decidee(d) ? await db.un('chantiers', { soumission_id: d.id }) : null, dates = chantier ? await db.tous('affectations', { chantier_id: chantier.id }) : [];
+      const s = d.signature, chantier = lien.genre === 'soumission' && decidee(d) ? await db.un('chantiers', { compagnie_id: c.id, soumission_id: d.id }) : null, dates = chantier ? await db.tous('affectations', { compagnie_id: c.id, chantier_id: chantier.id }) : [];
       // Une facture reprend les conditions que le client a signées, sinon celles de l'entreprise
       const vendue = lien.genre === 'facture' && d.chantier_id ? await db.un('soumissions', { id: (await db.un('chantiers', { id: d.chantier_id }))?.soumission_id || '00000000-0000-0000-0000-000000000000' }) : null;
       return bien({ genre: lien.genre, ...maison, essai, version, echue, ouvert, document: { ...contenu, statut: d.statut, options_choisies: d.options_choisies || null, signature: s ? { nom: s.nom, image: s.image, date: s.date } : null },
         reglages: { conditions: lien.genre === 'facture' ? vendue?.conditions || r?.conditions || '' : '', no_tps: r?.no_tps || '', no_tvq: r?.no_tvq || '', paiement_texte: essai ? '' : r?.paiement_texte || '', interac_courriel: essai ? '' : r?.interac_courriel || '' },
-        ...(lien.genre === 'facture' ? { etat: { ...etatFacture(d, await db.tous('paiements', { facture_id: d.id }), auj), enLigne: await paiementOffert(x, c) } } : {}),
+        ...(lien.genre === 'facture' ? { etat: { ...etatFacture(d, await db.tous('paiements', { compagnie_id: d.compagnie_id, facture_id: d.id }), auj), enLigne: await paiementOffert(x, c) } } : {}),
         ...(chantier && chantier.statut !== 'annule' ? { chantier: { statut: chantier.statut, debut: dates.map((a) => a.debut).sort()[0] || null, fin: dates.map((a) => a.fin).sort().at(-1) || null } } : {}),
-        echanges: (await db.tous('suivis', { genre: lien.genre, cible: d.id })).filter((x) => ['question', 'reponse'].includes(x.type)).sort((a, b) => (a.le < b.le ? -1 : 1)).map((x) => ({ type: x.type, texte: x.texte, par: x.par, le: x.le })) });
+        echanges: (await db.tous('suivis', { compagnie_id: c.id, genre: lien.genre, cible: d.id })).filter((x) => ['question', 'reponse'].includes(x.type)).sort((a, b) => (a.le < b.le ? -1 : 1)).map((x) => ({ type: x.type, texte: x.texte, par: x.par, le: x.le })) });
     }
     if (action === 'lu') {
       if (lien.genre === 'soumission' && corps.apercu !== true && (await db.maj('soumissions', d.id, { statut: 'lue', lue_le: le }, { statut: ['envoyee', 'ouverte'] }))) await suivre('soumission', d, 'lecture', '', nomClient);

@@ -54,17 +54,22 @@ async function acces(x, b, neuf) {
 }
 const droitPerdu = (err) => err.statut === 401 || (err.statut === 403 && /insufficient|permission|scope/i.test(`${err.code} ${err.message}`));
 
-// Rend « gmail » si c'est parti, « perdu » si la personne doit relier son compte de nouveau, « panne » sinon, et null si rien n'est relié
-export async function envoyerGmail(x, c, par, m) {
+// La boîte d'où cette personne peut envoyer maintenant, sinon rien
+export async function boitePrete(x, c, par) {
   if (!par || !(offert(x, c.id) || outlookOffert(x))) return null;
   const b = await boiteDe(x, c.id, par);
-  if (!b?.actif) return null;
+  if (!b?.actif || !(b.fournisseur === 'outlook' ? outlookOffert(x) : offert(x, c.id))) return null;
   // Un accès retiré ou réduit à l'équipe de chantier n'envoie plus rien
   const membre = await x.db.un('membres', { compagnie_id: c.id, courriel: par });
-  if (!membre || membre.role === 'equipe') return null;
+  return membre && membre.role !== 'equipe' ? b : null;
+}
+
+// Rend « gmail » si c'est parti, « perdu » si la personne doit relier son compte de nouveau, « panne » sinon, et null si rien n'est relié
+export async function envoyerGmail(x, c, par, m) {
+  const b = await boitePrete(x, c, par);
+  if (!b) return null;
   const mime = ecrireMessage({ ...m, adresse: b.adresse });
-  if (b.fournisseur === 'outlook') return outlookOffert(x) ? envoyerOutlook(x, b, mime) : null;
-  if (!offert(x, c.id)) return null;
+  if (b.fournisseur === 'outlook') return envoyerOutlook(x, b, mime);
   const raw = pourUrl(mime);
   try {
     try { await x.deps.gmail('envoyer', { raw }, await acces(x, b)); } catch (err) {

@@ -213,7 +213,7 @@ const ouvertes = (x) => Boolean(x.deps.creerCompte && x.deps.config?.inscription
 // ---------- Payer une facture : depuis la page du client ----------
 export const paiementOffert = async (x, c) => Boolean(verifie(x, c) && stripePour(x, c.id) && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })));
 export async function payer(x, { d, c, titre, client }) {
-  const stripe = stripePour(x, c.id), b = stripe && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })), { solde } = etatFacture(d, await x.db.tous('paiements', { facture_id: d.id }), x.auj);
+  const stripe = stripePour(x, c.id), b = stripe && (await x.db.un('branchements', { compagnie_id: c.id, genre: 'stripe', actif: true })), { solde } = etatFacture(d, await x.db.tous('paiements', { compagnie_id: c.id, facture_id: d.id }), x.auj);
   x.exiger(b, 'Le paiement en ligne n’est pas offert par cette entreprise.');
   x.exiger(solde >= 0.5, 'Cette facture est déjà payée.', 409);
   await x.limiter(`payer:${d.id}`, 20, 1, 'Trop d’essais. Appelez-nous plutôt.');
