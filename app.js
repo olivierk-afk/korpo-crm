@@ -393,14 +393,42 @@ $('connexion').addEventListener('submit', async (ev) => {
   const bouton = ev.target.querySelector('.lg-submit'), courriel = $('c-courriel').value.trim();
   if (bouton.disabled) return;
   bouton.disabled = true;
+  const mdp = $('c-mdp').value;
   try {
-    await base.connecter(courriel, $('c-mdp').value);
+    await base.connecter(courriel, mdp);
     try { if ($('c-souvenir').checked) localStorage.setItem(souvenir, courriel); else localStorage.removeItem(souvenir); } catch { /* stockage refusé */ }
-    $('c-mdp').value = '';
-    await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.');
+    // Au plus 3 appareils à la fois : celui-ci vient d'ouvrir une session, on vérifie avant d'entrer
+    const v = await base.appelClient({ action: 'appareil_verifier' });
+    if (!v.ok) {
+      await base.deconnecter();
+      if (v.refuseAppareil) tropDAppareils(courriel, mdp); else dire(v.erreur || 'La connexion a échoué.', 'error');
+    } else {
+      $('c-mdp').value = '';
+      await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.');
+    }
   } catch { dire('Courriel ou mot de passe incorrect.', 'error'); }
   bouton.disabled = false;
 });
+// Sortie si quelqu'un se retrouve enfermé : un code au courriel du compte déconnecte tous ses appareils
+function tropDAppareils(courriel, mdp) {
+  formulaire({ titre: 'Trop d’appareils à la fois', aide: 'Ce compte est déjà ouvert sur 3 appareils. Fermez-en un, ou déconnectez-les tous : un code part par courriel pour confirmer que c’est bien vous.', champs: [],
+    bouton: 'Déconnecter tous mes appareils',
+    envoyer: async () => {
+      const r = await base.appelClient({ action: 'appareils_code_envoyer', courriel, mdp });
+      if (!r.ok) { dire(r.erreur, 'error'); return false; }
+      saisirCodeAppareils(courriel, mdp);
+    } });
+}
+function saisirCodeAppareils(courriel, mdp) {
+  formulaire({ titre: 'Entrez le code reçu par courriel', aide: `Un code à 6 chiffres vient de partir vers ${courriel}. Il fonctionne 15 minutes.`,
+    champs: [{ nom: 'code', titre: 'Code à 6 chiffres', requis: true }], bouton: 'Confirmer',
+    envoyer: async (v) => {
+      const r = await base.appelClient({ action: 'appareils_code_confirmer', courriel, code: v.code });
+      if (!r.ok) { dire(r.erreur, 'error'); return false; }
+      dire('Vos appareils sont déconnectés. Reconnexion…');
+      await essayer(async () => { await base.connecter(courriel, mdp); location.reload(); }, 'Reconnectez-vous à la main.');
+    } });
+}
 // Mot de passe oublié : le lien reçu par courriel ramène ici. Même réponse que le compte existe ou non.
 $('c-oublie').addEventListener('click', async () => {
   const courriel = $('c-courriel').value.trim();

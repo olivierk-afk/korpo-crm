@@ -14,7 +14,7 @@ export function baseEssai(genre) {
   let n = 0, hasard = 7;
   const id = (p) => `${p}-${++n}`, alea = () => { hasard = (hasard * 16807) % 2147483647; return hasard / 2147483647; };
   const demo = ['toiture', 'equipe'].includes(genre), courriel = genre === 'equipe' ? 'samuel@exemple.test' : 'a@exemple.test';
-  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'courriels', 'boites', 'appareils', 'autres'].map((t) => [t, []]));
+  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'courriels', 'boites', 'appareils', 'appareils_codes', 'autres'].map((t) => [t, []]));
   let etapes = [], preferences = null;
   const mettre = (t, x) => { const l = { id: x.id || id(t), compagnie_id: 'c1', ...x }; T[t].push(l); return l; };
   const compagnie = { id: 'c1', nom: 'Toitures Essai', couleur: '#26364a', accent: '#f2b04a', adresse: '1, rue Fictive, Longueuil', telephone: '450 555-0100', courriel: 'info@exemple.test', rbq: '0000-0000-00', production: true };
@@ -266,7 +266,15 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
   // Faux livreur d'alertes
   etat.pousses = []; etat.pushRefus = {};
   const pousser = async (a, m) => { if (etat.pushRefus[a.endpoint]) throw Object.assign(new Error('refus'), { statut: etat.pushRefus[a.endpoint] }); etat.pousses.push({ ...copie(m), a: a.endpoint }); };
+  // Au plus 3 appareils à la fois : etat.appareilsAutres compte les AUTRES sessions déjà ouvertes avant l'essai
+  etat.appareilsAutres = etat.appareilsAutres || 0; etat.appareilsLiberes = false;
+  const appareilsEssai = {
+    verifier: async (_uid, _sid) => etat.appareilsAutres < 3,
+    liberer: async (_uid) => { etat.appareilsAutres = 0; etat.appareilsLiberes = true; },
+    verifierMotDePasse: async (c, m) => (m === 'essai' && c === courriel ? 'u1' : null),
+  };
   const deps = () => ({ db, lireWeb, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: etat.ip || '0.0.0.0', agent: 'essai', cron: false, membre: null,
+    membreId: etat.connecte ? 'u1' : null, sessionId: etat.connecte ? 'sess-neuve' : null, appareils: appareilsEssai,
     registre: async (n) => { if (etat.registrePanne) throw new Error('registre'); return copie(etat.registre?.[n] || null); },
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
     ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, outlook, pousser, lireCourriel, piecesRecues, coffre: coffreEssai, telephonie, creerCompte: async (c, m) => { if (m === 'motdepasse-fuite') throw Object.assign(new Error('faible'), { code: 'weak_password' }); etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },

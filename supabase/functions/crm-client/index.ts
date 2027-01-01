@@ -218,9 +218,15 @@ Deno.serve(async (req: Request) => {
     prendre: async (cle: string, max: number, depuis: string) => ok(await sb.rpc("crm_essai_prendre", { p_cle: cle, p_max: max, p_depuis: depuis })) === true
   };
 
-  let membre: string | null = null;
+  let membre: string | null = null, membreId: string | null = null, sessionId: string | null = null;
   const jwt = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim(), horloge = req.headers.get("x-cron-secret") || "";
-  if (jwt && jwt.split(".").length === 3) { const { data } = await sb.auth.getUser(jwt); membre = String(data?.user?.email || "").toLowerCase() || null; }
+  if (jwt && jwt.split(".").length === 3) {
+    const { data } = await sb.auth.getUser(jwt);
+    membre = String(data?.user?.email || "").toLowerCase() || null;
+    membreId = data?.user?.id || null;
+    // La session en cours : un champ du jeton déjà vérifié par getUser, pas besoin d'un autre appel
+    try { const p = jwt.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"); sessionId = String(JSON.parse(atob(p.padEnd(p.length + (4 - p.length % 4) % 4, "="))).session_id || "") || null; } catch (_e) { /* jeton sans ce champ */ }
+  }
 
   // Le même secret d'horloge que le portail, gardé dans le Vault de la base
   const cron = horloge ? ok(await sb.rpc("korpo_verifier_secret_cron", { p: horloge })) === true : false;
@@ -231,7 +237,12 @@ Deno.serve(async (req: Request) => {
   let corps: any = null, brut = "";
   if (Number(req.headers.get("content-length") || 0) <= max) { try { brut = await lireCorps(req, max); if (brut && !canal) corps = JSON.parse(brut); } catch (_e) { /* corps illisible */ } }
   const r = await traiter(corps, {
-    db, courriel, membre, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
+    db, courriel, membre, membreId, sessionId, site: SITE, cron, adresse: `${env("SUPABASE_URL")}/functions/v1/crm-client`,
+    appareils: {
+      verifier: async (userId: string, sid: string) => ok(await sb.rpc("crm_verifier_appareil", { p_user: userId, p_session: sid })) === true,
+      liberer: async (userId: string) => { await sb.rpc("crm_liberer_appareils", { p_user: userId }); },
+      verifierMotDePasse: async (email: string, mdp: string) => { const { data, error } = await sb.auth.signInWithPassword({ email, password: mdp }); return error ? null : data.user.id; },
+    },
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
     placePhotos: async (id: string) => ok(await sb.rpc("crm_photos_place", { p_compagnie: id })),
