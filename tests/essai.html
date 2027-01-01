@@ -858,7 +858,7 @@ async function activites() {
   // Mêmes conditions au bas de la facture ; le profit part de la gauche du graphique
   { const f0 = T.factures.find((x) => x.compagnie_id === 'c1' && T.chantiers.some((c) => c.id === x.chantier_id)), ch = T.chantiers.find((c) => c.id === f0.chantier_id), s = T.soumissions.find((x) => x.compagnie_id === 'c1'); ch.soumission_id = s.id; s.conditions = 'Garantie fictive de cinq ans.';
     await aller('tableau', 300); await aller('factures/' + f0.id, 900); verifier(/Garantie fictive de cinq ans/.test($('p-factures').querySelector('.doc')?.textContent || ''), 'la facture reprend les conditions de la soumission');
-    await aller('rentabilite', 900); const e0 = [...$('p-rentabilite').querySelectorAll('.cascade .etage u')]; verifier(e0.length > 2 && parseFloat(e0.at(-1).style.left) === 0 && parseFloat(e0[1].style.left) > 0, 'graphique : le profit à gauche, les coûts retirés par la droite', JSON.stringify(e0.map((u) => u.getAttribute('style')))); }
+    await aller('rentabilite', 900); const z = $('p-rentabilite'), l = [...z.querySelectorAll('.rent-ligne b')].map((x) => Number(x.textContent.replace(/[^0-9-]/g, ''))); verifier(l.length > 4 && z.querySelector('.rent-heros') && Math.abs(l[0] - l.slice(1, -3).reduce((a, b) => a + b, 0) - l.at(-3)) <= 3 && Math.abs(l.at(-3) - l.at(-2) - l.at(-1)) <= 2, 'calcul : vendu − coûts = marge, marge − frais = profit', JSON.stringify(l)); await clic('[data-vue="chantiers"]', z); verifier(z.querySelectorAll('.rent-fiche').length > 0 && !z.querySelector('[data-partie=chantiers]').hidden, 'une fiche par chantier'); await clic('[data-vue="resume"]', z); }
   // Pas de chantier sans adresse ni coordonnées
   { const x = T.leads.find((y) => y.compagnie_id === 'c1' && !['service', 'perdu'].includes(y.etape) && !T.chantiers.some((c) => c.lead_id === y.id) && !T.soumissions.some((s) => s.lead_id === y.id)); Object.assign(x, { adresse: '', telephone: '', courriel: '', etape: 'nego' }); const n = T.chantiers.length;
     await aller('tableau', 300); await aller('pipeline/' + x.id, 900); const bt = [...$('pipe-page').querySelectorAll('button')].find((b) => /gagné/i.test(b.textContent)); bt?.click(); await attendre(900); for (let k = 0; k < 2 && !/Avant de créer/.test(d.querySelector('dialog[open]')?.textContent || ''); k += 1) { d.querySelector('dialog[open] form')?.requestSubmit(); await attendre(900); }
@@ -1218,6 +1218,25 @@ async function connexion() {
   verifier((await api({ action: 'appareils_code_envoyer', courriel: 'a@exemple.test', mdp: 'essai' })).ok === false, 'au plus 3 codes par jour pour ce courriel');
 }
 // Double vérification obligatoire pour un propriétaire, avec une sortie (codes de récupération) si le téléphone se perd
+async function cles() {
+  partie = 'Face ID et mot de passe : '; await charger('essai');
+  verifier(!$('c-passkey').hidden, 'le bouton Face ID est à la connexion');
+  $('c-passkey').click(); await attendre(900);
+  verifier(!$('app').hidden, 'Face ID fait entrer dans le CRM');
+  await clic('[data-compte="passkey"]', $('menu-compte')); await attendre(300);
+  verifier(ouverte() && !fen().querySelector('.retirer'), 'menu : activer, rien à retirer au départ');
+  await envoyer();
+  verifier(etat.passkeys.length === 1, 'Face ID activé');
+  await clic('[data-compte="passkey"]', $('menu-compte')); await attendre(300);
+  await clic('.retirer', fen()); await attendre(300);
+  verifier(etat.passkeys.length === 0, 'Face ID retiré');
+  // Le lien « mot de passe oublié » : la fenêtre s'ouvre par-dessus le CRM, le ✕ laisse dedans
+  etat.recuperation(); await attendre(300);
+  verifier(ouverte() && /✕/.test(fen().textContent), 'nouveau mot de passe demandé, avec la façon de le faire plus tard');
+  await clic('[data-fermer]', fen()); await attendre(300);
+  verifier(!ouverte() && !$('app').hidden, 'le ✕ ferme et on est dans le CRM');
+}
+
 async function mfa() {
   partie = 'Double vérification : '; await charger('essai');
   // La double vérification n'est pas obligatoire : un propriétaire sans application entre directement
@@ -1233,6 +1252,6 @@ async function mfa() {
   verifier(!$('app').hidden, 'le bon code laisse entrer');
 }
 
-for (const f of (new URLSearchParams(location.search).get('parties') || 'activites,automatisations,messages,pipeline,production,finir,depot,virements,sansDepot,guide,fin,gagne,metier,client,chantier,comptable,services,abonnement,lignes,gmail,livres,importation,horsLigne,argent,retours,fiches,coordonnees,verification,budget,styles,regles,limite,agendaFiltres,haut,marque,avis,cloche,telephone,taux,vendeur,connexion,mfa').split(',').map((n) => ({ activites, automatisations, messages, listesPretes, resumeRdv, ouverture, connu, pointage, courriels, rdv, fiche, gagnes, mainoeuvre, agendaFiltres, limite, regles, styles, budget, verification, pipeline, production, finir, depot, virements, sansDepot, guide, fin, gagne, metier, client, chantier, comptable, services, abonnement, lignes, gmail, livres, importation, horsLigne, argent, retours, fiches, coordonnees, haut, marque, avis, cloche, telephone, taux, vendeur, connexion, mfa })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
+for (const f of (new URLSearchParams(location.search).get('parties') || 'activites,automatisations,messages,pipeline,production,finir,depot,virements,sansDepot,guide,fin,gagne,metier,client,chantier,comptable,services,abonnement,lignes,gmail,livres,importation,horsLigne,argent,retours,fiches,coordonnees,verification,budget,styles,regles,limite,agendaFiltres,haut,marque,avis,cloche,telephone,taux,vendeur,connexion,mfa,cles').split(',').map((n) => ({ activites, automatisations, messages, listesPretes, resumeRdv, ouverture, connu, pointage, courriels, rdv, fiche, gagnes, mainoeuvre, agendaFiltres, limite, regles, styles, budget, verification, pipeline, production, finir, depot, virements, sansDepot, guide, fin, gagne, metier, client, chantier, comptable, services, abonnement, lignes, gmail, livres, importation, horsLigne, argent, retours, fiches, coordonnees, haut, marque, avis, cloche, telephone, taux, vendeur, connexion, mfa, cles })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
 document.getElementById('resume').textContent = (resultats.every((r) => r[0] === '✓') ? `✓ Tout passe (${resultats.length})\n` : `✗ ${resultats.filter((r) => r[0] === '✗').length} échec(s) sur ${resultats.length}\n`) + resultats.join('\n'); window.fini = true;
 </script></body></html>

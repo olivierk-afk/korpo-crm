@@ -37,11 +37,4 @@ export function colonnes(points, { cible = 0, nomCible = 'Objectif', format = co
 export function barresCouchees(lignes, { attribut = '', max = Math.max(1, ...lignes.map((l) => Math.abs(l.valeur))) } = {}) {
   return `<div class="couchees">${lignes.map((l) => { const x = attribut && l.id ? `button type="button" ${attribut}="${e(l.id)}"` : 'div'; return `<${x} class="couchee"${l.bulle ? ` data-bulle="${e(l.bulle)}"` : ''}><span>${l.nom}</span><b>${l.texte}</b><i><u class="${l.valeur < 0 ? 'neg' : ''}" style="width:${(Math.abs(l.valeur) / max) * 100}%"></u></i>${l.detail ? `<small>${l.detail}</small>` : ''}</${x.split(' ')[0]}>`; }).join('')}</div>`;
 }
-// Où va chaque dollar : du revenu au profit, chaque coût retire sa part
-export function cascade(revenu, couts, resultat, nomResultat) {
-  let fait = 0; // les coûts se retirent du revenu par la droite ; ce qui reste, à gauche, est le profit
-  const p = (v) => `${revenu > 0 ? Math.max(0, Math.min(100, (v / revenu) * 100)) : 0}%`, part = (v) => (revenu > 0 ? pourcent((v / revenu) * 100) : '—');
-  const rang = (nom, v, gauche, large, classe) => `<div class="etage ${classe}" data-bulle="${e(`${nom}|${argent(v)}|${part(v)} du revenu`)}"><span>${nom}</span><i><u style="left:${p(gauche)};width:${p(large)}"></u></i><b>${argent(v)}</b><small>${part(v)}</small></div>`;
-  return `<div class="cascade">${rang('Revenu', revenu, 0, revenu, 'total')}${couts.filter(([, v]) => v > 0).map(([n, v]) => { const debut = fait; fait += v; return rang(n, v, Math.max(0, revenu - fait), Math.min(v, Math.max(0, revenu - debut)), 'cout'); }).join('')}${rang(nomResultat, resultat, 0, Math.max(0, resultat), resultat < 0 ? 'total perte' : 'total gain')}</div>`;
-}
 export const legende = (series) => `<div class="legende">${series.map(([n, c]) => `<span><i class="point" style="--c:${c}"></i>${e(n)}</span>`).join('')}</div>`;

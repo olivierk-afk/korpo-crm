@@ -1,14 +1,14 @@
 // Rentabilité : où va chaque dollar, quels travaux et quelles équipes rapportent, quel prix demander.
 import { sousCible, ymd, plusJours, argent, argentCents, pourcent, heuresTexte, heuresDe, nombre, cent, somme, CATEGORIES, margeDe, partFrais, seuilMensuel, prixPourMarge, tauxEquipes, HEURES_JOUR, surChantier } from './calcul.js';
-import { $, e, peindre, onglets, vide, kpi, telecharger, csv } from './outils.js';
+import { $, e, peindre, onglets, vide, telecharger, csv } from './outils.js';
 import { S, bilan, completer, dans, equipeDe, employeDe, nomChantier, nomStatut, equipesMaison, membresDe } from './donnees.js';
 import { equipesDe } from './chantiers.js';
-import { cascade, barresCouchees } from './graphiques.js';
+import { barresCouchees } from './graphiques.js';
 
 export const tables = ['chantiers', 'budgets', 'extras', 'depenses', 'heures', 'taux', 'employes', 'equipes', 'affectations'];
 const zone = $('p-rentabilite');
 const saisi = {};
-let outils = {}, detail = false, quels = 'tous', periode = 'annee', axe = 'service', tri = ['pct', 1];
+let outils = {}, vue = 'resume', quels = 'tous', periode = 'annee', axe = 'service', tri = 'pire';
 const PERIODES = { annee: ['Cette année', () => `${ymd().slice(0, 4)}-01-01`], '90': ['90 derniers jours', () => plusJours(ymd(), -90)], '365': ['12 derniers mois', () => plusJours(ymd(), -365)], tout: ['Depuis le début', () => '0000'] };
 const fini = (c) => c.fin_reelle || ymd(new Date(c.maj_le));
 
@@ -35,7 +35,6 @@ export function regrouper(liste, selon) {
   for (const x of liste) for (const [nom, part] of parts(x, selon)) { const g = par.get(nom) || { nom, revenu: 0, marge: 0, heures: 0, nb: 0 }; g.revenu += x.b.revenu * part; g.marge += x.b.marge.projetee * part; g.heures += x.b.heuresProjetees * part; g.nb += 1; par.set(nom, g); }
   return [...par.values()].map((g) => ({ ...g, pct: margeDe(g.revenu, g.revenu - g.marge), heure: g.heures ? g.marge / g.heures : null })).sort((a, b) => (selon === 'mois' ? a.nom.localeCompare(b.nom) : b.marge - a.marge));
 }
-const COLONNES = [['nom', 'Chantier', (x) => nomChantier(x.c)], ['revenu', 'Revenu', (x) => x.b.revenu], ['couts', 'Coûts', (x) => x.b.couts.projete], ['marge', 'Marge', (x) => x.b.marge.projetee], ['pct', '%', (x) => x.b.pct ?? -1e9], ['ecart', 'Écart au prévu', (x) => x.b.couts.prevu - x.b.couts.projete], ['heure', 'Marge par heure', (x) => x.b.margeHeure ?? -1e9], ['profit', 'Profit', (x) => x.b.profit]];
 
 function calculs(t) {
   const r = S.reglages, equipes = equipesMaison(), gens = S.employes.filter(surChantier).length, choisir = (id, vide, defaut = '') => `<label>Équipe<select id="${id}"><option value="">${vide}</option>${equipes.map((q) => `<option value="${e(q.id)}"${(saisi[id] ?? defaut) === q.id ? ' selected' : ''}>${e(q.nom)} (${membresDe(q.id).length})</option>`).join('')}</select></label>`, marge = t.pct === null ? nombre(r.marge_cible) || 30 : Math.round(t.pct * 10) / 10, champ = (id, nom, v, pas = 'any') => `<label>${nom}<input id="${id}" type="number" min="0" step="${pas}" inputmode="decimal" value="${saisi[id] ?? v}"></label>`;
@@ -55,19 +54,33 @@ function calculer() {
   poser('taux', !personnel.taux ? '<p class="aide">Inscrivez le taux horaire de vos employés dans la page « Équipe » : ce calcul se fera tout seul.</p>' : rang('À facturer par heure', argentCents(facturer), 'gros') + (heures ? rang(`Par mois, pour ${heuresTexte(heures)}`, argent(facturer * heures)) : '') + rang('Paie et charges, en moyenne', argentCents(personnel.taux)) + sans(personnel) + rang('Frais généraux', argentCents(parHeure)) + rang('Profit', argentCents(facturer - base)) + (v('k-fraisb') ? '' : '<p class="aide mal">Inscrivez vos frais généraux : loyer, camions, assurances, bureau. Sans eux, votre taux est trop bas et le nombre d’heures ne le change pas.</p>'));
 }
 
+const TRIS = { pire: ['Les moins payants d’abord', (a, b) => (a.b.pct ?? -1e9) - (b.b.pct ?? -1e9)], profit: ['Les plus gros profits d’abord', (a, b) => b.b.profit - a.b.profit], revenu: ['Les plus gros contrats d’abord', (a, b) => b.b.revenu - a.b.revenu], nom: ['Par nom', (a, b) => nomChantier(a.c).localeCompare(nomChantier(b.c), 'fr')] };
+const surCent = (v, total) => (total > 0 ? `${nombre(Math.round((v / total) * 100))} $ sur 100 $` : '');
+// Le calcul se lit de haut en bas, comme une facture : ce qu'on a vendu, moins chaque coût, égale ce qui reste
+function calcul(t) {
+  const ligne = (signe, nom, v, classe = 'moins') => `<div class="rent-ligne ${classe}"><i>${signe}</i><span>${nom}</span><b>${argent(v)}</b><small>${surCent(v, t.revenu)}</small>${classe === 'moins' ? `<u><em style="width:${t.revenu > 0 ? Math.max(0, Math.min(100, (v / t.revenu) * 100)) : 0}%"></em></u>` : ''}</div>`;
+  return `<div class="rent-calcul">${ligne('', 'Ce que vous avez vendu', t.revenu, 'total')}${t.couts.filter(([, v]) => v > 0).map(([n, v]) => ligne('−', n, v)).join('')}${ligne('=', 'Reste après les travaux (marge)', t.marge, 'total')}${t.frais ? ligne('−', 'Frais généraux (loyer, camions, bureau)', t.frais) : ''}${ligne('=', t.profit < 0 ? 'Perte' : 'Profit', t.profit, `total ${t.profit < 0 ? 'perte' : 'gain'}`)}</div>`;
+}
+function fiche({ c, b }, cible) {
+  const alerte = b.alertes.find((a) => a[0] !== 'info'), bas = sousCible(b.pct, cible), ecart = b.couts.prevu - b.couts.projete, chiffre = (nom, v, classe = '') => `<span class="${classe}"><small>${nom}</small><b>${argent(v)}</b></span>`;
+  return `<button type="button" class="rent-fiche" data-ouvrir="${e(c.id)}"><span class="rent-haut"><b>${e(nomChantier(c))}</b><small>${nomStatut(c.statut)}</small><strong class="${bas || b.marge.projetee < 0 ? 'mal' : 'bien'}">${b.pct === null ? '—' : `${pourcent(b.pct)} de marge`}</strong></span>
+    <span class="rent-egal">${chiffre('Vendu', b.revenu)}<i>−</i>${chiffre('Coûte', b.couts.projete)}<i>=</i>${chiffre('Reste', b.marge.projetee, b.marge.projetee < 0 ? 'mal' : '')}</span>
+    <span class="rent-bas">${b.fraisGeneraux ? `<small>Après les frais généraux : <b class="${b.profit < 0 ? 'mal' : ''}">${argent(b.profit)}</b></small>` : ''}${b.margeHeure === null ? '' : `<small>${argent(b.margeHeure)} par heure travaillée</small>`}${b.couts.prevu ? `<small class="${ecart < 0 ? 'mal' : 'bien'}">${argent(Math.abs(ecart))} ${ecart < 0 ? 'de plus' : 'de moins'} que prévu</small>` : ''}${alerte ? `<small class="mal">${e(alerte[1])}</small>` : ''}</span></button>`;
+}
+
 export function dessiner() {
   if (zone.querySelector('.calculette :is(input, select):focus')) return;
-  const liste = chantiersRentables(), t = totaliser(liste), cible = nombre(S.reglages.marge_cible), groupes = regrouper(liste, axe), [cle, sens] = tri, valeur = COLONNES.find(([c]) => c === cle)[2];
-  const triee = [...liste].sort((a, b) => { const x = valeur(a), y = valeur(b); return (typeof x === 'string' ? x.localeCompare(y, 'fr') : x - y) * sens; }), nbSous = liste.filter((x) => sousCible(x.b.pct, cible)).length, frais = partFrais(S.reglages);
-  peindre(zone, `<div class="tete"><div><h1>Rentabilité</h1><p>${liste.length} chantier${liste.length > 1 ? 's' : ''} · projeté à la fin des travaux, avant taxes</p></div>${onglets([['tous', 'Tous'], ['cours', 'En cours'], ['termine', 'Terminés']], quels, 'data-quels')}<select class="ui-input" id="rent-periode" aria-label="Période des chantiers terminés"${quels === 'cours' ? ' disabled' : ''}>${Object.entries(PERIODES).map(([k, [n]]) => `<option value="${k}"${k === periode ? ' selected' : ''}>${n}</option>`).join('')}</select><button type="button" class="ui-btn ui-btn-outline" data-csv>Télécharger pour Excel</button></div>
-    ${!liste.length ? `<section class="ui-card">${vide('Dès qu’un chantier commence, sa rentabilité s’affiche ici : revenu, coûts, marge et profit.')}</section>` : `
-    <div class="kx-kpis trois">${kpi('Profit prévu', `<span class="${t.profit < 0 ? 'mal' : ''}">${argent(t.profit)}</span>`, frais ? `après ${argent(t.frais)} de frais généraux` : nombre(S.reglages.frais_generaux) ? 'frais généraux non retirés : inscrivez votre objectif de ventes dans Réglages' : 'frais généraux à inscrire dans Réglages', 'nuit')}${kpi('Marge brute', argent(t.marge), `${pourcent(t.pct, 1)} du revenu${cible ? ` · cible ${pourcent(cible)}` : ''}`)}${kpi('Sous la cible', cible ? String(nbSous) : '—', cible ? `sur ${liste.length} chantiers` : 'marge cible à inscrire dans Réglages')}</div>
-    <details class="kx-detail"${detail ? ' open' : ''}><summary class="ui-btn ui-btn-outline">Voir le détail</summary>
-    <div class="kx-kpis">${kpi('Marge par heure', t.heures ? argentCents(t.marge / t.heures) : '—', `${heuresTexte(t.heures)} de travail`)}</div>
-    <div class="deux-colonnes egales"><section class="ui-card"><h2 class="ui-title">Où va chaque dollar</h2>${cascade(t.revenu, [...t.couts, ['Frais généraux', t.frais]], t.profit, t.profit < 0 ? 'Perte' : 'Profit')}</section>
-      <section class="ui-card"><div class="titre-ligne"><h2 class="ui-title">Ce qui rapporte</h2>${onglets([['service', 'Service'], ['equipe', 'Équipe'], ['mois', 'Mois']], axe, 'data-axe')}</div>${barresCouchees(groupes.map((g) => ({ nom: e(axe === 'mois' && g.nom !== 'En cours' ? new Date(`${g.nom}-15T12:00:00`).toLocaleDateString('fr-CA', { month: 'long', year: 'numeric' }) : g.nom), valeur: g.marge, texte: argent(g.marge), detail: `${pourcent(g.pct)} de marge${g.heure === null ? '' : ` · ${argent(g.heure)} par heure`} · ${argent(g.revenu)} de travaux`, bulle: `${g.nom}|Marge : ${argent(g.marge)}|Revenu : ${argent(g.revenu)}|${heuresTexte(g.heures)}` })))}</section></div>
-    <section class="ui-card"><h2 class="ui-title">Chantier par chantier</h2><div class="table-tour" data-defile="rentabilite"><table class="ui-table"><thead><tr>${COLONNES.map(([c, n]) => `<th aria-sort="${c === cle ? (sens > 0 ? 'ascending' : 'descending') : 'none'}"><button type="button" data-tri="${c}">${n}${c === cle ? (sens > 0 ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>${triee.map(({ c, b }) => { const ecart = b.couts.prevu - b.couts.projete; return `<tr data-ouvrir="${e(c.id)}" tabindex="0"><td><b>${e(nomChantier(c))}</b><small class="sous">${nomStatut(c.statut)}${b.alertes.find((a) => a[0] !== 'info') ? ` · <span class="mal">${e(b.alertes.find((a) => a[0] !== 'info')[1])}</span>` : ''}</small></td><td>${argent(b.revenu)}</td><td>${argent(b.couts.projete)}</td><td>${argent(b.marge.projetee)}</td><td class="${sousCible(b.pct, cible) ? 'mal' : ''}">${pourcent(b.pct)}</td><td class="${ecart < 0 ? 'mal' : 'bien'}">${b.couts.prevu ? `${ecart < 0 ? '− ' : '+ '}${argent(Math.abs(ecart))}` : '—'}</td><td>${b.margeHeure === null ? '—' : argent(b.margeHeure)}</td><td class="${b.profit < 0 ? 'mal' : ''}">${argent(b.profit)}</td></tr>`; }).join('')}</tbody></table></div></section>`}
-    <h2 class="ui-title separe">Calculs rapides</h2>${calculs(t)}</details>`);
+  const liste = chantiersRentables(), t = totaliser(liste), cible = nombre(S.reglages.marge_cible), groupes = regrouper(liste, axe), frais = partFrais(S.reglages);
+  const triee = [...liste].sort(TRIS[tri][1]), sous = liste.filter((x) => sousCible(x.b.pct, cible)).sort(TRIS.pire[1]);
+  const partie = (cle, html) => `<div data-partie="${cle}"${vue === cle ? '' : ' hidden'}>${html}</div>`, rien = `<section class="ui-card">${vide('Dès qu’un chantier commence, sa rentabilité s’affiche ici : ce que vous avez vendu, ce qu’il coûte et ce qui reste.')}</section>`;
+  peindre(zone, `<div class="tete"><div><h1>Rentabilité</h1><p>${liste.length} chantier${liste.length > 1 ? 's' : ''} · montants avant taxes, prévus à la fin des travaux</p></div>${onglets([['tous', 'Tous'], ['cours', 'En cours'], ['termine', 'Terminés']], quels, 'data-quels')}<select class="ui-input" id="rent-periode" aria-label="Période des chantiers terminés"${quels === 'cours' ? ' disabled' : ''}>${Object.entries(PERIODES).map(([k, [n]]) => `<option value="${k}"${k === periode ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="rent-vues">${onglets([['resume', 'Résumé'], ['chantiers', 'Par chantier'], ['calculettes', 'Calculettes']], vue, 'data-vue')}</div>
+    ${partie('resume', !liste.length ? rien : `<section class="ui-card rent-heros${t.profit < 0 ? ' perte' : ''}"><p>${t.profit < 0 ? 'Vous perdez' : 'Il vous reste'}</p><strong>${argent(Math.abs(t.profit))}</strong><p>${t.revenu > 0 ? `${t.profit < 0 ? 'de perte' : 'de profit'} sur ${argent(t.revenu)} vendus, soit ${surCent(Math.abs(t.profit), t.revenu)}.` : ''}${frais ? '' : ` Les frais généraux ne sont pas retirés : ${nombre(S.reglages.frais_generaux) ? 'inscrivez votre objectif de ventes' : 'inscrivez-les'} dans Réglages.`}</p></section>
+      <section class="ui-card"><h2 class="ui-title">Le calcul</h2>${calcul(t)}</section>
+      <div class="deux-colonnes egales"><section class="ui-card"><h2 class="ui-title">${sous.length ? `À surveiller (${sous.length})` : 'À surveiller'}</h2>${!cible ? '<p class="aide">Inscrivez votre marge cible dans Réglages pour voir les chantiers trop peu payants.</p>' : !sous.length ? `<p class="aide">Tous vos chantiers atteignent votre cible de ${pourcent(cible)}.</p>` : `<p class="aide">Sous votre cible de ${pourcent(cible)} de marge.</p><div class="rent-surveiller">${sous.slice(0, 5).map(({ c, b }) => `<button type="button" data-ouvrir="${e(c.id)}"><span>${e(nomChantier(c))}</span><b class="mal">${pourcent(b.pct)}</b></button>`).join('')}</div>`}</section>
+        <section class="ui-card"><div class="titre-ligne"><h2 class="ui-title">Ce qui rapporte le plus</h2>${onglets([['service', 'Service'], ['equipe', 'Équipe'], ['mois', 'Mois']], axe, 'data-axe')}</div>${barresCouchees(groupes.map((g) => ({ nom: e(axe === 'mois' && g.nom !== 'En cours' ? new Date(`${g.nom}-15T12:00:00`).toLocaleDateString('fr-CA', { month: 'long', year: 'numeric' }) : g.nom), valeur: g.marge, texte: argent(g.marge), detail: `${pourcent(g.pct)} de marge${g.heure === null ? '' : ` · ${argent(g.heure)} par heure`} · ${argent(g.revenu)} de travaux` })))}</section></div>`)}
+    ${partie('chantiers', !liste.length ? rien : `<div class="rent-outils"><select class="ui-input" id="rent-tri" aria-label="Ordre des chantiers">${Object.entries(TRIS).map(([k, [n]]) => `<option value="${k}"${k === tri ? ' selected' : ''}>${n}</option>`).join('')}</select><button type="button" class="ui-btn ui-btn-outline" data-csv>Télécharger pour Excel</button></div><div class="rent-fiches">${triee.map((x) => fiche(x, cible)).join('')}</div>`)}
+    ${partie('calculettes', calculs(t))}`);
   calculer();
 }
 function exporter() {
@@ -85,15 +98,13 @@ export function demarrer(fournis) {
     if (id === 'k-qui') poser('k-heures', Math.max(1, value ? membresDe(value).length : S.employes.filter(surChantier).length) * 160);
     calculer();
   } });
-  zone.addEventListener('change', (ev) => { if (ev.target.id === 'rent-periode') { periode = ev.target.value; dessiner(); if (periode === 'tout') Promise.all(S.chantiers.map(completer)).then(dessiner, console.error); } });
-  zone.addEventListener('toggle', (ev) => { if (ev.target.matches('.kx-detail')) detail = ev.target.open; }, true);
-  zone.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('tr[data-ouvrir]')) ev.target.click(); });
+  zone.addEventListener('change', (ev) => { if (ev.target.id === 'rent-tri') { tri = ev.target.value; return dessiner(); } if (ev.target.id === 'rent-periode') { periode = ev.target.value; dessiner(); if (periode === 'tout') Promise.all(S.chantiers.map(completer)).then(dessiner, console.error); } });
   zone.addEventListener('click', (ev) => {
     const b = ev.target.closest('button, [data-ouvrir]'), d = b?.dataset;
     if (!b) return;
     if (d.quels) { quels = d.quels; return dessiner(); }
     if (d.axe) { axe = d.axe; return dessiner(); }
-    if (d.tri) { tri = [d.tri, tri[0] === d.tri ? -tri[1] : d.tri === 'nom' ? 1 : -1]; return dessiner(); }
+    if (d.vue) { vue = d.vue; return dessiner(); }
     if ('csv' in d) return exporter();
     if (d.ouvrir) return outils.ouvrirChantier(d.ouvrir);
   });
