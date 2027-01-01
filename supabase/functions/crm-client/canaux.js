@@ -17,6 +17,7 @@ import { ACTIONS_VENTES } from './ventes.js';
 import { ACTIONS_MARQUE } from './marque.js';
 import { ACTIONS_QB, etatQuickBooks, synchroniser } from './quickbooks.js';
 import { ACTIONS_VIREMENTS, chantierPaye, courrielRecu, etatVirements, preparerFinale } from './virements.js';
+import { ACTIONS_CONNEXION } from './connexion.js';
 export { abonne, signer, textoAuto };
 
 const INVITATION_JOURS = 7;
@@ -44,6 +45,7 @@ export const ACTIONS = {
   ...ACTIONS_VENTES,
   ...ACTIONS_VIREMENTS,
   ...ACTIONS_ABONNEMENT,
+  ...ACTIONS_CONNEXION,
   branchements: async (x, corps) => {
     const { c, m } = await membreDe(x, corps.compagnie, true), l = await x.db.tous('branchements', { compagnie_id: c.id }), g = (genre) => l.find((y) => y.genre === genre), { deps } = x;
     if (m.role === 'vendeur') return x.bien({ textos: etatLigne(x, g('textos')), gmail: await etatGmail(x, c), telephone: etatTelephone(x) });

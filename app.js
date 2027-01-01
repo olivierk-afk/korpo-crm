@@ -295,6 +295,9 @@ async function demarrerEnLigne() {
   const session = await base.session();
   $('ecran-connexion').hidden = Boolean(session);
   if (!session) return;
+  // Propriétaire avec la double vérification activée : le code de l'application est exigé avant d'entrer
+  const aal = await base.aal();
+  if (aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') { $('ecran-connexion').hidden = false; return mfaChallengeUI(); }
   compagnies = await base.compagnies();
   // Une alerte touchée ouvre l'entreprise qu'elle concerne
   const voulue = new URLSearchParams(location.search).get('entreprise');
@@ -306,6 +309,8 @@ async function demarrerEnLigne() {
   const compagnie = compagnies.find((c) => c.id === localStorage.getItem('crm_compagnie')) || compagnies[0];
   if (!compagnie) { await base.deconnecter(); $('ecran-connexion').hidden = false; return dire('Ce compte n’est relié à aucune entreprise.', 'error'); }
   const profil = await base.profil(compagnie.id, session.user.email);
+  // Obligatoire pour un propriétaire : ce compte protège toute l'entreprise
+  if (profil.role === 'proprietaire' && !(await base.mfaFactors()).totp.some((f) => f.status === 'verified')) { $('ecran-connexion').hidden = false; return forcerMfa(); }
   await ouvrirApplication(compagnie, profil, async () => { await toutRelire(); garderInstantane(); });
   envoyerFile().then(() => { if (page && !enSaisie()) rafraichir(); });
   if (!estEquipe()) { await apresOuverture(); depot.auRetour(); }
@@ -393,14 +398,92 @@ $('connexion').addEventListener('submit', async (ev) => {
   const bouton = ev.target.querySelector('.lg-submit'), courriel = $('c-courriel').value.trim();
   if (bouton.disabled) return;
   bouton.disabled = true;
+  const mdp = $('c-mdp').value;
   try {
-    await base.connecter(courriel, $('c-mdp').value);
+    await base.connecter(courriel, mdp);
     try { if ($('c-souvenir').checked) localStorage.setItem(souvenir, courriel); else localStorage.removeItem(souvenir); } catch { /* stockage refusé */ }
-    $('c-mdp').value = '';
-    await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.');
+    // Au plus 3 appareils à la fois : celui-ci vient d'ouvrir une session, on vérifie avant d'entrer
+    const v = await base.appelClient({ action: 'appareil_verifier' });
+    if (!v.ok) {
+      await base.deconnecter();
+      if (v.refuseAppareil) tropDAppareils(courriel, mdp); else dire(v.erreur || 'La connexion a échoué.', 'error');
+    } else {
+      $('c-mdp').value = '';
+      await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.');
+    }
   } catch { dire('Courriel ou mot de passe incorrect.', 'error'); }
   bouton.disabled = false;
 });
+// Sortie si quelqu'un se retrouve enfermé : un code au courriel du compte déconnecte tous ses appareils
+function tropDAppareils(courriel, mdp) {
+  formulaire({ titre: 'Trop d’appareils à la fois', aide: 'Ce compte est déjà ouvert sur 3 appareils. Fermez-en un, ou déconnectez-les tous : un code part par courriel pour confirmer que c’est bien vous.', champs: [],
+    bouton: 'Déconnecter tous mes appareils',
+    envoyer: async () => {
+      const r = await base.appelClient({ action: 'appareils_code_envoyer', courriel, mdp });
+      if (!r.ok) { dire(r.erreur, 'error'); return false; }
+      saisirCodeAppareils(courriel, mdp);
+    } });
+}
+function saisirCodeAppareils(courriel, mdp) {
+  formulaire({ titre: 'Entrez le code reçu par courriel', aide: `Un code à 6 chiffres vient de partir vers ${courriel}. Il fonctionne 15 minutes.`,
+    champs: [{ nom: 'code', titre: 'Code à 6 chiffres', requis: true }], bouton: 'Confirmer',
+    envoyer: async (v) => {
+      const r = await base.appelClient({ action: 'appareils_code_confirmer', courriel, code: v.code });
+      if (!r.ok) { dire(r.erreur, 'error'); return false; }
+      dire('Vos appareils sont déconnectés. Reconnexion…');
+      await essayer(async () => { await base.connecter(courriel, mdp); location.reload(); }, 'Reconnectez-vous à la main.');
+    } });
+}
+// Double vérification (propriétaires) : le code de l'application, exigé à chaque connexion une fois activée
+function mfaChallengeUI() {
+  formulaire({ titre: 'Double vérification', aide: 'Entrez le code à 6 chiffres de votre application d’authentification.',
+    champs: [{ nom: 'code', titre: 'Code à 6 chiffres', requis: true }], bouton: 'Confirmer',
+    autre: ['J’ai perdu mon téléphone', () => { mfaRecuperer(); }],
+    envoyer: async (v) => {
+      const f = (await base.mfaFactors()).totp.find((x) => x.status === 'verified');
+      if (!f) { dire('Aucune double vérification active. Reconnectez-vous.', 'error'); return false; }
+      try { const ch = await base.mfaChallenge(f.id); await base.mfaVerifier(f.id, ch.id, v.code.replace(/\D/g, '')); }
+      catch { dire('Ce code n’est pas le bon.', 'error'); return false; }
+      await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.');
+    } });
+}
+// Téléphone perdu : un code de récupération retire la double vérification (une neuve s'active tout de suite après)
+function mfaRecuperer() {
+  formulaire({ titre: 'Perdu votre téléphone ?', aide: 'Un de vos codes de récupération retire la double vérification de ce compte. On vous fera tout de suite en activer une nouvelle.',
+    champs: [{ nom: 'courriel', titre: 'Courriel', type: 'email', requis: true, valeur: $('c-courriel').value },
+      { nom: 'mdp', titre: 'Mot de passe', type: 'password', requis: true },
+      { nom: 'code', titre: 'Code de récupération', requis: true }], bouton: 'Retirer la double vérification',
+    envoyer: async (v) => {
+      const r = await base.appelClient({ action: 'mfa_recup_utiliser', courriel: v.courriel, mdp: v.mdp, code: v.code });
+      if (!r.ok) { dire(r.erreur, 'error'); return false; }
+      dire('Double vérification retirée. Reconnexion…');
+      await essayer(async () => { await base.connecter(v.courriel, v.mdp); location.reload(); }, 'Reconnectez-vous à la main.');
+    } });
+}
+// Obligatoire pour un propriétaire : pas de bouton pour fermer, seule l'activation fait entrer dans le CRM
+async function forcerMfa() {
+  let insc;
+  try { insc = await base.mfaEnroler(); } catch { dire('L’activation n’a pas pu démarrer. Vérifiez votre connexion et reconnectez-vous.', 'error'); return; }
+  const f = formulaire({ titre: 'Double vérification obligatoire', aide: 'Ce compte protège toute l’entreprise : scannez ce code avec une application comme Google Authenticator ou 1Password, puis entrez le code à 6 chiffres qu’elle affiche.',
+    champs: [{ html: `<img src="${e(insc.totp.qr_code)}" alt="Code QR" width="200" height="200">` },
+      { html: `<p>Impossible de scanner ? Entrez ce code dans l’application : <strong>${e(insc.totp.secret)}</strong></p>` },
+      { nom: 'code', titre: 'Code à 6 chiffres', requis: true }], bouton: 'Activer',
+    envoyer: async (v) => {
+      try { await base.mfaInscrire(insc.id, v.code.replace(/\D/g, '')); } catch { dire('Ce code n’est pas le bon.', 'error'); return false; }
+      const r = await base.appelClient({ action: 'mfa_recup_generer' });
+      if (!r.ok) dire('La double vérification est activée, mais les codes de récupération n’ont pas pu être créés. Écrivez-nous si vous perdez votre téléphone.', 'error');
+      montrerCodesRecup(r.ok ? r.codes : []);
+    } });
+  f.addEventListener('cancel', (ev) => ev.preventDefault());
+  f.querySelector('[data-fermer]')?.remove();
+}
+// Les 8 codes ne sont montrés qu'une fois : sans eux, un téléphone perdu enfermerait dehors pour de bon
+function montrerCodesRecup(codes) {
+  const f = fenetre(`${enTete('Notez vos codes de récupération')}<p>Chacun ne sert qu'une fois, pour retirer la double vérification si vous perdez votre téléphone. Gardez-les en lieu sûr : ils ne seront plus jamais affichés.</p><ul class="mfa-codes">${codes.map((c) => `<li>${e(c)}</li>`).join('')}</ul><button type="button" class="mfa-note">Je les ai notés</button>`, 'mfa-codes-fenetre');
+  f.querySelector('[data-fermer]')?.remove();
+  f.addEventListener('cancel', (ev) => ev.preventDefault());
+  f.querySelector('.mfa-note').onclick = async () => { f.close(); await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.'); };
+}
 // Mot de passe oublié : le lien reçu par courriel ramène ici. Même réponse que le compte existe ou non.
 $('c-oublie').addEventListener('click', async () => {
   const courriel = $('c-courriel').value.trim();

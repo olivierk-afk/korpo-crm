@@ -19,6 +19,13 @@ export function baseSupabase() {
     motDePasseOublie: async (email) => { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
     changerMotDePasse: async (password) => { ok(await sb.auth.updateUser({ password })); },
     surRecuperation: (quoi) => { sb.auth.onAuthStateChange((evenement) => { if (evenement === 'PASSWORD_RECOVERY') setTimeout(quoi, 0); }); },
+    // ---------- Double vérification (propriétaires) : gérée par Supabase, rien ne transite par le serveur ----------
+    aal: async () => ok(await sb.auth.mfa.getAuthenticatorAssuranceLevel()),
+    mfaFactors: async () => ok(await sb.auth.mfa.listFactors()),
+    mfaEnroler: async () => ok(await sb.auth.mfa.enroll({ factorType: 'totp', issuer: 'Korpo CRM' })),
+    mfaInscrire: async (factorId, code) => ok(await sb.auth.mfa.challengeAndVerify({ factorId, code })),
+    mfaChallenge: async (factorId) => ok(await sb.auth.mfa.challenge({ factorId })),
+    mfaVerifier: async (factorId, challengeId, code) => ok(await sb.auth.mfa.verify({ factorId, challengeId, code })),
     // La direction Korpo voit toutes les entreprises : on ne prend que celles dont le compte est membre.
     compagnies: async () => {
       const ids = ok(await sb.rpc('crm_mes_compagnies')) || [];
