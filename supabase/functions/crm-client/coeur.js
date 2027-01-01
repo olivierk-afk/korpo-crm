@@ -315,6 +315,8 @@ export async function traiter(corps, deps) {
   } catch (x) {
     if (x instanceof Refus) return { statut: x.statut, corps: { ok: false, erreur: x.message, ...x.plus } };
     console.error(x);
+    // Korpo est averti des pannes, au plus une fois par heure. Aucun détail de client dans le courriel
+    try { if (await place('alerte:panne', 1, 1)) await poster({ de: 'CRM Korpo', to: 'info@korposolutions.com', subject: 'CRM : une erreur sur le serveur', html: `<p>Action : ${String(action || deps.canal?.canal || 'inconnue').replace(/[^\w-]/g, '')}</p><p>Type : ${String(x?.code || x?.name || 'Error').replace(/[^\w-]/g, '')}</p><p>Détail dans les journaux de la fonction crm-client, à ${le}.</p>` }); } catch (_e) { /* l’alerte ne doit jamais aggraver la panne */ }
     return { statut: 500, corps: { ok: false, erreur: 'Le serveur n’a pas pu répondre. Réessayez dans un instant.' } };
   }
 }
