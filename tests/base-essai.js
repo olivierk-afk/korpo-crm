@@ -278,7 +278,6 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
   const mfaEssai = { retirer: async (uid) => { etat.mfaRetires.push(uid); etat.mfa.enrole = false; etat.mfa.niveau = 'aal1'; } };
   // Par défaut, le compte d'essai a déjà activé et vérifié sa double vérification (ne bloque pas les autres essais)
   etat.mfa = etat.mfa || { enrole: true, niveau: 'aal2', secret: '123456', factorId: 'f1' };
-  etat.passkeys = etat.passkeys || [];
   const deps = () => ({ db, lireWeb, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: etat.ip || '0.0.0.0', agent: 'essai', cron: false, membre: null,
     membreId: etat.connecte ? 'u1' : null, sessionId: etat.connecte ? 'sess-neuve' : null, appareils: appareilsEssai, mfa: mfaEssai,
     registre: async (n) => { if (etat.registrePanne) throw new Error('registre'); return copie(etat.registre?.[n] || null); },
@@ -291,7 +290,7 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
   etat.relances = async (quand) => (await traiter({ action: 'relances' }, { db, courriel: poster, ...(etat.services ? { gmail, coffre: coffreEssai, telephonie, config: {} } : {}), ...(etat.services && etat.vraiGmail ? {} : { envoiBoite, boitePrete }), membre: null, cron: true, maintenant: () => new Date(quand), site: 'https://exemple.test' })).corps;
   const base = {
     session: async () => { if (etat.sansReseau) throw new Error('Failed to fetch'); return (etat.connecte ? { user: { email: courriel } } : null); }, connecter: async (_c, m) => { if (m !== 'essai') throw new Error('refus'); etat.connecte = true; }, deconnecter: async () => { etat.connecte = false; },
-    motDePasseOublie: async () => { etat.oublie = true; }, changerMotDePasse: async () => {}, surRecuperation: (quoi) => { etat.recuperation = quoi; }, passkeyPret: async () => !!etat.passkeys, passkeyEntrer: async () => { etat.connecte = true; }, passkeyAjouter: async () => { etat.passkeys.push({ id: 'k' + etat.passkeys.length }); }, passkeys: async () => etat.passkeys.slice(), passkeyRetirer: async (id) => { etat.passkeys = etat.passkeys.filter((c) => c.id !== id); }, compagnies: async () => [copie(compagnie)], garderCompagnie: async (_id, c) => { ecrire('compagnies'); return copie((limites('compagnies', c), Object.assign(compagnie, c))); },
+    motDePasseOublie: async () => { etat.oublie = true; }, changerMotDePasse: async () => {}, surRecuperation: (quoi) => { etat.recuperation = quoi; }, compagnies: async () => [copie(compagnie)], garderCompagnie: async (_id, c) => { ecrire('compagnies'); return copie((limites('compagnies', c), Object.assign(compagnie, c))); },
     aal: async () => ({ currentLevel: etat.mfa.niveau, nextLevel: etat.mfa.enrole ? 'aal2' : etat.mfa.niveau }),
     mfaFactors: async () => ({ totp: etat.mfa.enrole ? [{ id: etat.mfa.factorId, status: 'verified' }] : [] }),
     mfaEnroler: async () => ({ id: etat.mfa.factorId, totp: { qr_code: 'data:image/svg+xml;base64,AA==', secret: etat.mfa.secret, uri: 'otpauth://totp/x' } }),

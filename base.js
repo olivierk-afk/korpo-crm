@@ -7,7 +7,7 @@ const PAGE = 1000; // la base ne renvoie jamais plus de 1000 lignes à la fois
 let vendeur = false;
 const VENTES = ['soumissions', 'articles'];
 export function baseSupabase() {
-  const sb = window.supabase.createClient(URL_BASE, CLE, { auth: { storageKey: 'crm-korpo-ca', experimental: { passkey: true } } });
+  const sb = window.supabase.createClient(URL_BASE, CLE, { auth: { storageKey: 'crm-korpo-ca' } });
   const ok = ({ data, error }) => { if (error) throw error; return data; };
   const table = (t) => sb.from(`crm_${t}`);
   const dossier = sb.storage.from('crm-photos');
@@ -18,16 +18,6 @@ export function baseSupabase() {
     deconnecter: async () => { await sb.auth.signOut(); },
     motDePasseOublie: async (email) => { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
     changerMotDePasse: async (password) => { ok(await sb.auth.updateUser({ password })); },
-    // Face ID / empreinte : le bouton n'apparaît que si l'appareil le permet et que l'option est activée dans Supabase
-    passkeyPret: async () => {
-      if (!window.PublicKeyCredential || !sb.auth.passkey) return false;
-      if (!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())) return false;
-      return !(await sb.auth.passkey.startAuthentication()).error;
-    },
-    passkeyEntrer: async () => { ok(await sb.auth.signInWithPasskey()); },
-    passkeyAjouter: async () => { ok(await sb.auth.registerPasskey()); },
-    passkeys: async () => ok(await sb.auth.passkey.list()) || [],
-    passkeyRetirer: async (passkeyId) => { ok(await sb.auth.passkey.delete({ passkeyId })); },
     surRecuperation: (quoi) => { sb.auth.onAuthStateChange((evenement) => { if (evenement === 'PASSWORD_RECOVERY') setTimeout(quoi, 0); }); },
     // ---------- Double vérification (propriétaires) : gérée par Supabase, rien ne transite par le serveur ----------
     aal: async () => ok(await sb.auth.mfa.getAuthenticatorAssuranceLevel()),

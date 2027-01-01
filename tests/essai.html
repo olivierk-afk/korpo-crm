@@ -1219,17 +1219,8 @@ async function connexion() {
 }
 // Double vérification obligatoire pour un propriétaire, avec une sortie (codes de récupération) si le téléphone se perd
 async function cles() {
-  partie = 'Face ID et mot de passe : '; await charger('essai');
-  verifier(!$('c-passkey').hidden, 'le bouton Face ID est à la connexion');
-  $('c-passkey').click(); await attendre(900);
-  verifier(!$('app').hidden, 'Face ID fait entrer dans le CRM');
-  await clic('[data-compte="passkey"]', $('menu-compte')); await attendre(300);
-  verifier(ouverte() && !fen().querySelector('.retirer'), 'menu : activer, rien à retirer au départ');
-  await envoyer();
-  verifier(etat.passkeys.length === 1, 'Face ID activé');
-  await clic('[data-compte="passkey"]', $('menu-compte')); await attendre(300);
-  await clic('.retirer', fen()); await attendre(300);
-  verifier(etat.passkeys.length === 0, 'Face ID retiré');
+  partie = 'Nouveau mot de passe : '; await charger('essai');
+  taper($('c-mdp'), 'essai'); $('connexion').requestSubmit(); await attendre(900);
   // Le lien « mot de passe oublié » : la fenêtre s'ouvre par-dessus le CRM, le ✕ laisse dedans
   etat.recuperation(); await attendre(300);
   verifier(ouverte() && /✕/.test(fen().textContent), 'nouveau mot de passe demandé, avec la façon de le faire plus tard');

@@ -177,7 +177,6 @@ function dessinerCompte() {
     ${estVendeur() && S.branchements?.gmail?.offert ? `<button type="button" data-compte="gmail">${ico('envoi')}${S.branchements.gmail.actif ? `Gmail : ${e(S.branchements.gmail.adresse)}` : 'Envoyer avec mon Gmail'}</button>` : ''}
     ${estEquipe() ? '' : `<button type="button" data-compte="telephone">${ico('cloche')}Alertes sur cet appareil</button>`}
     <button type="button" data-compte="mdp">${ico('bouclier')}Changer mon mot de passe</button>
-    ${window.PublicKeyCredential ? `<button type="button" data-compte="passkey">${ico('bouclier')}Face ID / empreinte</button>` : ''}
     <button type="button" data-compte="sortir">${ico('sortie')}Se déconnecter</button>`;
 }
 $('menu-compte').addEventListener('click', async (ev) => {
@@ -189,7 +188,6 @@ $('menu-compte').addEventListener('click', async (ev) => {
   if (b.dataset.compte === 'gmail') return essayer(async () => { const r = await base.appelClient({ action: 'gmail_relier', compagnie: S.compagnie.id }); if (r.ok) location.assign(r.url); else dire(r.erreur, 'error'); });
   if (b.dataset.compte === 'telephone') return telephone.ouvrirTelephone();
   if (b.dataset.compte === 'mdp') return nouveauMotDePasse();
-  if (b.dataset.compte === 'passkey') return gererPasskeys();
   if (b.dataset.compte === 'sortir' && (await peutQuitter())) {
     if (enAttente().length) { await envoyerFile(); if (enAttente().length) return dire('Des pointages attendent le réseau. Déconnectez-vous une fois qu’ils sont envoyés.', 'error'); }
     effacerInstantane();
@@ -477,40 +475,6 @@ function nouveauMotDePasse() {
     } });
 }
 base.surRecuperation(nouveauMotDePasse);
-
-// ---------- Face ID / empreinte (clés d’accès) : le mot de passe reste toujours disponible ----------
-const annule = (x) => /NotAllowed|AbortError|ABORTED|cancel|timed out/i.test(`${x?.name} ${x?.code} ${x?.message}`);
-base.passkeyPret().then((pret) => { $('c-passkey').hidden = !pret; }, () => {});
-$('c-passkey').addEventListener('click', async () => {
-  const bouton = $('c-passkey');
-  bouton.disabled = true;
-  try {
-    await base.passkeyEntrer();
-    // Même limite de 3 appareils qu'avec le mot de passe
-    const v = await base.appelClient({ action: 'appareil_verifier' });
-    if (!v.ok) {
-      await base.deconnecter();
-      dire(v.refuseAppareil ? 'Ce compte est déjà ouvert sur 3 appareils. Entrez avec votre mot de passe pour tous les déconnecter.' : v.erreur || 'La connexion a échoué.', 'error');
-    } else await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.');
-  } catch (x) { if (!annule(x)) dire('Face ID n’a pas fonctionné. Entrez avec votre mot de passe.', 'error'); }
-  bouton.disabled = false;
-});
-async function gererPasskeys() {
-  let cles;
-  try { cles = await base.passkeys(); } catch (x) { console.error(x); return dire('Face ID n’est pas disponible pour le moment.', 'error'); }
-  formulaire({ titre: 'Face ID / empreinte', champs: [], bouton: 'Activer sur cet appareil',
-    aide: cles.length ? 'Face ID est activé sur au moins un de vos appareils. Vous pouvez l’ajouter ici aussi.' : 'La prochaine fois, entrez avec votre visage ou votre doigt, sans mot de passe.',
-    envoyer: async () => {
-      try { await base.passkeyAjouter(); } catch (x) {
-        if (/credential_exists|already|previously_registered|InvalidStateError/i.test(`${x?.name} ${x?.code} ${x?.message}`)) dire('Cet appareil est déjà activé.');
-        else { if (!annule(x)) dire('L’activation n’a pas fonctionné.', 'error'); return false; }
-        return;
-      }
-      dire('Face ID / empreinte activé.');
-    },
-    retirer: cles.length ? async () => { for (const c of cles) await base.passkeyRetirer(c.id); dire('Face ID retiré de tous vos appareils.'); } : undefined,
-    retirerTexte: 'Retirer de tous mes appareils' });
-}
 // « Créer un compte » n'apparaît que si les inscriptions sont ouvertes
 if (navigator.onLine !== false) base.appelClient({ action: 'inscription' }).then((r) => { $('c-inscription').hidden = !r?.ouvert; }, () => {});
 
