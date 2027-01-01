@@ -417,7 +417,7 @@ $('connexion').addEventListener('submit', async (ev) => {
 // La case anti-robot n'est créée qu'une fois, quand l'écran de connexion sert
 let caseRobot = null;
 function captcha() { return (caseRobot ||= base.captcha($('c-captcha'))); }
-const PAS_VERIFIE = 'La vérification anti-robot n’a pas abouti. Attendez la case sous le mot de passe, puis réessayez.';
+const PAS_VERIFIE = 'La vérification anti-robot n’a pas abouti. Attendez quelques secondes, puis réessayez.';
 // Sortie si quelqu'un se retrouve enfermé : un code au courriel du compte déconnecte tous ses appareils
 function tropDAppareils(courriel, mdp) {
   formulaire({ titre: 'Trop d’appareils à la fois', aide: 'Ce compte est déjà ouvert sur 3 appareils. Fermez-en un, ou déconnectez-les tous : un code part par courriel pour confirmer que c’est bien vous.', champs: [],

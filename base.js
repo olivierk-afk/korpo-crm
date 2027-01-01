@@ -20,7 +20,7 @@ export function baseSupabase() {
     // Le jeton ne sert qu'une fois : recommencer() en demande un autre après chaque essai
     captcha: (ou) => {
       let jeton = '', id = null;
-      const poser = () => { id = window.turnstile.render(ou, { sitekey: CLE_CAPTCHA, language: 'fr', size: 'flexible', callback: (t) => { jeton = t; }, 'expired-callback': () => { jeton = ''; }, 'error-callback': () => { jeton = ''; } }); };
+      const poser = () => { id = window.turnstile.render(ou, { sitekey: CLE_CAPTCHA, language: 'fr', size: 'flexible', appearance: 'interaction-only', callback: (t) => { jeton = t; }, 'expired-callback': () => { jeton = ''; }, 'error-callback': () => { jeton = ''; } }); };
       if (window.turnstile) poser();
       else document.head.append(Object.assign(document.createElement('script'), { src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', async: true, onload: poser }));
       return { jeton: () => jeton, recommencer: () => { jeton = ''; if (id !== null) window.turnstile.reset(id); } };
