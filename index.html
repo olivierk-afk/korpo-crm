@@ -31,16 +31,15 @@
       <p>Chaque client <span>compte.</span></p>
     </div>
     <form class="lg-card" id="connexion" autocomplete="on">
-      <div><label for="c-courriel">Courriel professionnel</label><input id="c-courriel" name="username" type="email" autocomplete="username" placeholder="nom@entreprise.ca" required></div>
-      <div><label for="c-mdp">Mot de passe</label><div class="relatif"><input id="c-mdp" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+      <h2 class="lg-titre">Connexion</h2>
+      <div><label for="c-courriel">Courriel</label><input id="c-courriel" name="username" type="email" autocomplete="username" placeholder="nom@entreprise.ca" required></div>
+      <div><div class="lg-mdp-tete"><label for="c-mdp">Mot de passe</label><button type="button" id="c-oublie" aria-label="Mot de passe oublié ?">Oublié ?</button></div><div class="relatif"><input id="c-mdp" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
         <button type="button" id="c-oeil" class="lg-eye" aria-label="Afficher ou masquer le mot de passe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg></button></div></div>
-      <div class="lg-row"><label class="lg-souvenir"><input id="c-souvenir" type="checkbox" checked><span>Se souvenir de mon courriel</span></label><button type="button" id="c-oublie">Mot de passe oublié ?</button></div>
-      <div id="c-captcha"></div>
-      <button class="lg-submit" type="submit">Accéder au CRM</button>
-      <a id="c-inscription" href="inscription.html" hidden>Créer un compte gratuitement</a>
-      <a id="c-decouvrir" href="decouvrir.html">Découvrir le CRM</a>
-      <a href="https://korposolutions.com/confidentialite.html" target="_blank" rel="noopener">Politique de confidentialité</a>
+      <div class="lg-row"><label class="lg-souvenir"><input id="c-souvenir" type="checkbox" checked><span>Se souvenir de mon courriel</span></label></div>
+      <div><div id="c-captcha"></div><button class="lg-submit" type="submit">Accéder au CRM</button></div>
+      <p class="lg-compte">Pas encore de compte ? <a id="c-inscription" href="inscription.html" hidden>Créer un compte gratuitement</a></p>
     </form>
+    <p class="lg-pied"><a id="c-decouvrir" href="decouvrir.html">Découvrir le CRM</a><span aria-hidden="true">·</span><a href="https://korposolutions.com/confidentialite.html" target="_blank" rel="noopener">Politique de confidentialité</a></p>
   </div>
 </div>
 
