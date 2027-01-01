@@ -243,6 +243,13 @@ Deno.serve(async (req: Request) => {
       liberer: async (userId: string) => { await sb.rpc("crm_liberer_appareils", { p_user: userId }); },
       verifierMotDePasse: async (email: string, mdp: string) => { const { data, error } = await sb.auth.signInWithPassword({ email, password: mdp }); return error ? null : data.user.id; },
     },
+    // Retire une double vérification perdue (téléphone perdu) : une nouvelle s'enrôle tout de suite après
+    mfa: {
+      retirer: async (userId: string) => {
+        const { data } = await sb.auth.admin.mfa.listFactors({ userId });
+        for (const f of (data?.factors || []).filter((f: any) => f.factor_type === "totp")) await sb.auth.admin.mfa.deleteFactor({ id: f.id, userId });
+      },
+    },
     canal: canal ? { canal, methode: req.method, query: url.searchParams, entetes: (n: string) => req.headers.get(n), brut } : null,
     televerser: async (chemin: string, octets: Uint8Array) => { const { error } = await sb.storage.from("crm-photos").upload(chemin, octets, { contentType: "image/jpeg" }); if (error) throw error; },
     placePhotos: async (id: string) => ok(await sb.rpc("crm_photos_place", { p_compagnie: id })),

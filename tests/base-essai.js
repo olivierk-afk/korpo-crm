@@ -14,7 +14,7 @@ export function baseEssai(genre) {
   let n = 0, hasard = 7;
   const id = (p) => `${p}-${++n}`, alea = () => { hasard = (hasard * 16807) % 2147483647; return hasard / 2147483647; };
   const demo = ['toiture', 'equipe'].includes(genre), courriel = genre === 'equipe' ? 'samuel@exemple.test' : 'a@exemple.test';
-  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'courriels', 'boites', 'appareils', 'appareils_codes', 'autres'].map((t) => [t, []]));
+  const T = Object.fromEntries(['membres', 'leads', 'soumissions', 'articles', 'taux', 'budgets', 'extras', 'factures', 'paiements', 'equipes', 'employes', 'chantiers', 'affectations', 'depenses', 'heures', 'photos', 'suivis', 'liens', 'essais', 'branchements', 'textos_refus', 'inscriptions', 'quickbooks', 'virements', 'courriels', 'boites', 'appareils', 'appareils_codes', 'recup_codes', 'autres'].map((t) => [t, []]));
   let etapes = [], preferences = null;
   const mettre = (t, x) => { const l = { id: x.id || id(t), compagnie_id: 'c1', ...x }; T[t].push(l); return l; };
   const compagnie = { id: 'c1', nom: 'Toitures Essai', couleur: '#26364a', accent: '#f2b04a', adresse: '1, rue Fictive, Longueuil', telephone: '450 555-0100', courriel: 'info@exemple.test', rbq: '0000-0000-00', production: true };
@@ -273,8 +273,13 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
     liberer: async (_uid) => { etat.appareilsAutres = 0; etat.appareilsLiberes = true; },
     verifierMotDePasse: async (c, m) => (m === 'essai' && c === courriel ? 'u1' : null),
   };
+  // Double vérification : retirer() simule l'admin Supabase qui enlève le facteur TOTP
+  etat.mfaRetires = etat.mfaRetires || [];
+  const mfaEssai = { retirer: async (uid) => { etat.mfaRetires.push(uid); etat.mfa.enrole = false; etat.mfa.niveau = 'aal1'; } };
+  // Par défaut, le compte d'essai a déjà activé et vérifié sa double vérification (ne bloque pas les autres essais)
+  etat.mfa = etat.mfa || { enrole: true, niveau: 'aal2', secret: '123456', factorId: 'f1' };
   const deps = () => ({ db, lireWeb, courriel: poster, site, adresse: 'https://serveur.test/crm-client', ip: etat.ip || '0.0.0.0', agent: 'essai', cron: false, membre: null,
-    membreId: etat.connecte ? 'u1' : null, sessionId: etat.connecte ? 'sess-neuve' : null, appareils: appareilsEssai,
+    membreId: etat.connecte ? 'u1' : null, sessionId: etat.connecte ? 'sess-neuve' : null, appareils: appareilsEssai, mfa: mfaEssai,
     registre: async (n) => { if (etat.registrePanne) throw new Error('registre'); return copie(etat.registre?.[n] || null); },
     televerser: async (chemin, octets) => { etat.televerses.set(chemin, new Blob([octets], { type: 'image/jpeg' })); },
     ...(etat.services ? { stripe: fauxStripe, meta: faux('meta', () => ({ success: true })), intuit, gmail, outlook, pousser, lireCourriel, piecesRecues, coffre: coffreEssai, telephonie, creerCompte: async (c, m) => { if (m === 'motdepasse-fuite') throw Object.assign(new Error('faible'), { code: 'weak_password' }); etat.comptes.push(c); return c === 'a@exemple.test' ? 'existe' : 'cree'; },
@@ -286,6 +291,12 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
   const base = {
     session: async () => { if (etat.sansReseau) throw new Error('Failed to fetch'); return (etat.connecte ? { user: { email: courriel } } : null); }, connecter: async (_c, m) => { if (m !== 'essai') throw new Error('refus'); etat.connecte = true; }, deconnecter: async () => { etat.connecte = false; },
     motDePasseOublie: async () => { etat.oublie = true; }, changerMotDePasse: async () => {}, surRecuperation: () => {}, compagnies: async () => [copie(compagnie)], garderCompagnie: async (_id, c) => { ecrire('compagnies'); return copie((limites('compagnies', c), Object.assign(compagnie, c))); },
+    aal: async () => ({ currentLevel: etat.mfa.niveau, nextLevel: etat.mfa.enrole ? 'aal2' : etat.mfa.niveau }),
+    mfaFactors: async () => ({ totp: etat.mfa.enrole ? [{ id: etat.mfa.factorId, status: 'verified' }] : [] }),
+    mfaEnroler: async () => ({ id: etat.mfa.factorId, totp: { qr_code: 'data:image/svg+xml;base64,AA==', secret: etat.mfa.secret, uri: 'otpauth://totp/x' } }),
+    mfaInscrire: async (_factorId, code) => { if (code !== etat.mfa.secret) throw new Error('code'); etat.mfa.enrole = true; etat.mfa.niveau = 'aal2'; },
+    mfaChallenge: async () => ({ id: 'c1' }),
+    mfaVerifier: async (_factorId, _challengeId, code) => { if (code !== etat.mfa.secret) throw new Error('code'); etat.mfa.niveau = 'aal2'; },
     profil: async () => { const m = T.membres.find((x) => x.courriel === courriel); return { nom: m.nom, courriel, role: m.role }; },
     // Comme les règles de la base : un employé voit ses heures et ses dépenses, un chef celles de son équipe, et qui est au travail en ce moment
     lire: async (t, _c, f = {}) => { permis(t); return copie(T[t].filter((x) => visible(t, x) && (!f.champ || String(x[f.champ]) >= f.depuis) && (!f.egal || x[f.egal[0]] === f.egal[1])).map((x) => vueVendeur(t, x)).filter((x) => role() !== 'vendeur' || t !== 'suivis' || x.genre === 'soumission')); },

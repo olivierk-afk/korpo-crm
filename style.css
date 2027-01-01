@@ -186,6 +186,10 @@ main#pages { padding: 2rem 1.5rem 3rem; max-width: 1480px; margin: 0 auto; }
 .fenetre { width: min(36rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 1.5rem); border-radius: 1.5rem; background: var(--bg-card); color: var(--text-primary); overflow-y: auto; animation: modalPopIn .26s cubic-bezier(.22,1,.36,1); }
 .fenetre.petite { width: min(24rem, calc(100vw - 1.5rem)); } .fenetre.grande { width: min(58rem, calc(100vw - 1.5rem)); } .fenetre::backdrop { background: rgba(20,20,22,.6); }
 @keyframes modalPopIn { from { opacity: 0; scale: .96; } }
+.mfa-codes-fenetre { padding: 1.25rem 1.5rem 1.5rem; } .mfa-codes-fenetre p { font-size: .85rem; color: var(--text-muted); }
+.mfa-codes { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; list-style: none; margin: 1rem 0; padding: 0; }
+.mfa-codes li { font-family: ui-monospace, monospace; font-size: .95rem; text-align: center; padding: .5rem; border-radius: .6rem; background: var(--bg-soft, rgba(127,127,127,.12)); }
+.mfa-codes-fenetre .mfa-note { width: 100%; min-height: 2.8rem; border: 0; border-radius: 999px; background: var(--or); color: var(--sur-or); font-weight: 800; cursor: pointer; }
 .kx-pipe-fiche p, .kx-pipe-fiche label small, .champ-adresse small { font-size: .75rem; font-weight: 500; color: var(--text-muted); }
 .kx-pipe-fiche button.danger { background: #d9534f !important; color: #fff !important; } .kx-pipe-fiche .autre { min-height: 2.6rem; border-radius: 999px; border: 1px solid var(--border-strong); font-size: .82rem; font-weight: 700; } .kx-pipe-fiche .retirer { justify-self: center; font-size: .8rem; font-weight: 700; color: var(--grave); min-height: 2.2rem; }
 .kx-pipe-fiche .couleurs { display: flex; flex-wrap: wrap; gap: .5rem; } .couleurs legend { font-size: .75rem; font-weight: 700; padding-bottom: .3rem; } .kx-pipe-fiche .couleurs label { display: block; position: relative; cursor: pointer; } .couleurs input { position: absolute; opacity: 0; } .couleurs span { display: block; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: var(--c); } .couleurs input:checked + span { box-shadow: 0 0 0 3px var(--bg-card), 0 0 0 5px var(--c); }
