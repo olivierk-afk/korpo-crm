@@ -1,6 +1,8 @@
 // Accès aux données. La clé est la clé publique : l'isolation vient des règles de la base.
 export const URL_BASE = 'https://omdpayumodhxqgnwltpx.supabase.co';
 export const CLE = 'sb_publishable_9TEJ-OAs37EqNIJAdF5o9w_aavDGy8V';
+// Case anti-robot (Cloudflare Turnstile) : cette clé est publique ; la clé secrète n'est que dans Supabase
+const CLE_CAPTCHA = '0x4AAAAAAHMpHyZbcyr9eqIg';
 const PAGE = 1000; // la base ne renvoie jamais plus de 1000 lignes à la fois
 
 // Un vendeur passe par des fonctions de la base : ses lignes de soumission arrivent sans aucun coût
@@ -14,9 +16,17 @@ export function baseSupabase() {
   return {
     // ---------- Compte ----------
     session: async () => ok(await sb.auth.getSession()).session,
-    connecter: async (email, password) => { ok(await sb.auth.signInWithPassword({ email, password })); },
+    connecter: async (email, password, captchaToken) => { ok(await sb.auth.signInWithPassword({ email, password, options: { captchaToken } })); },
+    // Le jeton ne sert qu'une fois : recommencer() en demande un autre après chaque essai
+    captcha: (ou) => {
+      let jeton = '', id = null;
+      const poser = () => { id = window.turnstile.render(ou, { sitekey: CLE_CAPTCHA, language: 'fr', size: 'flexible', callback: (t) => { jeton = t; }, 'expired-callback': () => { jeton = ''; }, 'error-callback': () => { jeton = ''; } }); };
+      if (window.turnstile) poser();
+      else document.head.append(Object.assign(document.createElement('script'), { src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', async: true, onload: poser }));
+      return { jeton: () => jeton, recommencer: () => { jeton = ''; if (id !== null) window.turnstile.reset(id); } };
+    },
     deconnecter: async () => { await sb.auth.signOut(); },
-    motDePasseOublie: async (email) => { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname })); },
+    motDePasseOublie: async (email, captchaToken) => { ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname, captchaToken })); },
     changerMotDePasse: async (password) => { ok(await sb.auth.updateUser({ password })); },
     surRecuperation: (quoi) => { sb.auth.onAuthStateChange((evenement) => { if (evenement === 'PASSWORD_RECOVERY') setTimeout(quoi, 0); }); },
     // ---------- Double vérification (propriétaires) : gérée par Supabase, rien ne transite par le serveur ----------

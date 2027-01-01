@@ -289,7 +289,7 @@ plat = tete.replace(/\r\n /g, ' '), mot = (t) => t.replace(/\?= =\?/g, '?==?').r
   // Les relances automatiques, à l'heure voulue
   etat.relances = async (quand) => (await traiter({ action: 'relances' }, { db, courriel: poster, ...(etat.services ? { gmail, coffre: coffreEssai, telephonie, config: {} } : {}), ...(etat.services && etat.vraiGmail ? {} : { envoiBoite, boitePrete }), membre: null, cron: true, maintenant: () => new Date(quand), site: 'https://exemple.test' })).corps;
   const base = {
-    session: async () => { if (etat.sansReseau) throw new Error('Failed to fetch'); return (etat.connecte ? { user: { email: courriel } } : null); }, connecter: async (_c, m) => { if (m !== 'essai') throw new Error('refus'); etat.connecte = true; }, deconnecter: async () => { etat.connecte = false; },
+    session: async () => { if (etat.sansReseau) throw new Error('Failed to fetch'); return (etat.connecte ? { user: { email: courriel } } : null); }, captcha: () => ({ jeton: () => 'jeton', recommencer: () => { etat.jetons = (etat.jetons || 0) + 1; } }), connecter: async (_c, m) => { if (m !== 'essai') throw new Error('refus'); etat.connecte = true; }, deconnecter: async () => { etat.connecte = false; },
     motDePasseOublie: async () => { etat.oublie = true; }, changerMotDePasse: async () => {}, surRecuperation: (quoi) => { etat.recuperation = quoi; }, compagnies: async () => [copie(compagnie)], garderCompagnie: async (_id, c) => { ecrire('compagnies'); return copie((limites('compagnies', c), Object.assign(compagnie, c))); },
     aal: async () => ({ currentLevel: etat.mfa.niveau, nextLevel: etat.mfa.enrole ? 'aal2' : etat.mfa.niveau }),
     mfaFactors: async () => ({ totp: etat.mfa.enrole ? [{ id: etat.mfa.factorId, status: 'verified' }] : [] }),

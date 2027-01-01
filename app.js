@@ -294,6 +294,7 @@ async function demarrer() {
 async function demarrerEnLigne() {
   const session = await base.session();
   $('ecran-connexion').hidden = Boolean(session);
+  if (!session) captcha();
   if (!session) return;
   // Propriétaire avec la double vérification activée : le code de l'application est exigé avant d'entrer
   const aal = await base.aal();
@@ -398,7 +399,7 @@ $('connexion').addEventListener('submit', async (ev) => {
   bouton.disabled = true;
   const mdp = $('c-mdp').value;
   try {
-    await base.connecter(courriel, mdp);
+    await base.connecter(courriel, mdp, captcha().jeton());
     try { if ($('c-souvenir').checked) localStorage.setItem(souvenir, courriel); else localStorage.removeItem(souvenir); } catch { /* stockage refusé */ }
     // Au plus 3 appareils à la fois : celui-ci vient d'ouvrir une session, on vérifie avant d'entrer
     const v = await base.appelClient({ action: 'appareil_verifier' });
@@ -409,9 +410,14 @@ $('connexion').addEventListener('submit', async (ev) => {
       $('c-mdp').value = '';
       await essayer(demarrer, 'Vos données n’ont pas pu être lues. Vérifiez votre connexion et réessayez.');
     }
-  } catch { dire('Courriel ou mot de passe incorrect.', 'error'); }
+  } catch (x) { dire(/captcha/i.test(x?.message) ? PAS_VERIFIE : 'Courriel ou mot de passe incorrect.', 'error'); }
+  captcha().recommencer(); // le jeton est à usage unique
   bouton.disabled = false;
 });
+// La case anti-robot n'est créée qu'une fois, quand l'écran de connexion sert
+let caseRobot = null;
+function captcha() { return (caseRobot ||= base.captcha($('c-captcha'))); }
+const PAS_VERIFIE = 'La vérification anti-robot n’a pas abouti. Attendez la case sous le mot de passe, puis réessayez.';
 // Sortie si quelqu'un se retrouve enfermé : un code au courriel du compte déconnecte tous ses appareils
 function tropDAppareils(courriel, mdp) {
   formulaire({ titre: 'Trop d’appareils à la fois', aide: 'Ce compte est déjà ouvert sur 3 appareils. Fermez-en un, ou déconnectez-les tous : un code part par courriel pour confirmer que c’est bien vous.', champs: [],
@@ -428,8 +434,8 @@ function saisirCodeAppareils(courriel, mdp) {
     envoyer: async (v) => {
       const r = await base.appelClient({ action: 'appareils_code_confirmer', courriel, code: v.code });
       if (!r.ok) { dire(r.erreur, 'error'); return false; }
-      dire('Vos appareils sont déconnectés. Reconnexion…');
-      await essayer(async () => { await base.connecter(courriel, mdp); location.reload(); }, 'Reconnectez-vous à la main.');
+      dire('Vos appareils sont déconnectés. Appuyez sur « Accéder au CRM ».');
+      captcha().recommencer();
     } });
 }
 // Double vérification (propriétaires) : le code de l'application, exigé à chaque connexion une fois activée
@@ -454,15 +460,15 @@ function mfaRecuperer() {
     envoyer: async (v) => {
       const r = await base.appelClient({ action: 'mfa_recup_utiliser', courriel: v.courriel, mdp: v.mdp, code: v.code });
       if (!r.ok) { dire(r.erreur, 'error'); return false; }
-      dire('Double vérification retirée. Reconnexion…');
-      await essayer(async () => { await base.connecter(v.courriel, v.mdp); location.reload(); }, 'Reconnectez-vous à la main.');
+      dire('Double vérification retirée. Reconnectez-vous.');
+      captcha().recommencer();
     } });
 }
 // Mot de passe oublié : le lien reçu par courriel ramène ici. Même réponse que le compte existe ou non.
 $('c-oublie').addEventListener('click', async () => {
   const courriel = $('c-courriel').value.trim();
   if (!courriel) { $('c-courriel').focus(); return dire('Inscrivez d’abord votre courriel.', 'error'); }
-  try { await base.motDePasseOublie(courriel); } catch (x) { console.error(x); }
+  try { await base.motDePasseOublie(courriel, captcha().jeton()); } catch (x) { console.error(x); if (/captcha/i.test(x?.message)) return dire(PAS_VERIFIE, 'error'); } finally { captcha().recommencer(); }
   dire('Si ce courriel a un compte, un lien vient d’y être envoyé.');
 });
 $('c-oeil').addEventListener('click', () => { $('c-mdp').type = $('c-mdp').type === 'text' ? 'password' : 'text'; });

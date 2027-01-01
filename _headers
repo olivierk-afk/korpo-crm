@@ -4,7 +4,7 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: SAMEORIGIN
-  Content-Security-Policy: script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/ 'sha256-SgMc2cmFYyJRoARi/W1LunJh9H3pfLHy0sqAeqK2c/w='; worker-src 'self' blob:; object-src 'none'; base-uri 'self'
+  Content-Security-Policy: script-src 'self' https://challenges.cloudflare.com/turnstile/v0/ https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js https://cdn.jsdelivr.net/npm/maplibre-gl@5.9.0/dist/ 'sha256-SgMc2cmFYyJRoARi/W1LunJh9H3pfLHy0sqAeqK2c/w='; worker-src 'self' blob:; object-src 'none'; base-uri 'self'
   Permissions-Policy: camera=(), microphone=(), payment=()
 
 # Le formulaire de demande s’intègre dans le site de l’entreprise

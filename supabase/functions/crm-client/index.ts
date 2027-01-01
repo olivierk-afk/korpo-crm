@@ -241,7 +241,8 @@ Deno.serve(async (req: Request) => {
     appareils: {
       verifier: async (userId: string, sid: string) => ok(await sb.rpc("crm_verifier_appareil", { p_user: userId, p_session: sid })) === true,
       liberer: async (userId: string) => { await sb.rpc("crm_liberer_appareils", { p_user: userId }); },
-      verifierMotDePasse: async (email: string, mdp: string) => { const { data, error } = await sb.auth.signInWithPassword({ email, password: mdp }); return error ? null : data.user.id; },
+      // Un client à part : sinon la suite de la demande se ferait avec les droits de la personne. La clé du serveur passe sans case anti-robot.
+      verifierMotDePasse: async (email: string, mdp: string) => { const { data, error } = await createClient(Deno.env.get("SUPABASE_URL")!, serverKey(), { auth: { persistSession: false } }).auth.signInWithPassword({ email, password: mdp }); return error ? null : data.user.id; },
     },
     // Retire une double vérification perdue (téléphone perdu) : une nouvelle s'enrôle tout de suite après
     mfa: {
