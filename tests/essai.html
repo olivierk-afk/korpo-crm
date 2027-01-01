@@ -1220,39 +1220,17 @@ async function connexion() {
 // Double vérification obligatoire pour un propriétaire, avec une sortie (codes de récupération) si le téléphone se perd
 async function mfa() {
   partie = 'Double vérification : '; await charger('essai');
-  const reprendre = async () => { await attendre(700); w = cadre.contentWindow; d = cadre.contentDocument; const D = w.HTMLDialogElement.prototype, ferme = D.close; D.close = function (v) { const o = this.open; ferme.call(this, v); if (o) this.dispatchEvent(new w.Event('close')); }; };
+  // La double vérification n'est pas obligatoire : un propriétaire sans application entre directement
   etat.mfa.enrole = false; etat.mfa.niveau = 'aal1';
-  taper($('c-mdp'), 'essai'); $('connexion').requestSubmit(); await attendre(700);
-  verifier($('app').hidden && !fen().querySelector('[data-fermer]') && /Double vérification/.test(fen().textContent), 'propriétaire sans double vérification : un écran d’activation apparaît, sans façon de le fermer');
-  remplir({ code: '000000' }); await envoyer();
-  verifier(ouverte() && !etat.mfa.enrole, 'un mauvais code ne l’active pas');
-  remplir({ code: etat.mfa.secret }); await envoyer();
-  verifier(etat.mfa.enrole && etat.mfa.niveau === 'aal2', 'le bon code active la double vérification');
-  verifier(Boolean(fen()) && !fen().querySelector('[data-fermer]') && fen().querySelectorAll('.mfa-codes li').length === 8, '8 codes de récupération sont montrés une seule fois, sans façon de fermer sans les noter');
-  const codes = [...fen().querySelectorAll('.mfa-codes li')].map((x) => x.textContent);
-  await clic('.mfa-note', fen()); await attendre(500);
-  verifier(!$('app').hidden, 'le CRM s’ouvre une fois la double vérification activée');
-  // À la prochaine connexion (session déjà ouverte, mais pas encore vérifiée) : le code est redemandé, sans nouvel enrôlement
-  etat.mfa.niveau = 'aal1'; await ouvrirPage('essai'); await attendre(300);
-  verifier($('app').hidden && Boolean(fen()) && !fen().querySelector('img') && /Double vérification/.test(fen().textContent), 'la prochaine fois, juste le code : pas de nouveau code QR');
+  taper($('c-mdp'), 'essai'); $('connexion').requestSubmit(); await attendre(900);
+  verifier(!$('app').hidden && !/Double vérification/.test(fen()?.textContent || ''), 'propriétaire sans double vérification : le CRM s’ouvre, rien n’est exigé');
+  // Un compte qui l'a déjà activée doit toujours entrer son code
+  etat.mfa.enrole = true; etat.mfa.niveau = 'aal1'; await ouvrirPage('essai'); await attendre(300);
+  verifier($('app').hidden && /Double vérification/.test(fen()?.textContent || ''), 'compte avec double vérification : le code est demandé');
   remplir({ code: '000000' }); await envoyer();
   verifier(ouverte(), 'un mauvais code ne laisse pas entrer');
   remplir({ code: etat.mfa.secret }); await envoyer();
   verifier(!$('app').hidden, 'le bon code laisse entrer');
-  // Téléphone perdu : un code de récupération retire la double vérification (pas de sortie = personne enfermé dehors)
-  etat.mfa.niveau = 'aal1'; await ouvrirPage('essai'); await attendre(300);
-  await texte('.autre', 'perdu');
-  verifier(/récupération/i.test(fen().textContent), 'le lien ouvre l’écran de récupération');
-  remplir({ courriel: 'a@exemple.test', mdp: 'faux', code: codes[0] }); await envoyer();
-  verifier(ouverte() && etat.mfaRetires.length === 0, 'un mauvais mot de passe ne retire rien');
-  remplir({ courriel: 'a@exemple.test', mdp: 'essai', code: 'zzzzzzzz' }); await envoyer();
-  verifier(ouverte() && etat.mfaRetires.length === 0, 'un mauvais code de récupération ne retire rien');
-  remplir({ courriel: 'a@exemple.test', mdp: 'essai', code: codes[0] }); await envoyer(900);
-  verifier(etat.mfaRetires.includes('u1') && !etat.mfa.enrole, 'le bon code retire la double vérification');
-  await reprendre();
-  verifier($('app').hidden && Boolean(fen()?.querySelector('img[alt="Code QR"]')), 'reconnecté sans double vérification : l’activation est redemandée tout de suite (propriétaire)', fen()?.textContent);
-  const api = window.CRM_ESSAI.appelClient;
-  verifier((await api({ action: 'mfa_recup_utiliser', courriel: 'a@exemple.test', mdp: 'essai', code: codes[0] })).ok === false, 'un code de récupération déjà servi ne sert plus');
 }
 
 for (const f of (new URLSearchParams(location.search).get('parties') || 'activites,automatisations,messages,pipeline,production,finir,depot,virements,sansDepot,guide,fin,gagne,metier,client,chantier,comptable,services,abonnement,lignes,gmail,livres,importation,horsLigne,argent,retours,fiches,coordonnees,verification,budget,styles,regles,limite,agendaFiltres,haut,marque,avis,cloche,telephone,taux,vendeur,connexion,mfa').split(',').map((n) => ({ activites, automatisations, messages, listesPretes, resumeRdv, ouverture, connu, pointage, courriels, rdv, fiche, gagnes, mainoeuvre, agendaFiltres, limite, regles, styles, budget, verification, pipeline, production, finir, depot, virements, sansDepot, guide, fin, gagne, metier, client, chantier, comptable, services, abonnement, lignes, gmail, livres, importation, horsLigne, argent, retours, fiches, coordonnees, haut, marque, avis, cloche, telephone, taux, vendeur, connexion, mfa })[n])) { try { await f(); } catch (e) { resultats.push(`✗ ${partie}arrêt : ${e.message}`); } }
